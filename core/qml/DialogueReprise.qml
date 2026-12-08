@@ -27,7 +27,7 @@ Dialog {
             var lignes = []
             for (var k = 0; k < liste.length; ++k) {
                 var c = liste[k].contenu || {}
-                var objet = (c.objet || "").length > 0 ? "« " + c.objet + " »" : qsTr("(sans objet)")
+                var objet = (c.objet || "").length > 0 ? qsTr("« %1 »").arg(c.objet) : qsTr("(sans objet)")
                 var a = (c.a || "").length > 0 ? qsTr(" à %1").arg(c.a) : ""
                 lignes.push("• " + objet + a + qsTr(", modifié le %1").arg(fenetre.dateLongue(liste[k].modifie * 1000))
                             // Fermé en plein envoi (0.6.22) : il a pu partir.

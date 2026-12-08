@@ -62,15 +62,5 @@ ToolButton {
         border.width: bo.principal ? 0 : 1
         border.color: bo.sombre && fenetre.marque ? Qt.rgba(1, 1, 1, 0.45)
                     : Qt.rgba(fenetre.palette.windowText.r, fenetre.palette.windowText.g, fenetre.palette.windowText.b, 0.32)
-        Behavior on color {
-            enabled: fenetre.anime
-            ColorAnimation { duration: fenetre.dureeTeinte }
-        }
-        // Sur le fond, jamais sur le contrôle : cf. BoutonEntete.
-        scale: bo.down && fenetre.anime ? 0.97 : 1
-        Behavior on scale {
-            enabled: fenetre.anime
-            NumberAnimation { duration: fenetre.dureeAppui; easing.type: Easing.OutQuad }
-        }
     }
 }

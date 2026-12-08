@@ -440,6 +440,32 @@ static bool reserverProfil(const QString& dossier, QString* motif)
 #endif
 }
 
+/// Typographie française de l'interface (revue du 08/12/2026) : espace
+/// insécable avant « : », « ; », « ! », « ? » et « » », et après « « », pour
+/// qu'un signe ne tombe jamais seul en début de ligne. Appliquée à toutes les
+/// chaînes qsTr de MMail à l'affichage, sans toucher aux sources ni aux
+/// épreuves. Installé avant ceux de Qt, ce traducteur n'est consulté qu'après
+/// eux : les textes que Qt traduit restent les siens ; ceux de Qt qu'il ne
+/// traduit pas (contextes « Q… ») ne sont pas touchés. Une espace insécable
+/// ordinaire (U+00A0) et non fine (U+202F) : toutes les polices l'ont.
+class Typographie final : public QTranslator {
+public:
+  using QTranslator::QTranslator;
+  bool isEmpty() const override { return false; }
+  QString translate(const char* contexte, const char* source, const char* /*desambiguisation*/,
+                    int /*n*/) const override {
+    if (!contexte || !source || (contexte[0] == 'Q' && contexte[1] >= 'A' && contexte[1] <= 'Z'))
+      return {};
+    const QString texte = QString::fromUtf8(source);
+    static const QRegularExpression avant(QStringLiteral(" (?=[:;!?»])"));
+    static const QRegularExpression apres(QStringLiteral("« "));
+    QString t = texte;
+    t.replace(avant, QStringLiteral(" "));
+    t.replace(apres, QStringLiteral("« "));
+    return t == texte ? QString() : t;
+  }
+};
+
 int main(int argc, char* argv[])
 {
 #ifdef Q_OS_ANDROID
@@ -458,6 +484,8 @@ int main(int argc, char* argv[])
   if (moteurPolicesImpose)
     qunsetenv("QT_QPA_PLATFORM");
   QCoreApplication::setApplicationName(QStringLiteral("MMail"));
+  // La typographie française d'abord : consultée en dernier (cf. Typographie).
+  QCoreApplication::installTranslator(new Typographie(&app));
   // Les boutons standard des dialogues (« OK », « Annuler »…) et les boîtes
   // de Qt en français, quelle que soit la langue du système : MMail est en
   // français.

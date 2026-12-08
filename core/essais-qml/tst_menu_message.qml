@@ -83,7 +83,7 @@ Item {
 
         function test_sept_lignes() {
             ouvrir()
-            compare(lignes(), ["[pictogrammes]", "Marquer non lu", "Catégoriser", "Déplacer…", "Indésirable",
+            compare(lignes(), ["[pictogrammes]", "Marquer comme non lu", "Catégoriser", "Déplacer…", "Indésirable",
                                "Sélection", "Autres"])
             boite.annulation = "Annuler la suppression"
             compare(lignes().length, 8, "l'annulation, quand il y a de quoi")

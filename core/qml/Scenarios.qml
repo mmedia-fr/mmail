@@ -6570,10 +6570,10 @@ QtObject {
 
     /// Scénario « lot-2 » (0.6.22, banc LOT2=1 : 3 000 messages de plus dans la
     /// boîte de réception, « Réunion de chantier », un faux serveur d'envoi
-    /// qui refuse refus@essai.test et répond en 2 s ; MMAIL_ANIMATIONS=0) :
+    /// qui refuse refus@essai.test et répond en 2 s) :
     /// la barre d'état dit compte, dossier et avancement ; l'interrupteur
-    /// glisse en 120 ms sous l'apparence MMEDIA (l'essai sous « Pomme »,
-    /// animations coupées par le poste, est parti avec elle le 08/12/2026) ;
+    /// glisse en 120 ms (l'essai sous « Pomme », animations coupées par le
+    /// poste, est parti avec elle le 08/12/2026) ;
     /// « Envoyer » ferme la rédaction, qui se
     /// défait une fois le message parti et revient s'il est refusé ; une faute
     /// de frappe dans la recherche trouve quand même.
@@ -6639,7 +6639,7 @@ QtObject {
                               && (p.indexOf("en-têtes ") > 0 || p.indexOf("mise sur le poste") > 0)
                       }))
                 bilan("apparence « " + fenetre.apparence + " » : glissement de l'interrupteur " + fenetre.dureeInterrupteur + " ms",
-                      fenetre.valeurOu("mouvement", false) !== true && fenetre.dureeInterrupteur === 120)
+                      fenetre.dureeInterrupteur === 120)
                 glisser(function(entre) {
                     bilan("interrupteur sous « " + fenetre.apparence + " » : " + entre + " positions intermédiaires (il glisse)", entre > 0)
                 })

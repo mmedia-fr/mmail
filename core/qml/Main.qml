@@ -840,8 +840,8 @@ ApplicationWindow {
     readonly property color couleurRubrique: marque ? marque.rubrique : palette.highlight
     readonly property color couleurAlerte: marque ? marque.alerte : "#c42b1c"
     readonly property string policeTitres: marque ? premierePolice(marque.titres) : font.family
-    // Fond du bandeau. Sous 1, le matériau du système transparaît ; le
-    // détour par une propriété « color » convertit la chaîne de la table.
+    // Fond du bandeau ; le détour par une propriété « color » convertit la
+    // chaîne de la table.
     readonly property color couleurBandeau: marque ? marque.bandeau : "transparent"
     // Encre posée SUR l'accent : pastille d'un bouton choisi, bouton
     // principal. MMEDIA y met son bleu nuit, lisible sur son cyan. Sous
@@ -850,37 +850,18 @@ ApplicationWindow {
     // (« encreAccent »), comme Nuit.
     readonly property color encreSurAccent: marque === null ? palette.highlightedText
                                           : valeurOu("encreAccent", marque.bandeau)
-    readonly property color fondBandeau: marque === null ? "transparent"
-                                       : Qt.rgba(couleurBandeau.r, couleurBandeau.g,
-                                                 couleurBandeau.b, valeurOu("opaciteBandeau", 1.0))
+    readonly property color fondBandeau: marque === null ? "transparent" : couleurBandeau
     // Les titres en capitales étroites prennent un cran de plus ; la police de
     // repli, plus large, en reste à la taille des autres apparences.
     readonly property bool titresEtroits: marque !== null && policeTitres === marque.titres[0]
 
-    // Le mouvement demande DEUX accords : l'apparence l'autorise, et le poste
-    // ne l'interdit pas. Un « Behavior » dont « enabled » est faux ne retarde
-    // rien — la propriété saute à sa valeur, exactement comme avant. Aucune
-    // transition ne s'écrit sans ce garde.
-    readonly property bool anime: valeurOu("mouvement", false) === true && animationsSysteme
-    // Durées, nulles quand le mouvement est refusé. « enabled » à faux
-    // empêche un Behavior de DÉCLENCHER mais n'arrête pas une animation déjà
-    // lancée : sans ces durées, couper le mouvement en pleine transition la
-    // laisse finir son trajet (mesuré par Codex, 26/10).
-    readonly property int dureeAppui: anime ? 90 : 0
-    readonly property int dureeTeinte: anime ? 140 : 0
-    readonly property int dureeFilet: anime ? 220 : 0
-    // Glissement du bouton d'un interrupteur (0.6.22, le mainteneur, 27/10) : 120 ms
-    // sous les apparences qui ne portent pas la clé « mouvement », comme
-    // jusqu'à la 0.6.20 ; sous celles qui la portent (« Pomme » jusqu'au
-    // 08/12/2026, aucune depuis), la règle du mouvement, garde et réglage du
-    // poste compris.
-    readonly property int dureeInterrupteur: valeurOu("mouvement", false) === true ? dureeTeinte : 120
-
-    // Matériau demandé par l'apparence, lu par cpp/main.cpp au démarrage :
-    // « mica », « acrylique », ou rien. Le C++ ne connaît pas la table des
-    // apparences, c'est elle qui décide, comme pour tout le reste.
-    readonly property string materiauVoulu: valeurOu("materiau", "aucun") === "aucun"
-                                            ? "" : valeurOu("materiau", "aucun")
+    // Glissement du bouton d'un interrupteur, en millisecondes, comme
+    // jusqu'à la 0.6.20 ; les épreuves QML le mettent à 0. Les autres
+    // transitions (appui, teinte, filet d'onglet), les survols de ligne et
+    // le matériau translucide de Windows 11 n'étaient demandés que par
+    // l'apparence Pomme : ils sont partis avec elle (revue du 08/12/2026,
+    // cf. docs/apparence-pomme.md).
+    readonly property int dureeInterrupteur: 120
 
     // Bouton de la barre tactile (et « ‹ » de la vue compacte). Sous une
     // apparence de marque, une pastille sur le bandeau, comme les onglets du
@@ -902,27 +883,14 @@ ApplicationWindow {
             anchors.topMargin: 3
             anchors.bottomMargin: 3
             radius: height / 2
-            // L'appui fait respirer la PASTILLE, pas le bouton : Qt teste le
-            // contact dans le repère transformé, un « scale » sur le contrôle
-            // rétrécit donc sa zone cliquable et perd un clic amorcé près du
-            // bord. Le visuel seul bouge.
-            scale: be.down && fenetre.anime ? 0.97 : 1
-            Behavior on scale {
-                enabled: fenetre.anime
-                NumberAnimation { duration: fenetre.dureeAppui; easing.type: Easing.OutQuad }
-            }
-            // Blanc, comme avant : seule l'opacité suit l'apparence. Passer
-            // par survolEntete() aurait changé la couleur sous MMEDIA, dont le
-            // survol sombre n'est pas blanc (cf. la fonction).
+            // Blanc à 14 %. Passer par survolEntete() changerait la couleur
+            // sous MMEDIA, dont le survol sombre n'est pas blanc (cf. la
+            // fonction).
             color: be.actif ? fenetre.accent
-                 : be.hovered || be.down ? Qt.rgba(1, 1, 1, fenetre.valeurOu("survolBandeau", 0.14))
+                 : be.hovered || be.down ? Qt.rgba(1, 1, 1, 0.14)
                  : "transparent"
             border.width: be.cerne && !be.actif ? 1 : 0
             border.color: Qt.rgba(1, 1, 1, 0.35)
-            Behavior on color {
-                enabled: fenetre.anime
-                ColorAnimation { duration: fenetre.dureeTeinte }
-            }
         }
         CompteurNonLus {
             id: compteurEntete
@@ -959,21 +927,12 @@ ApplicationWindow {
         return sombre && marque ? marque.texteBandeau : palette.windowText
     }
     function survolEntete(sombre) {
-        // Sans clé d'apparence : le survol de la 0.6.21. Sous une apparence de
-        // marque, l'encre est une chaîne (marque.texteBandeau) : sans
-        // conversion, Qt.rgba() n'en lisait aucune composante, et le survol du
-        // bandeau tirait vers le noir. Le témoin « --smoke » de la PR #69 tient
-        // avant comme après : teinte neutre, 14 %.
-        var demande = sombre ? valeurOu("survolBandeau", 0) : valeurOu("survolBande", 0)
-        if (marque === null || demande <= 0) {
-            var e = Qt.lighter(encreEntete(sombre), 1.0)
-            return Qt.rgba(e.r, e.g, e.b, sombre && marque ? 0.14 : 0.08)
-        }
-        // Une apparence qui le demande : du blanc sur le bandeau, l'accent sur
-        // la bande claire de la disposition « etages », où un noir à 8 % se
-        // confondait avec l'ombre du bandeau (essai du 26/10).
-        return sombre ? Qt.rgba(1, 1, 1, demande)
-                      : Qt.rgba(accent.r, accent.g, accent.b, demande)
+        // L'encre de l'en-tête, à 14 % sur le bandeau, à 8 % ailleurs. Sous une
+        // apparence de marque, l'encre est une chaîne (marque.texteBandeau) :
+        // sans conversion, Qt.rgba() n'en lisait aucune composante, et le
+        // survol du bandeau tirait vers le noir (0.6.21).
+        var e = Qt.lighter(encreEntete(sombre), 1.0)
+        return Qt.rgba(e.r, e.g, e.b, sombre && marque ? 0.14 : 0.08)
     }
 
     // Onglet : le texte seul ; la vue affichée en gras, soulignée.
@@ -995,34 +954,18 @@ ApplicationWindow {
             opacity: og.checked || og.hovered ? 1 : 0.72
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            Behavior on opacity {
-                enabled: fenetre.anime
-                NumberAnimation { duration: fenetre.dureeTeinte; easing.type: Easing.OutQuad }
-            }
         }
         background: Rectangle {
             color: og.hovered && !og.checked ? fenetre.survolEntete(og.sombre)
                  : og.checked && og.sombre && fenetre.marque ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
-            Behavior on color {
-                enabled: fenetre.anime
-                ColorAnimation { duration: fenetre.dureeTeinte }
-            }
-            // Le filet de l'onglet choisi s'ouvre depuis le centre au lieu
-            // d'apparaître, et celui qu'on quitte se referme. Ancré au centre
-            // plutôt qu'aux deux bords : l'état au repos est celui d'avant,
-            // seul le trajet est nouveau. Garde coupé, la largeur saute et le
-            // rendu redevient exactement l'ancien.
+            // Le filet de l'onglet choisi.
             Rectangle {
-                visible: width > 0
-                anchors.horizontalCenter: parent.horizontalCenter
+                visible: og.checked
+                anchors.left: parent.left
+                anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                width: og.checked ? parent.width : 0
                 height: 3
                 color: fenetre.accent
-                Behavior on width {
-                    enabled: fenetre.anime
-                    NumberAnimation { duration: fenetre.dureeFilet; easing.type: Easing.OutCubic }
-                }
             }
         }
     }
@@ -1272,14 +1215,10 @@ ApplicationWindow {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                // Une apparence peut demander un filet plus fin : 3 points
-                // portent la charte de MMEDIA, un cheveu convient à un chrome
-                // sobre. Sans la clé, la hauteur d'avant. Nommé pour que le
-                // scénario mesure le RECTANGLE et non le défaut qu'il passe
-                // lui-même à valeurOu — cette assertion-là était vraie par
-                // construction (mutation jouée par Codex, 26/10).
+                // Filet de 3 points, la charte de MMEDIA. Nommé pour que le
+                // contrôle de fabrication mesure le rectangle lui-même.
                 id: filetEntete
-                height: fenetre.valeurOu("filetBandeau", 3)
+                height: 3
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: fenetre.accent }
@@ -7809,28 +7748,12 @@ ApplicationWindow {
         // écrit « noir à 14 % » tomberait sur la correction, et un attendu
         // « blanc à 14 % » tombe sur la 0.6.20. Ce qu'un patch d'apparence
         // ne doit JAMAIS changer, lui, vaut avant comme après : le survol
-        // reste l'encre du bandeau, donc une teinte NEUTRE, à 14 %. Une
-        // fuite de clés facultatives se verrait quand même : 0,18 au lieu de
-        // 0,14 sur le bandeau, l'accent cyan au lieu du gris sur la bande.
+        // reste l'encre du bandeau, donc une teinte NEUTRE, à 14 %.
         var sv = survolEntete(true)
         if (sv.a.toFixed(2) !== "0.14" || sv.r !== sv.g || sv.g !== sv.b)
             return "survol sombre MMEDIA modifié : " + sv
-        // Sur le RECTANGLE, pas sur le défaut que le test passe lui-même :
-        // comparer valeurOu("filetBandeau", 3) à 3 était vrai par
-        // construction et restait vert si le rectangle perdait sa hauteur.
         if (filetEntete.height !== 3)
             return "filet MMEDIA modifié : " + filetEntete.height
-        // Le mouvement, deuxième des trois états : l'apparence refuse, donc
-        // rien ne s'anime, que le poste l'autorise ou non.
-        if (anime)
-            return "mouvement accordé à MMEDIA, qui ne le demande pas"
-        // Le bouton de l'interrupteur, lui, glisse en 120 ms sous MMEDIA comme
-        // jusqu'à la 0.6.20 (0.6.22, le mainteneur) : la règle du mouvement ne vaut que
-        // pour une apparence qui le demande.
-        if (dureeInterrupteur !== 120)
-            return "glissement de l'interrupteur MMEDIA : " + dureeInterrupteur + " ms au lieu de 120"
-        if (materiauVoulu !== "")
-            return "matériau demandé par MMEDIA : " + materiauVoulu
         if (fondBandeau.a !== 1.0)
             return "bandeau MMEDIA rendu translucide : " + fondBandeau.a
         choisirApparence("nuit")
@@ -7856,8 +7779,6 @@ ApplicationWindow {
         if (marque !== null || !entete.background.visible
                 || accent.toString() !== palette.highlight.toString())
             return "repères de marque non rendus sous « Système »"
-        if (dureeInterrupteur !== 120)
-            return "glissement de l'interrupteur « Système » : " + dureeInterrupteur + " ms au lieu de 120"
         if (palette.window.toString() !== fondSysteme && apparenceAvant === "systeme")
             return "apparence système non rendue"
         choisirApparence(apparenceAvant)

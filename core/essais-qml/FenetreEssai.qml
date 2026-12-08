@@ -18,9 +18,6 @@ QtObject {
     property color encreSurAccent: "#ffffff"
     property color couleurRubrique: "#00636e"
     property color couleurAlerte: "#c0392b"
-    property bool anime: false
-    property int dureeTeinte: 0
-    property int dureeAppui: 0
     property int dureeInterrupteur: 0
     property real tailleBase: 10
     property real tailleArborescence: 10

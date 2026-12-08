@@ -560,18 +560,20 @@ jobs:
             install -Dm644 "packaging/icones/mmail-$t.png" \
               "AppDir/usr/share/icons/hicolor/${t}x${t}/apps/mmail.png"
           done
-          base=https://github.com/linuxdeploy
-          curl -sSL -o linuxdeploy.AppImage \
-            "$base/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage"
-          curl -sSL -o linuxdeploy-plugin-qt.AppImage \
-            "$base/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage"
-          # Empreintes des versions éprouvées (0.6.4) : un outil changé à la
-          # source arrête la fabrication au lieu d'entrer dans un paquet
-          # publié. Une mise à jour voulue change ces deux lignes.
-          # linuxdeploy : reconstruit le 01/11/2026 depuis le même sommet amont
-          # (07333c6e, 31/07/2026) ; l'amont reconstruit « continuous » chaque
-          # 1er du mois, et l'empreinte change alors sans changement de source.
-          echo "df908b19f1ed1cdafa79508d415aa12d6c56ce4d56d4149aa8c09286718706e5  linuxdeploy.AppImage" > outils.sha256
+          # Les outils viennent d'une copie gardée dans ce dépôt (préversion
+          # « outils-linuxdeploy-… »), et non plus des versions « continuous »
+          # de l'amont : celui-ci les reconstruit chaque 1er du mois depuis le
+          # même source, l'empreinte changeait, et la fabrication s'arrêtait
+          # (01/11 et 01/12/2026). Copie du 08/12/2026, conforme à l'octet à
+          # l'amont : linuxdeploy au sommet 07333c6e, le greffon Qt au sommet
+          # 9b9fca17.
+          outils=https://github.com/mmedia-fr/mmail/releases/download/outils-linuxdeploy-2026-12-01
+          curl -sSfL -o linuxdeploy.AppImage "$outils/linuxdeploy-x86_64.AppImage"
+          curl -sSfL -o linuxdeploy-plugin-qt.AppImage "$outils/linuxdeploy-plugin-qt-x86_64.AppImage"
+          # Empreintes des versions éprouvées : un fichier changé arrête la
+          # fabrication au lieu d'entrer dans un paquet publié. Changer d'outil
+          # = nouvelle préversion, puis cette adresse et ces deux lignes.
+          echo "36afdc02a991409fc418c110ecc23b1d0e89b792b437551d64a165c585efb0a1  linuxdeploy.AppImage" > outils.sha256
           echo "cfc1055b2b9dbc08412b579f20990b7b41a17b61beaa5847dc9477c96c9e9617  linuxdeploy-plugin-qt.AppImage" >> outils.sha256
           sha256sum -c outils.sha256
           chmod +x linuxdeploy.AppImage linuxdeploy-plugin-qt.AppImage

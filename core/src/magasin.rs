@@ -72,7 +72,7 @@ pub const AUTH_MICROSOFT: &str = "microsoft";
 pub const AUTH_GOOGLE: &str = "google";
 
 /// Version du schéma, portée par `PRAGMA user_version`.
-const VERSION_SCHEMA: i32 = 20;
+const VERSION_SCHEMA: i32 = 22;
 
 #[derive(Debug)]
 pub struct Erreur(pub String);
@@ -148,6 +148,9 @@ pub struct CompteLocal {
     /// (0.6.8, cf. `protocole::adresses_partagees`), relevées avec son
     /// arborescence.
     pub partagees: Vec<String>,
+    /// Service de visio du compte (`https://…`, cf. `crate::visio`), vide
+    /// sans service : le bouton « Visio » des événements n'apparaît pas.
+    pub visio: String,
 }
 
 impl CompteLocal {
@@ -644,7 +647,7 @@ impl Magasin {
             )?;
         }
         // Version 16 : les destinataires, que la liste des éléments envoyés
-        // montre à la place de l'expéditeur (demande de Fabienne, 18/10). Les
+        // montre à la place de l'expéditeur (demande d'une utilisatrice, 18/10). Les
         // dossiers d'envoyés sont relus à leur prochaine ouverture, en-têtes
         // seulement ; reconnus à leur rôle ou, faute de SPECIAL-USE (OVH), à
         // leur nom — un dossier pris à tort n'y perd qu'une relecture.
@@ -697,6 +700,23 @@ impl Magasin {
         if version < 20 {
             self.ajouter_colonne("messages", "dest_a", "TEXT NOT NULL DEFAULT ''")?;
             self.ajouter_colonne("messages", "dest_cc", "TEXT NOT NULL DEFAULT ''")?;
+        }
+        // Version 21 : le lien « delta » de Graph de chaque dossier d'un compte
+        // Microsoft 365, d'où relire seulement les catégories changées (0.9.0).
+        if version < 21 {
+            self.base.execute_batch(
+                "CREATE TABLE IF NOT EXISTS graph_delta (
+                     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                     chemin     TEXT NOT NULL,
+                     lien       TEXT NOT NULL,
+                     PRIMARY KEY (account_id, chemin)
+                 );",
+            )?;
+        }
+        // Version 22 : le service de visio de chaque compte (cf. `crate::visio`),
+        // vide jusqu'à ce qu'on le règle.
+        if version < 22 {
+            self.ajouter_colonne("accounts", "visio", "TEXT NOT NULL DEFAULT ''")?;
         }
         self.base.pragma_update(None, "user_version", VERSION_SCHEMA)?;
         Ok(())
@@ -873,6 +893,14 @@ impl Magasin {
         Ok(n > 0)
     }
 
+    /// Pose le service de visio d'un compte, désigné par son adresse : une
+    /// adresse déjà normalisée (cf. `visio::normaliser_service`), vide pour
+    /// aucun service. Faux si le compte est inconnu.
+    pub fn poser_visio(&self, adresse: &str, service: &str) -> Resultat<bool> {
+        let n = self.base.execute("UPDATE accounts SET visio = ?2 WHERE adresse = ?1", params![adresse, service])?;
+        Ok(n > 0)
+    }
+
     /// Pose les adresses des boîtes partagées d'un compte. Vrai si elles ont
     /// changé.
     pub fn poser_partagees(&self, compte: i64, adresses: &[String]) -> Resultat<bool> {
@@ -895,7 +923,7 @@ impl Magasin {
     /// celui où ils ont été ajoutés.
     pub fn comptes(&self) -> Resultat<Vec<CompteLocal>> {
         let mut requete = self.base.prepare(
-            "SELECT id, adresse, hote, port, utilisateur, replie, hote_envoi, auth, partagees FROM accounts
+            "SELECT id, adresse, hote, port, utilisateur, replie, hote_envoi, auth, partagees, visio FROM accounts
              ORDER BY rang IS NULL, rang, id",
         )?;
         let comptes = requete
@@ -915,6 +943,7 @@ impl Magasin {
                         .filter(|a| !a.is_empty())
                         .map(str::to_string)
                         .collect(),
+                    visio: l.get(9)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -1336,6 +1365,9 @@ impl Magasin {
     /// Range les messages d'un dossier. Un message déjà connu ne voit changer
     /// que ses drapeaux.
     pub fn poser_messages(&self, dossier: i64, messages: &[MessageLocal]) -> Resultat<()> {
+        // Microsoft 365 : ceux de l'index — les catégories lues dans Graph
+        // (0.9.0) — restent.
+        let garder = self.categories_par_graph(dossier)? as i32;
         for lot in messages.chunks(LOT_ECRITURE) {
             let transaction = self.base.unchecked_transaction()?;
             {
@@ -1349,7 +1381,7 @@ impl Magasin {
                 let mut mise_a_jour = transaction.prepare(
                     "UPDATE messages SET lu = ?3, repondu = ?4, suivi = ?6, importance = ?7, transfere = ?8, repondu_tous = ?9,
                         pieces = CASE WHEN pieces_certain = 1 THEN pieces ELSE ?5 END, destinataires = ?10,
-                        mots_cles = ?11, dest_a = ?12, dest_cc = ?13
+                        mots_cles = CASE WHEN ?14 = 1 THEN mots_cles ELSE ?11 END, dest_a = ?12, dest_cc = ?13
                      WHERE folder_id = ?1 AND uid = ?2",
                 )?;
                 // Un expéditeur compte une fois par message nouveau dans l'index.
@@ -1399,7 +1431,8 @@ impl Magasin {
                             m.destinataires,
                             m.mots_cles,
                             m.a,
-                            m.cc
+                            m.cc,
+                            garder
                         ])?;
                     }
                 }
@@ -1415,6 +1448,9 @@ impl Magasin {
     /// ligne inchangée n'est pas réécrite (ni sa version, ni le disque).
     pub fn poser_drapeaux(&self, dossier: i64, drapeaux: &[(u32, Vec<String>)]) -> Resultat<usize> {
         let mut changes = 0;
+        // Cf. `poser_messages` : sur Microsoft 365, les mots-clés de l'index
+        // restent.
+        let garder = self.categories_par_graph(dossier)?;
         for lot in drapeaux.chunks(LOT_ECRITURE) {
             let transaction = self.base.unchecked_transaction()?;
             {
@@ -1430,6 +1466,18 @@ impl Magasin {
                     let transfere = protocole::porte(liste, protocole::TRANSFERE);
                     let repondu_tous = protocole::porte(liste, protocole::REPONDU_TOUS);
                     let suivi = liste.iter().any(|d| d.eq_ignore_ascii_case("\\Flagged"));
+                    let mots_cles = if garder {
+                        transaction
+                            .query_row(
+                                "SELECT mots_cles FROM messages WHERE folder_id = ?1 AND uid = ?2",
+                                params![dossier, uid],
+                                |l| l.get::<_, String>(0),
+                            )
+                            .optional()?
+                            .unwrap_or_default()
+                    } else {
+                        protocole::mots_cles(liste)
+                    };
                     changes += requete.execute(params![
                         dossier,
                         uid,
@@ -1438,7 +1486,7 @@ impl Magasin {
                         suivi as i32,
                         transfere as i32,
                         repondu_tous as i32,
-                        protocole::mots_cles(liste)
+                        mots_cles
                     ])?;
                 }
             }
@@ -1542,6 +1590,96 @@ impl Magasin {
         Ok(())
     }
 
+    /// Lien « delta » de Graph d'un dossier (0.9.0) ; vide la première fois.
+    pub fn lien_delta(&self, compte: i64, chemin: &str) -> Resultat<String> {
+        Ok(self
+            .base
+            .query_row(
+                "SELECT lien FROM graph_delta WHERE account_id = ?1 AND chemin = ?2",
+                params![compte, chemin],
+                |l| l.get(0),
+            )
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    pub fn poser_lien_delta(&self, compte: i64, chemin: &str, lien: &str) -> Resultat<()> {
+        self.base.execute(
+            "INSERT INTO graph_delta (account_id, chemin, lien) VALUES (?1, ?2, ?3)
+             ON CONFLICT(account_id, chemin) DO UPDATE SET lien = excluded.lien",
+            params![compte, chemin, lien],
+        )?;
+        Ok(())
+    }
+
+    /// Catégories lues dans Graph (0.9.0) : pour chaque `(Message-ID,
+    /// mots-clés)`, les messages du dossier qui portent ce `Message-ID`
+    /// reçoivent ces mots-clés à la place de ceux de `categories` qu'ils
+    /// avaient ; leurs autres mots-clés restent. Rend vrai si une ligne a
+    /// changé.
+    pub fn poser_categories_trouvees(
+        &self,
+        dossier: i64,
+        trouvees: &[(String, Vec<String>)],
+        categories: &[String],
+    ) -> Resultat<bool> {
+        let transaction = self.base.unchecked_transaction()?;
+        let mut change = false;
+        {
+            // Le dossier lu une fois : aucun index ne porte sur `message_id`,
+            // et le premier passage en apporte des milliers.
+            let mut par_id: std::collections::HashMap<String, Vec<(u32, String)>> = std::collections::HashMap::new();
+            {
+                let mut lire = transaction
+                    .prepare_cached("SELECT uid, message_id, mots_cles FROM messages WHERE folder_id = ?1 AND message_id <> ''")?;
+                let lignes = lire.query_map(params![dossier], |l| Ok((l.get::<_, u32>(0)?, l.get::<_, String>(1)?, l.get::<_, String>(2)?)))?;
+                for ligne in lignes {
+                    let (uid, message_id, mots) = ligne?;
+                    // Sans chevrons de part et d'autre (cf. `sans_chevrons`).
+                    par_id.entry(crate::microsoft::sans_chevrons(&message_id).to_string()).or_default().push((uid, mots));
+                }
+            }
+            let mut ecrire = transaction.prepare_cached("UPDATE messages SET mots_cles = ?3 WHERE folder_id = ?1 AND uid = ?2")?;
+            for (message_id, mots) in trouvees {
+                for (uid, actuels) in par_id.get(crate::microsoft::sans_chevrons(message_id)).cloned().unwrap_or_default() {
+                    let mut liste: Vec<String> = crate::categories::decouper(&actuels)
+                        .into_iter()
+                        .filter(|m| !categories.iter().any(|c| c.eq_ignore_ascii_case(m)))
+                        .collect();
+                    liste.extend(mots.iter().cloned());
+                    let nouveaux = crate::protocole::mots_cles(&liste);
+                    if nouveaux != actuels {
+                        ecrire.execute(params![dossier, uid, nouveaux])?;
+                        change = true;
+                    }
+                }
+            }
+        }
+        transaction.commit()?;
+        Ok(change)
+    }
+
+    /// Vrai si les catégories de ce dossier viennent de Graph (0.9.0) : un
+    /// compte Microsoft 365, dont le serveur IMAP ne garde pas les mots-clés.
+    /// Leur absence dans les drapeaux du serveur ne dit alors rien : l'index
+    /// les garde. Pas pour un autre serveur sans mots-clés — un dossier
+    /// partagé en lecture seule sur Dovecot, notamment, dont les mots-clés
+    /// posés par d'autres doivent continuer de suivre le serveur.
+    pub fn categories_par_graph(&self, dossier: i64) -> Resultat<bool> {
+        if !self.sans_mots_cles(dossier)? {
+            return Ok(false);
+        }
+        let auth: Option<String> = self
+            .base
+            .query_row(
+                "SELECT a.auth FROM folders f JOIN accounts a ON a.id = f.account_id WHERE f.id = ?1",
+                params![dossier],
+                |l| l.get(0),
+            )
+            .optional()?;
+        Ok(auth.and_then(|a| crate::oauth::Fournisseur::de_auth(&a)) == Some(crate::oauth::Fournisseur::Microsoft))
+    }
+
     /// Vrai si le serveur refuse les catégories dans ce dossier (cf.
     /// `EtatDossier::sans_mots_cles`) — su à sa dernière ouverture.
     pub fn sans_mots_cles(&self, dossier: i64) -> Resultat<bool> {
@@ -1639,8 +1777,37 @@ impl Magasin {
         Ok(uids)
     }
 
+    /// UID des messages d'un dossier qui portent l'un des `Message-ID` de
+    /// `ids` (chevrons ou non, de part et d'autre), en ordre croissant, et les
+    /// identifiants qu'aucun message de l'index ne porte (#179 : résultats de
+    /// la recherche de Graph).
+    pub fn uids_par_message_id(&self, dossier: i64, ids: &[String]) -> Resultat<(Vec<u32>, Vec<String>)> {
+        // Le dossier lu une fois : aucun index ne porte sur `message_id`.
+        let mut par_id: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
+        let mut lire = self.base.prepare_cached("SELECT uid, message_id FROM messages WHERE folder_id = ?1 AND message_id <> ''")?;
+        let lignes = lire.query_map(params![dossier], |l| Ok((l.get::<_, u32>(0)?, l.get::<_, String>(1)?)))?;
+        for ligne in lignes {
+            let (uid, message_id) = ligne?;
+            par_id.entry(crate::microsoft::sans_chevrons(&message_id).to_string()).or_default().push(uid);
+        }
+        let mut uids = Vec::new();
+        let mut absents: Vec<String> = Vec::new();
+        for id in ids {
+            let id = crate::microsoft::sans_chevrons(id);
+            match par_id.get(id) {
+                Some(trouves) => uids.extend(trouves),
+                None if !id.is_empty() && !absents.iter().any(|a| a == id) => absents.push(id.to_string()),
+                None => {}
+            }
+        }
+        uids.sort_unstable();
+        uids.dedup();
+        Ok((uids, absents))
+    }
+
     /// Messages dont chaque mot de `texte` figure dans l'objet, le nom ou
-    /// l'adresse de l'expéditeur : d'un dossier, ou de tous les comptes
+    /// l'adresse de l'expéditeur — de leurs destinataires dans les dossiers
+    /// `envois` d'un `Filtre` — : d'un dossier, ou de tous les comptes
     /// (`dossier` absent), les plus récents d'abord, `limite` au plus.
     pub fn chercher(&self, dossier: Option<i64>, texte: &str, limite: usize) -> Resultat<Vec<Trouve>> {
         self.chercher_avec(dossier, texte, &[], limite)
@@ -1684,7 +1851,7 @@ impl Magasin {
         limite: usize,
     ) -> Resultat<(Vec<Trouve>, bool)> {
         let exacts = self.chercher_selon(filtre, texte, categories, limite, false)?;
-        let tolerable = texte.split_whitespace().any(|m| tolerance(replie(m).chars().count()) > 0);
+        let tolerable = texte.split_whitespace().any(|m| tolerance_du_mot(&replie(m)) > 0);
         if !exacts.is_empty() || !tolerable {
             return Ok((exacts, false));
         }
@@ -1702,26 +1869,46 @@ impl Magasin {
         approche: bool,
     ) -> Resultat<Vec<Trouve>> {
         let replies: Vec<String> = texte.split_whitespace().map(replie).collect();
-        if replies.is_empty() && categories.is_empty() {
+        // Sans texte ni catégorie, les non-lus seuls se cherchent encore
+        // (« Non lus » cochée, champ vide) ; sinon, rien à chercher.
+        if replies.is_empty() && categories.is_empty() && !filtre.non_lus {
             return Ok(Vec::new());
         }
         let dossier = filtre.dossier;
         let mut valeurs: Vec<rusqlite::types::Value> = vec![dossier.unwrap_or(0).into()];
         let mut conditions: Vec<String> = Vec::new();
+        // Éléments envoyés et brouillons : les destinataires à la place de
+        // l'expéditeur (des identifiants entiers, écrits tels quels).
+        let envois = (!filtre.envois.is_empty()).then(|| {
+            let ids: Vec<String> = filtre.envois.iter().map(i64::to_string).collect();
+            format!("m.folder_id IN ({})", ids.join(","))
+        });
         for mot in &replies {
             valeurs.push(format!("%{}%", mot.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")).into());
             let n = valeurs.len();
-            let mut condition = format!(
-                "replie(m.sujet) LIKE ?{n} ESCAPE '\\' OR replie(m.expediteur) LIKE ?{n} ESCAPE '\\' \
-                 OR m.adresse LIKE ?{n} ESCAPE '\\'"
-            );
+            let expediteur = format!("replie(m.expediteur) LIKE ?{n} ESCAPE '\\' OR m.adresse LIKE ?{n} ESCAPE '\\'");
+            let auteurs = match &envois {
+                Some(envois) => format!(
+                    "CASE WHEN {envois} THEN replie(m.destinataires) LIKE ?{n} ESCAPE '\\' \
+                     OR replie(m.dest_a) LIKE ?{n} ESCAPE '\\' OR replie(m.dest_cc) LIKE ?{n} ESCAPE '\\' \
+                     ELSE {expediteur} END"
+                ),
+                None => expediteur,
+            };
+            let mut condition = format!("replie(m.sujet) LIKE ?{n} ESCAPE '\\' OR {auteurs}");
             if approche {
                 valeurs.push(mot.clone().into());
                 let k = valeurs.len();
-                condition.push_str(&format!(
-                    " OR approche(COALESCE(replie(m.sujet), '') || ' ' || COALESCE(replie(m.expediteur), '') \
-                     || ' ' || COALESCE(replie(m.adresse), ''), ?{k})"
-                ));
+                let texte_expediteur = "COALESCE(replie(m.expediteur), '') || ' ' || COALESCE(replie(m.adresse), '')";
+                let texte_auteurs = match &envois {
+                    Some(envois) => format!(
+                        "CASE WHEN {envois} THEN COALESCE(replie(m.destinataires), '') || ' ' \
+                         || COALESCE(replie(m.dest_a), '') || ' ' || COALESCE(replie(m.dest_cc), '') \
+                         ELSE {texte_expediteur} END"
+                    ),
+                    None => texte_expediteur.to_string(),
+                };
+                condition.push_str(&format!(" OR approche(COALESCE(replie(m.sujet), '') || ' ' || {texte_auteurs}, ?{k})"));
             }
             conditions.push(format!("({condition})"));
         }
@@ -1740,6 +1927,11 @@ impl Magasin {
         if let Some(compte) = filtre.compte {
             valeurs.push(compte.into());
             conditions.push(format!("f.account_id = ?{}", valeurs.len()));
+        }
+        if let Some(parmi) = &filtre.parmi {
+            // Des identifiants entiers, écrits tels quels.
+            let ids: Vec<String> = parmi.iter().map(i64::to_string).collect();
+            conditions.push(if ids.is_empty() { "0".into() } else { format!("m.folder_id IN ({})", ids.join(",")) });
         }
         if filtre.non_lus {
             conditions.push("m.lu = 0".into());
@@ -2509,6 +2701,18 @@ pub(crate) fn tolerance(longueur: usize) -> usize {
     }
 }
 
+/// Fautes tolérées dans `mot` : aucune s'il contient un chiffre (0.6.45). Une
+/// référence, un numéro de commande ou de téléphone se cherche exactement :
+/// un numéro absent de l'index ramenait ceux qui en diffèrent de deux
+/// chiffres (capture du 12/11). Sinon, selon sa longueur (`tolerance`).
+pub(crate) fn tolerance_du_mot(mot: &str) -> usize {
+    if mot.chars().any(char::is_numeric) {
+        0
+    } else {
+        tolerance(mot.chars().count())
+    }
+}
+
 /// Distance d'édition entre `mot` et le début de `cible` qui lui ressemble le
 /// plus : lettre en trop, en moins, changée, ou deux lettres voisines
 /// interverties, comptent chacune une faute. « reunoin » est à une faute de
@@ -2538,8 +2742,8 @@ pub(crate) fn distance_debut(mot: &[char], cible: &[char]) -> usize {
 /// Vrai si `mot` (replié) commence l'un des mots de `texte` (replié), aux
 /// fautes tolérées près (cf. `tolerance`).
 pub(crate) fn approche(texte: &str, mot: &str) -> bool {
+    let tolere = tolerance_du_mot(mot);
     let mot: Vec<char> = mot.chars().collect();
-    let tolere = tolerance(mot.len());
     if tolere == 0 {
         return false;
     }
@@ -2582,11 +2786,20 @@ pub(crate) fn replie(texte: &str) -> String {
 /// Portée d'une recherche dans l'index : un dossier, ou tous les dossiers
 /// d'un compte (0.8.3), ou tous les comptes (aucun des deux) ; les non-lus
 /// seulement (0.8.2).
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Filtre {
     pub dossier: Option<i64>,
     pub compte: Option<i64>,
+    /// Ces dossiers seulement (0.6.45) : ceux d'une boîte, la personnelle ou
+    /// une boîte partagée, quand « Cette boîte » ne doit pas comprendre les
+    /// boîtes partagées que le compte voit (cf. `boite::dossiers_de_la_boite`).
+    pub parmi: Option<Vec<i64>>,
     pub non_lus: bool,
+    /// Éléments envoyés et brouillons (cf. `boite::dossiers_d_envoi`) : dans
+    /// ces dossiers, où l'expéditeur est partout soi-même, les mots se
+    /// cherchent dans les destinataires, « À » et « Cc », à la place de
+    /// l'expéditeur.
+    pub envois: Vec<i64>,
 }
 
 const SELECT_TROUVE: &str = "SELECT m.uid, m.message_id, m.expediteur, m.adresse, m.sujet, m.date, m.horodatage,
@@ -3259,6 +3472,22 @@ mod tests {
         assert!(!m.sans_mots_cles(id).unwrap());
         m.poser_etat(id, &EtatDossier { uid_validity: 1, sans_mots_cles: true, ..Default::default() }).unwrap();
         assert!(m.sans_mots_cles(id).unwrap());
+        // Un tel dossier ailleurs que sur Microsoft 365 (un partage en
+        // lecture seule sur Dovecot) : l'index suit toujours le serveur.
+        m.poser_messages(id, &[MessageLocal { uid: 7, mots_cles: "devis".into(), ..Default::default() }]).unwrap();
+        assert!(!m.categories_par_graph(id).unwrap());
+        m.poser_drapeaux(id, &[(7, vec!["\\Seen".into()])]).unwrap();
+        assert_eq!(m.message(id, 7).unwrap().unwrap().mots_cles, "");
+        // Microsoft 365 : les drapeaux du serveur ne retirent pas les
+        // catégories de l'index (lues dans Graph, 0.9.0).
+        assert!(m.poser_auth("a@b.fr", AUTH_MICROSOFT).unwrap());
+        assert!(m.categories_par_graph(id).unwrap());
+        m.marquer_categorie(id, &[7], "devis", true).unwrap();
+        m.poser_drapeaux(id, &[(7, vec!["\\Seen".into()])]).unwrap();
+        assert_eq!(m.message(id, 7).unwrap().unwrap().mots_cles, "devis");
+        assert!(m.message(id, 7).unwrap().unwrap().lu);
+        m.poser_messages(id, &[MessageLocal { uid: 7, mots_cles: String::new(), ..Default::default() }]).unwrap();
+        assert_eq!(m.message(id, 7).unwrap().unwrap().mots_cles, "devis");
     }
 
     #[test]
@@ -3314,6 +3543,31 @@ mod tests {
         assert!(comptes.iter().find(|c| c.id == b).unwrap().partagees.is_empty());
         assert!(m.poser_partagees(a, &[]).unwrap(), "partage retiré");
         assert!(m.compte_par_id(a).unwrap().unwrap().partagees.is_empty());
+    }
+
+    #[test]
+    fn service_de_visio_d_un_compte() {
+        let m = Magasin::en_memoire().unwrap();
+        let a = m.compte("a@b.fr", "h", 993, "a@b.fr").unwrap();
+        let b = m.compte("b@b.fr", "h", 993, "b@b.fr").unwrap();
+        assert_eq!(m.compte_par_id(a).unwrap().unwrap().visio, "", "aucun service d'office");
+        assert!(m.poser_visio("a@b.fr", "https://visio.exemple.fr").unwrap());
+        assert_eq!(m.compte_par_id(a).unwrap().unwrap().visio, "https://visio.exemple.fr");
+        assert_eq!(m.compte_par_id(b).unwrap().unwrap().visio, "");
+        assert!(m.poser_visio("a@b.fr", "").unwrap(), "service retiré");
+        assert_eq!(m.compte_par_id(a).unwrap().unwrap().visio, "");
+        assert!(!m.poser_visio("inconnu@b.fr", "https://visio.exemple.fr").unwrap());
+    }
+
+    #[test]
+    fn migration_version_22_visio_vide() {
+        let m = Magasin::en_memoire().unwrap();
+        m.compte("a@b.fr", "h", 993, "a@b.fr").unwrap();
+        m.base.execute_batch("ALTER TABLE accounts DROP COLUMN visio; PRAGMA user_version = 21;").unwrap();
+        m.migrer().unwrap();
+        assert_eq!(m.comptes().unwrap()[0].visio, "");
+        let version: i32 = m.base.pragma_query_value(None, "user_version", |l| l.get(0)).unwrap();
+        assert_eq!(version, 22);
     }
 
     #[test]
@@ -3595,6 +3849,66 @@ mod tests {
         assert_eq!((ailleurs[0].compte, ailleurs[0].chemin.as_str()), (compte, "Archives"));
     }
 
+    /// Catégories lues dans Graph (0.9.0) : posées d'après le Message-ID,
+    /// à la place des catégories connues, les autres mots-clés gardés ; et le
+    /// lien « delta » de chaque dossier.
+    #[test]
+    fn categories_de_graph_par_message_id() {
+        let m = Magasin::en_memoire().unwrap();
+        let compte = m.compte("a@exemple.fr", "h", 993, "a@exemple.fr").unwrap();
+        m.poser_dossiers(compte, &[dossier("INBOX", &[])]).unwrap();
+        let inbox = m.dossier_id(compte, "INBOX").unwrap();
+        let recu = |uid, mid: &str, mots: &str| MessageLocal {
+            uid,
+            message_id: mid.into(),
+            mots_cles: mots.into(),
+            ..Default::default()
+        };
+        // L'index garde le Message-ID sans chevrons ; ceux de Graph, avec ou
+        // sans, se rapportent au même message.
+        m.poser_messages(inbox, &[recu(1, "a@x", "urgent"), recu(2, "b@x", "devis perso"), recu(3, "c@x", "")]).unwrap();
+        let connues = vec!["urgent".to_string(), "devis".to_string()];
+        let change = m
+            .poser_categories_trouvees(
+                inbox,
+                &[("a@x".into(), vec!["devis".into()]), ("<b@x>".into(), vec![]), ("z@x".into(), vec!["urgent".into()])],
+                &connues,
+            )
+            .unwrap();
+        assert!(change);
+        let mots = |uid| m.message(inbox, uid).unwrap().unwrap().mots_cles;
+        assert_eq!(mots(1), "devis");
+        // « perso » n'est pas une catégorie connue de Graph : elle reste.
+        assert_eq!(mots(2), "perso");
+        assert_eq!(mots(3), "");
+        assert!(!m.poser_categories_trouvees(inbox, &[("<a@x>".into(), vec!["devis".into()])], &connues).unwrap());
+        assert_eq!(m.lien_delta(compte, "INBOX").unwrap(), "");
+        m.poser_lien_delta(compte, "INBOX", "https://graph/delta?1").unwrap();
+        m.poser_lien_delta(compte, "INBOX", "https://graph/delta?2").unwrap();
+        assert_eq!(m.lien_delta(compte, "INBOX").unwrap(), "https://graph/delta?2");
+    }
+
+    /// Résultats de la recherche de Graph (#179) : rattachés aux messages du
+    /// dossier par leur Message-ID, chevrons ou non ; deux exemplaires du même
+    /// message donnent leurs deux UID ; les absents sont rendus une fois.
+    #[test]
+    fn uids_d_apres_le_message_id() {
+        let m = Magasin::en_memoire().unwrap();
+        let compte = m.compte("a@exemple.fr", "h", 993, "a@exemple.fr").unwrap();
+        m.poser_dossiers(compte, &[dossier("INBOX", &[]), dossier("Archives", &[])]).unwrap();
+        let inbox = m.dossier_id(compte, "INBOX").unwrap();
+        let archives = m.dossier_id(compte, "Archives").unwrap();
+        let recu = |uid, mid: &str| MessageLocal { uid, message_id: mid.into(), ..Default::default() };
+        m.poser_messages(inbox, &[recu(7, "a@x"), recu(3, "<b@x>"), recu(9, "a@x"), recu(4, "")]).unwrap();
+        m.poser_messages(archives, &[recu(1, "c@x")]).unwrap();
+        let ids: Vec<String> = ["<a@x>", "b@x", "c@x", "z@x", "<z@x>", ""].iter().map(|s| s.to_string()).collect();
+        let (uids, absents) = m.uids_par_message_id(inbox, &ids).unwrap();
+        assert_eq!(uids, vec![3, 7, 9]);
+        // « c@x » est aux archives, pas dans ce dossier.
+        assert_eq!(absents, vec!["c@x".to_string(), "z@x".to_string()]);
+        assert_eq!(m.uids_par_message_id(archives, &ids).unwrap().0, vec![1]);
+    }
+
     /// Portée « cette boîte, tous dossiers » (0.8.3) et non-lus seulement
     /// (0.8.2).
     #[test]
@@ -3626,6 +3940,100 @@ mod tests {
         assert_eq!(sujets(Filtre { non_lus: true, ..Default::default() }), vec!["Devis B", "Devis A", "Devis 2025"]);
         let archives = m.dossier_id(a, "Archives").unwrap();
         assert!(sujets(Filtre { dossier: Some(archives), non_lus: true, ..Default::default() }).is_empty());
+        // Certains dossiers du compte seulement : ceux d'une boîte (0.6.45).
+        let a_inbox = m.dossier_id(a, "INBOX").unwrap();
+        let a_2025 = m.dossier_id(a, "Archives/2025").unwrap();
+        let parmi = Some(vec![a_inbox, a_2025]);
+        assert_eq!(sujets(Filtre { compte: Some(a), parmi, ..Default::default() }), vec!["Devis A", "Devis 2025"]);
+        assert!(sujets(Filtre { compte: Some(a), parmi: Some(Vec::new()), ..Default::default() }).is_empty());
+        // « Non lus » cochée, champ vide : les non-lus seuls, sans texte.
+        let seuls = |f: Filtre| {
+            m.chercher_tolerant_selon(&f, "", &[], 50).unwrap().0.iter().map(|t| t.message.sujet.clone()).collect::<Vec<_>>()
+        };
+        let inbox = m.dossier_id(a, "INBOX").unwrap();
+        assert_eq!(seuls(Filtre { dossier: Some(inbox), non_lus: true, ..Default::default() }), vec!["Devis A"]);
+        assert_eq!(seuls(Filtre { compte: Some(a), non_lus: true, ..Default::default() }), vec!["Devis A", "Devis 2025"]);
+        assert!(seuls(Filtre { dossier: Some(archives), non_lus: true, ..Default::default() }).is_empty());
+        // Sans la case, un champ vide ne cherche toujours rien.
+        assert!(seuls(Filtre { dossier: Some(inbox), ..Default::default() }).is_empty());
+    }
+
+    /// Éléments envoyés et brouillons : les mots s'y cherchent dans l'objet
+    /// et les destinataires — « À » ou « Cc », nom ou adresse —, et non dans
+    /// l'expéditeur, partout soi-même ; ailleurs, rien ne change.
+    #[test]
+    fn recherche_dans_les_destinataires_des_envois() {
+        let m = Magasin::en_memoire().unwrap();
+        let compte = m.compte("a@exemple.fr", "h", 993, "a@exemple.fr").unwrap();
+        m.poser_dossiers(compte, &[dossier("INBOX", &[]), dossier("Sent", &["\\Sent"]), dossier("Drafts", &["\\Drafts"])])
+            .unwrap();
+        let inbox = m.dossier_id(compte, "INBOX").unwrap();
+        let envoyes = m.dossier_id(compte, "Sent").unwrap();
+        let brouillons = m.dossier_id(compte, "Drafts").unwrap();
+        let parti = |uid, h, sujet: &str, noms: &str, a: &str, cc: &str| MessageLocal {
+            uid,
+            horodatage: h,
+            expediteur: "Moi".into(),
+            adresse: "a@exemple.fr".into(),
+            sujet: sujet.into(),
+            destinataires: noms.into(),
+            a: a.into(),
+            cc: cc.into(),
+            ..Default::default()
+        };
+        m.poser_messages(
+            envoyes,
+            &[
+                parti(1, 10, "Commande", "Service Atelier", "Service Atelier\tplanning@atelier.exemple", ""),
+                parti(2, 20, "Relance", "Jean Durand", "Jean Durand\tjean@exemple.fr", "\tplanning@atelier.exemple"),
+                parti(3, 30, "Atelier de vendredi", "Jean Durand", "Jean Durand\tjean@exemple.fr", ""),
+                // Indexé avant les destinataires des filtres (0.6.33) : les
+                // noms de la liste seulement.
+                parti(4, 40, "Ancien", "Équipe Atelier", "", ""),
+            ],
+        )
+        .unwrap();
+        m.poser_messages(brouillons, &[parti(1, 50, "Brouillon", "", "\tplanning@atelier.exemple", "")]).unwrap();
+        // Un message reçu de l'atelier, adressé à soi-même.
+        let recu = MessageLocal {
+            uid: 1,
+            horodatage: 60,
+            expediteur: "Atelier".into(),
+            adresse: "info@atelier.exemple".into(),
+            sujet: "Avis".into(),
+            destinataires: "Moi".into(),
+            a: "Moi\ta@exemple.fr".into(),
+            ..Default::default()
+        };
+        m.poser_messages(inbox, &[recu]).unwrap();
+        let envois = vec![envoyes, brouillons];
+        let sujets = |f: Filtre, texte: &str| {
+            m.chercher_tolerant_selon(&f, texte, &[], 50).unwrap().0.iter().map(|t| t.message.sujet.clone()).collect::<Vec<_>>()
+        };
+        let dans_les_envoyes = || Filtre { dossier: Some(envoyes), envois: envois.clone(), ..Default::default() };
+        // L'objet, ou le nom ou l'adresse d'un destinataire, « À » ou « Cc » ;
+        // accents et casse ignorés.
+        assert_eq!(sujets(dans_les_envoyes(), "atelier"), vec!["Ancien", "Atelier de vendredi", "Relance", "Commande"]);
+        assert_eq!(sujets(dans_les_envoyes(), "jean@exemple.fr"), vec!["Atelier de vendredi", "Relance"]);
+        assert_eq!(sujets(dans_les_envoyes(), "equipe"), vec!["Ancien"]);
+        assert_eq!(sujets(dans_les_envoyes(), "planning durand"), vec!["Relance"]);
+        // L'expéditeur, soi-même, n'y est plus cherché.
+        assert!(sujets(dans_les_envoyes(), "moi").is_empty());
+        // Fautes de frappe tolérées dans les destinataires aussi.
+        assert_eq!(sujets(dans_les_envoyes(), "durrand"), vec!["Atelier de vendredi", "Relance"]);
+        // Sans `envois`, comme avant : l'objet et l'expéditeur.
+        let comme_avant = Filtre { dossier: Some(envoyes), ..Default::default() };
+        assert_eq!(sujets(comme_avant.clone(), "atelier"), vec!["Atelier de vendredi"]);
+        assert_eq!(sujets(comme_avant, "moi").len(), 4);
+        // Toutes les boîtes : les destinataires dans les envois et les
+        // brouillons, l'expéditeur ailleurs — le message reçu n'est trouvé ni
+        // par son destinataire, ni autrement que par son expéditeur.
+        let partout = || Filtre { envois: envois.clone(), ..Default::default() };
+        assert_eq!(
+            sujets(partout(), "atelier"),
+            vec!["Avis", "Brouillon", "Ancien", "Atelier de vendredi", "Relance", "Commande"]
+        );
+        assert!(sujets(partout(), "moi").is_empty());
     }
 
     /// Recherche tolérante aux fautes de frappe (0.6.22) : seulement quand la
@@ -3643,6 +4051,11 @@ mod tests {
         assert!(!approche("facture de mars", "mers"), "mot court : aucune faute");
         assert!(!approche("facture de mars", "fracas"));
         assert!(approche("durand@exemple.fr", "durnad"));
+        // Un mot qui contient un chiffre se cherche exactement (0.6.45).
+        assert!(!approche("RE: commande AB1234598", "ab1234567"));
+        assert!(!approche("relance AB1204567", "ab1234567"));
+        assert!(!approche("appel du 0123456789", "0123456798"));
+        assert!(approche("commande de mars", "comande"), "sans chiffre, toujours tolérée");
 
         let m = Magasin::en_memoire().unwrap();
         let compte = m.compte("a@exemple.fr", "h", 993, "a@exemple.fr").unwrap();
@@ -3673,6 +4086,11 @@ mod tests {
         // Un mot court ne se corrige pas ; rien de proche : rien.
         assert_eq!(m.chercher_tolerant(Some(inbox), "mers", &[], 50).unwrap(), (Vec::new(), false));
         assert_eq!(m.chercher_tolerant(Some(inbox), "kangourou", &[], 50).unwrap(), (Vec::new(), false));
+        // Un numéro absent de l'index ne ramène pas ses voisins (0.6.45).
+        m.poser_messages(inbox, &[recu(4, 40, "Martin", "Livraison AB1234598")]).unwrap();
+        assert_eq!(m.chercher_tolerant(Some(inbox), "AB1234567", &[], 50).unwrap(), (Vec::new(), false));
+        let (t, approchee) = m.chercher_tolerant(Some(inbox), "AB1234598", &[], 50).unwrap();
+        assert_eq!((sujets(&t), approchee), (vec!["Livraison AB1234598".to_string()], false));
     }
 
     #[test]

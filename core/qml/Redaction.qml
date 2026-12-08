@@ -47,10 +47,10 @@ Page {
     // Joindre…, le menu « ⋮ » et Fermer, en icônes. Enregistrer, Coller en
     // pièce jointe et Cc / Cci passent dans le menu. Sept boutons sur une ligne de
     // téléphone se chevauchaient : plus moyen d'envoyer ni de fermer (retour
-    // de Manu du 03/11, sous Android).
+    // du mainteneur du 03/11, sous Android).
     readonly property bool barreCompacte: fenetre.tactile || width < 680
 
-    // Bouton à icône de la barre resserrée (demande de Manu du 03/11 : des
+    // Bouton à icône de la barre resserrée (demande du mainteneur du 03/11 : des
     // icônes plutôt que du texte sous Android) : le dessin seul ; le libellé
     // reste pour l'info-bulle et la synthèse vocale.
     component BoutonIcone: ToolButton {
@@ -137,7 +137,7 @@ Page {
         ctx.stroke()
     }
     // Tout message se rédige et part mis en forme (HTML, avec sa version en
-    // texte brut) : la case « Mise en forme » est retirée en 0.8.7 (Manu,
+    // texte brut) : la case « Mise en forme » est retirée en 0.8.7 (le mainteneur,
     // 04/11 : le texte seul date des débits d'autrefois ; décochée puis
     // recochée, elle laissait d'ailleurs le message en texte brut).
     readonly property bool miseEnForme: true
@@ -161,6 +161,15 @@ Page {
     property string etatGarde: ""
     property string empreinteEnregistree: ""
     property bool enregistrementAuto: false
+    // Un enregistrement du brouillon en cours, et « Envoyer » cliqué pendant
+    // celui-ci (#178) : l'envoi part dès la fin de l'enregistrement. Le clic
+    // restait sans effet, sans rien dire, tant que le serveur n'avait pas
+    // répondu.
+    property bool enregistrementEnCours: false
+    property bool envoiApresEnregistrement: false
+    readonly property bool envoiPossible: !occupe || (enregistrementEnCours && !envoiApresEnregistrement)
+    readonly property string libelleEnvoi: envoiApresEnregistrement ? qsTr("Envoi en attente…")
+                                         : envoiDiffere > 0 ? qsTr("Programmer") : qsTr("Envoyer")
     // Options d'envoi (menu « Options ») : importance 1 / 0 / -1,
     // accusés, heure d'envoi (secondes Unix, 0 : tout de suite).
     property int importance: 0
@@ -450,7 +459,7 @@ Page {
     }
 
     /// Images dans le corps — collées, ou glissées sur le corps (demande
-    /// de Manu, 08/10). Elles exigent la mise en forme ; l'envoi les
+    /// du mainteneur, 08/10). Elles exigent la mise en forme ; l'envoi les
     /// intègre au message (`cid:`), copiées parmi les images collées du
     /// profil. Larges, elles s'affichent sur 800 pixels.
     function insererImages(urls) {
@@ -508,7 +517,7 @@ Page {
         return true
     }
 
-    /// Majuscule en début de phrase (0.6.12, demande de Fabienne) : la
+    /// Majuscule en début de phrase (0.6.12, demande d'une utilisatrice) : la
     /// minuscule frappée au début d'une phrase passe en capitale (cf.
     /// MiseEnForme.debutDePhrase) ; Ctrl+Z aussitôt après la rend minuscule,
     /// comme dans Outlook. Pas sous Android, où le clavier s'en charge. Rend
@@ -542,9 +551,18 @@ Page {
     }
 
     /// Ouvre une pièce jointe avant l'envoi, pour la vérifier (0.6.9, demande
-    /// de Gwenaëlle) : comme à la lecture, avec le logiciel retenu pour son
+    /// d'une utilisatrice) : comme à la lecture, avec le logiciel retenu pour son
     /// type, à défaut celui du système. Un programme ou un script ne s'ouvre
     /// pas.
+    /// Copie une pièce de la rédaction (0.6.45) : collée (Ctrl+V) dans une
+    /// autre rédaction, ou dans l'explorateur.
+    function copierPiece(p) {
+        if (pressePapier.deposerFichiers([p.chemin]))
+            signaler(qsTr("%1 copiée : collez-la (Ctrl+V) dans un autre message.").arg(p.nom), false)
+        else
+            signaler(qsTr("%1 n'a pas pu être copiée.").arg(p.nom), true)
+    }
+
     function ouvrirPiece(p) {
         if (p.risquee) {
             signaler(qsTr("Programme ou script : %1 ne s'ouvre pas depuis MMail.").arg(p.nom), true)
@@ -553,7 +571,7 @@ Page {
         var programme = Qt.platform.os === "android" ? "" : fenetre.logicielPour(p.nom)
         if (programme.length > 0 && lanceur.lancer(programme, p.chemin))
             signaler(qsTr("Ouverture de %1 avec %2…").arg(p.nom).arg(lanceur.nom(programme)), false)
-        else if (Qt.openUrlExternally(lanceur.adresse(p.chemin)))
+        else if (lanceur.ouvrir(p.chemin))
             signaler(qsTr("Ouverture de %1…").arg(p.nom), false)
         else
             signaler(qsTr("Aucun logiciel n'a pu ouvrir %1.").arg(p.nom), true)
@@ -567,7 +585,9 @@ Page {
     }
 
     function envoyer(sansObjet) {
-        if (occupe)
+        // Occupé à enregistrer le brouillon : l'envoi attendra la fin (#178).
+        // Occupé à autre chose (préparation, envoi déjà lancé) : rien.
+        if (occupe && (!enregistrementEnCours || envoiApresEnregistrement))
             return
         var c = compteChoisi()
         if (!c) {
@@ -583,12 +603,17 @@ Page {
             dlgSansObjet.open()
             return
         }
+        if (occupe) {
+            envoiApresEnregistrement = true
+            signaler(qsTr("Envoi dès la fin de l'enregistrement du brouillon…"), false)
+            return
+        }
         if (envoiDiffere > 0 && envoiDiffere * 1000 <= Date.now())
             envoiDiffere = 0
         occupe = true
         signaler(envoiDiffere > 0 ? qsTr("Mise en attente…") : qsTr("Envoi…"), false)
-        // La fenêtre se ferme tout de suite (0.6.22, remarque de Guillaume
-        // LUDGER) : on peut écrire le message suivant pendant que celui-ci
+        // La fenêtre se ferme tout de suite (0.6.22, remarque d'un
+        // utilisateur) : on peut écrire le message suivant pendant que celui-ci
         // part. Rien ne se perd — la rédaction reste en mémoire, et sur le
         // poste si MMail se ferme avant l'issue — et rien ne repart seul :
         // en échec, la fenêtre revient avec le motif, et c'est l'utilisateur
@@ -650,6 +675,7 @@ Page {
         if (!c)
             return
         occupe = true
+        enregistrementEnCours = true
         enregistrementAuto = auto === true
         empreinteEnregistree = empreinte()
         signaler(qsTr("Enregistrement du brouillon…"), false)
@@ -671,11 +697,21 @@ Page {
         brouillonCompte = compte
         brouillonChemin = chemin
         occupe = false
+        enregistrementEnCours = false
         enregistrementAuto = false
         // Ce qui a été tapé pendant l'enregistrement reste à enregistrer.
         modifie = empreinte() !== empreinteEnregistree
         if (!modifie)
             oublierGarde()
+        if (envoiApresEnregistrement) {
+            // « Envoyer » cliqué pendant l'enregistrement (#178) : le message
+            // part tel qu'il est maintenant, et remplace le brouillon tout juste
+            // enregistré.
+            envoiApresEnregistrement = false
+            fermerApresEnregistrement = false
+            envoyer(true)
+            return
+        }
         signaler(qsTr("Brouillon enregistré à %1.").arg(Qt.formatTime(new Date(), "hh:mm")), false)
         if (fermerApresEnregistrement) {
             // Du texte tapé pendant l'enregistrement serait perdu à la
@@ -691,6 +727,17 @@ Page {
         occupe = false
         chargement = false
         fermerApresEnregistrement = false
+        enregistrementEnCours = false
+        if (envoiApresEnregistrement && !enEnvoi) {
+            // L'enregistrement a échoué, l'envoi demandé pendant celui-ci part
+            // quand même (#178) : s'il ne peut pas partir, il le dira lui-même.
+            envoiApresEnregistrement = false
+            enregistrementAuto = false
+            garder()
+            envoyer(true)
+            return
+        }
+        envoiApresEnregistrement = false
         if (enEnvoi) {
             // Pas parti : la rédaction revient telle qu'envoyée, et MMail
             // ne se ferme pas sans elle.
@@ -859,21 +906,23 @@ Page {
             anchors.rightMargin: 6
             // Un bouton ne se comprime pas sous sa largeur : c'est le texte de
             // la note qui cède la place.
+            // Pendant l'enregistrement du brouillon, « Envoyer » reste
+            // cliquable : l'envoi attend la fin, le bouton le dit (#178).
             ToolButton {
                 objectName: "boutonEnvoyer"
                 visible: !redac.barreCompacte
-                text: redac.envoiDiffere > 0 ? qsTr("Programmer") : qsTr("Envoyer")
+                text: redac.libelleEnvoi
                 font.bold: true
-                enabled: !redac.occupe
+                enabled: redac.envoiPossible
                 Layout.minimumWidth: implicitWidth
                 onClicked: redac.envoyer(false)
             }
             BoutonIcone {
                 objectName: "boutonEnvoyer"
                 visible: redac.barreCompacte
-                text: redac.envoiDiffere > 0 ? qsTr("Programmer") : qsTr("Envoyer")
+                text: redac.libelleEnvoi
                 dessin: redac.envoiDiffere > 0 ? redac.dessinerHorloge : redac.dessinerEnvoi
-                enabled: !redac.occupe
+                enabled: redac.envoiPossible
                 Layout.minimumWidth: implicitWidth
                 onClicked: redac.envoyer(false)
             }
@@ -937,10 +986,22 @@ Page {
                 Layout.minimumWidth: implicitWidth
                 onClicked: menuOptions.popup(boutonOptionsIcone, 0, boutonOptionsIcone.height)
             }
+            // Un enregistrement en cours se voit (#178) : l'indicateur tourne,
+            // la note passe en plein.
+            BusyIndicator {
+                objectName: "indicateurEnregistrement"
+                running: redac.enregistrementEnCours
+                visible: running
+                implicitWidth: 20
+                implicitHeight: 20
+                Layout.preferredWidth: 20
+                Layout.preferredHeight: 20
+            }
             Label {
+                objectName: "noteRedaction"
                 text: redac.note
                 color: redac.noteErreur ? "#b00020" : fenetre.palette.windowText
-                opacity: redac.noteErreur ? 1 : 0.75
+                opacity: redac.noteErreur || redac.enregistrementEnCours ? 1 : 0.75
                 elide: Text.ElideRight
                 Layout.fillWidth: true
                 // Sa largeur est ce qui reste : un message long ne pousse pas
@@ -1268,6 +1329,7 @@ Page {
             Repeater {
                 model: redac.pieces
                 delegate: Rectangle {
+                    id: puce
                     required property var modelData
                     required property int index
                     radius: 4
@@ -1275,6 +1337,43 @@ Page {
                     border.color: fenetre.palette.mid
                     width: lignePiece.implicitWidth + 8
                     height: lignePiece.implicitHeight + 4
+                    // Glissée vers une autre rédaction, ou l'explorateur ;
+                    // copiée par Ctrl+C ou par son menu (0.6.45).
+                    Drag.dragType: Drag.Automatic
+                    Drag.supportedActions: Qt.CopyAction
+                    Drag.mimeData: ({ "text/uri-list": pressePapier.adresseFichier(puce.modelData.chemin) })
+                    Drag.active: glisserPuce.active
+                    DragHandler {
+                        id: glisserPuce
+                        target: null
+                        enabled: Qt.platform.os !== "android"
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
+                    }
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
+                        enabled: Qt.platform.os !== "android"
+                        onTapped: menuPuce.popup()
+                    }
+                    Menu {
+                        id: menuPuce
+                        onAboutToShow: width = fenetre.largeurMenu(menuPuce)
+                        EntreeMenu {
+                            text: qsTr("Ouvrir")
+                            enabled: !puce.modelData.risquee
+                            onTriggered: redac.ouvrirPiece(puce.modelData)
+                        }
+                        EntreeMenu {
+                            text: qsTr("Copier")
+                            raccourci: qsTr("Ctrl+C")
+                            onTriggered: redac.copierPiece(puce.modelData)
+                        }
+                        EntreeMenu {
+                            text: qsTr("Retirer")
+                            enabled: !redac.occupe
+                            onTriggered: redac.retirerPiece(puce.index)
+                        }
+                    }
                     RowLayout {
                         id: lignePiece
                         anchors.centerIn: parent
@@ -1283,6 +1382,12 @@ Page {
                         ToolButton {
                             text: modelData.nom + "  (" + fenetre.tailleLisible(modelData.taille) + ")"
                             Layout.leftMargin: 2
+                            Keys.onPressed: function(ev) {
+                                if (ev.matches(StandardKey.Copy)) {
+                                    redac.copierPiece(puce.modelData)
+                                    ev.accepted = true
+                                }
+                            }
                             onClicked: redac.ouvrirPiece(modelData)
                             ToolTip.visible: hovered
                             ToolTip.delay: 500
@@ -1306,7 +1411,7 @@ Page {
             Layout.fillHeight: true
             ScrollBar.vertical.policy: ScrollBar.vertical.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
             rightPadding: ScrollBar.vertical.width
-            // Au doigt (retour de Manu du 18/10 : « l'affichage bouge, impossible
+            // Au doigt (retour du mainteneur du 18/10 : « l'affichage bouge, impossible
             // de sélectionner correctement un mot ») : tant qu'un choix de texte
             // est en cours, le corps ne défile plus — tirer les poignées d'Android
             // étend le choix au lieu de faire défiler.
@@ -1378,7 +1483,13 @@ Page {
                 // le défilement.
                 selectByMouse: !fenetre.tactile
                 persistentSelection: true
-                font.pointSize: fenetre.tailleColonne("message")
+                // Ce qui n'est pas mis en forme s'affiche dans la police et la
+                // taille où il partira (0.6.43, cf. Main.policeRedaction), au
+                // zoom de la colonne du message ; jusque-là dans celles de
+                // l'apparence, et un brouillon repris changeait de police à
+                // l'envoi.
+                font.family: fenetre.policeRedaction
+                font.pointSize: fenetre.tailleRedaction * fenetre.zoomDe("message")
                 enabled: !redac.chargement
                 placeholderText: qsTr("Votre message")
                 // Sous une apparence sombre, la page reste blanche, comme à la
@@ -1408,7 +1519,7 @@ Page {
                         ev.accepted = true
                 }
                 // Au doigt, l'appui long choisit le mot touché ; Android pose
-                // ensuite ses poignées pour étendre le choix (retour de Manu du
+                // ensuite ses poignées pour étendre le choix (retour du mainteneur du
                 // 18/10 : le texte ne se sélectionnait pas).
                 TapHandler {
                     enabled: fenetre.tactile
@@ -1422,7 +1533,7 @@ Page {
                     }
                 }
             }
-            // Zoom au pincement, celui du corps des messages (retour de Manu
+            // Zoom au pincement, celui du corps des messages (retour du mainteneur
             // du 18/10) — comme le volet de lecture.
             PinchHandler {
                 target: null
@@ -1434,7 +1545,7 @@ Page {
 
         // Vue tactile (décision 32, point 6) : la mise en forme au bas de la
         // rédaction — donc juste au-dessus du clavier, qui réduit la fenêtre —,
-        // en boutons classiques, lisibles (retour de Manu du 18/10, plutôt
+        // en boutons classiques, lisibles (retour du mainteneur du 18/10, plutôt
         // que des pastilles) ; enfoncés quand l'option est active.
         Flow {
             visible: fenetre.tactile && redac.miseEnForme

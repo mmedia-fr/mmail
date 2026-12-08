@@ -34,16 +34,24 @@ Menu {
         enabled: menuPiece.piece !== null && !menuPiece.piece.risquee
         onTriggered: dlgChoisirLogiciel.choisir(menuPiece.piece, false)
     }
-    MenuItem {
-        text: qsTr("Enregistrer sous…")
-        // Sous Android, le dialogue rend une adresse « content:// » que le
-        // noyau ne sait pas écrire : l'ouverture y suffit.
+    // Copier (0.6.45) : collée ensuite (Ctrl+V) dans une rédaction, ou dans
+    // l'explorateur.
+    EntreeMenu {
+        text: qsTr("Copier")
+        raccourci: qsTr("Ctrl+C")
         visible: Qt.platform.os !== "android"
         height: visible ? implicitHeight : 0
+        onTriggered: fenetre.copierPiece(menuPiece.piece)
+    }
+    MenuItem {
+        text: qsTr("Enregistrer sous…")
+        // Sous Android aussi depuis la 0.7.5 : la fenêtre d'enregistrement y
+        // rend l'adresse d'un document (content://), que le lanceur fait
+        // remplir (cpp/lanceur.h).
         onTriggered: fenetre.enregistrerPiece(menuPiece.piece)
     }
     MenuSeparator {}
-    // Reprendre une pièce reçue dans un autre courrier (demande de Manu,
+    // Reprendre une pièce reçue dans un autre courrier (demande du mainteneur,
     // 01/10) : la rédaction ouverte en dernier, ou une nouvelle.
     MenuItem {
         readonly property var cible: fenetre.redactions[fenetre.redactionActive] || null

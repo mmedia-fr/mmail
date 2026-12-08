@@ -274,8 +274,11 @@ QtObject {
     }
 
     /// Scénario « double-clic » (0.6.16) : la fenêtre du message a reçu son
-    /// corps. Marquage non lu puis lu depuis la fenêtre, fermeture ; puis
-    /// l'option « Ouvrir une réponse », et les brouillons.
+    /// corps. Marquage non lu puis lu depuis la fenêtre, puis « Répondre »
+    /// sur le message remis non lu, fermeture ; puis l'option « Ouvrir une
+    /// réponse », « Répondre », « Répondre à tous » et « Transférer » sur un
+    /// message de la liste remis non lu à chaque fois (23/11 : il passe lu),
+    /// et les brouillons.
     function etapeScenarioDoubleClic(f) {
         if (essai.fenetreLue)
             return
@@ -289,16 +292,35 @@ QtObject {
                         "| bouton", f.lu ? "Marquer comme non lu" : "Marquer comme lu")
             f.marquer(true)
             console.log("scenario: puis lu → ligne lue", modeleMessages.get(0).lu)
+            f.marquer(false)
+            f.rediger("repondre")
+            console.log("scenario: depuis la fenêtre, non lu puis « Répondre » → fenêtre lue", f.lu,
+                        "| ligne lue", modeleMessages.get(0).lu)
             f.close()
             Qt.callLater(function() {
                 console.log("scenario: fenêtre fermée | fenêtres", fenetre.fenetresMessage.length)
                 reglages.doubleClic = "reponse"
                 var avant = Object.keys(fenetre.redactions).length
                 fenetre.choisir(1, 0)
+                fenetre.marquerSelection(false)
+                var luAvant = modeleMessages.get(1).lu
                 fenetre.doubleClicMessage(1)
                 console.log("scenario: option « Ouvrir une réponse » : rédactions", avant, "→",
                             Object.keys(fenetre.redactions).length, "| fenêtres de message",
-                            fenetre.fenetresMessage.length)
+                            fenetre.fenetresMessage.length, "| ligne lue", luAvant, "→",
+                            modeleMessages.get(1).lu)
+                // Boutons, menus et raccourcis passent tous par rediger().
+                var libelles = { repondre: "Répondre", repondre_tous: "Répondre à tous", transferer: "Transférer" }
+                for (var cle in libelles) {
+                    fenetre.choisir(1, 0)
+                    fenetre.marquerSelection(false)
+                    var luChoisi = modeleMessages.get(1).lu
+                    var nombre = Object.keys(fenetre.redactions).length
+                    fenetre.rediger(cle)
+                    console.log("scenario: « " + libelles[cle] + " » : rédactions", nombre, "→",
+                                Object.keys(fenetre.redactions).length, "| ligne remise non lue, lue",
+                                luChoisi, "→", modeleMessages.get(1).lu)
+                }
                 reglages.doubleClic = "message"
                 essai.etape = "brouillons"
                 fenetre.ouvrirDossier(boite.compteCourant, "Drafts")
@@ -519,6 +541,45 @@ QtObject {
         r.enregistrer(false)
     }
 
+    // Scénario « collage-signature » (banc : images distantes servies sur
+    // https://localhost/, dossier de sortie avec signature-distante.htm et
+    // anime.gif) : l'image distante d'une signature importée ou collée est
+    // téléchargée, en GIF ; un GIF du presse-papier reste un GIF, dans
+    // l'éditeur de signature aussi.
+    function lancerScenarioSignatureCollee(essais) {
+        var n = essais || 0
+        if (comptesConnus.length === 0 && n < 40) {
+            plusTard(1000, function() { lancerScenarioSignatureCollee(n + 1) })
+            return
+        }
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var images = function(h) { return (h.match(/<img[^>]*>/g) || []).join(" ") }
+        var gifLocal = /src="file:[^"]*\.gif"/
+        var a = comptesConnus[0]
+        var importee = boite.importerSignature(a.adresse, identifiantsEssai.sortie + "/signature-distante.htm")
+        bilan("import : " + images(importee), gifLocal.test(importee) && importee.indexOf("https://localhost") < 0)
+        var collee = boite.rapatrierImagesSignature(a.adresse, '<p>Nom</p><img src="https://localhost/anime.gif" width="80" />')
+        bilan("collée : " + images(collee), gifLocal.test(collee))
+        pressePapier.deposerGif(identifiantsEssai.sortie + "/anime.gif")
+        var gif = pressePapier.enregistrerImage(boite.dossierImagesCollees())
+        bilan("GIF du presse-papier : " + gif, /\.gif$/.test(gif))
+        dlgIdentite.ouvrir(a.compte)
+        plusTard(1500, function() {
+            pressePapier.deposerGif(identifiantsEssai.sortie + "/anime.gif")
+            var fait = dlgIdentite.collerDansSignature()
+            dlgIdentite.garderSignature()
+            var sig = dlgIdentite.biblio[dlgIdentite.choisie] || {}
+            bilan("éditeur, GIF collé : " + fait + " " + images(sig.html || ""), fait && gifLocal.test(sig.html || ""))
+            console.log("scenario: collage-signature " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+            Qt.quit()
+        })
+    }
+
     /// Scénario « coller-piece » (0.8.4), MMAIL_DOSSIER=<image PNG> : l'image
     /// du presse-papier devient pièce jointe par « Coller en pièce jointe »,
     /// sans entrer dans le corps ; rien à coller, le motif s'affiche.
@@ -546,6 +607,85 @@ QtObject {
         bilan("rien à joindre : « " + r.note + " »", r.pieces.length === 1 && r.note.indexOf("Rien à joindre") === 0)
         console.log("scenario: coller-piece " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
         Qt.quit()
+    }
+
+    /// Scénario « joindre-message » (banc SMTP=1) : un message de la liste joint
+    /// à un nouveau message par le menu (« Joindre à un nouveau message »), un
+    /// second déposé sur la fenêtre de rédaction, hors de la fenêtre principale ;
+    /// un dépôt dans la fenêtre principale ne joint rien. Puis l'envoi : le banc
+    /// relit le message reçu par son faux serveur (deux parties message/rfc822).
+    function etapeScenarioJoindreMessage() {
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var attendre = function(condition, ensuite) {
+            var essais = 40
+            var t = Qt.createQmlObject('import QtQuick; Timer { interval: 500; repeat: true }', fenetre)
+            t.triggered.connect(function() {
+                if (condition() || --essais <= 0) {
+                    t.stop()
+                    ensuite()
+                }
+            })
+            t.start()
+        }
+        var finir = function() {
+            console.log("scenario: joindre-message " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+            Qt.quit()
+        }
+        if (boite.dossierCourant !== "INBOX" || modeleMessages.count < 2) {
+            bilan("boîte de réception d'au moins deux messages", false)
+            finir()
+            return
+        }
+        var premier = modeleMessages.get(0).sujet
+        var second = modeleMessages.get(1).sujet
+        choisir(0, 0)
+        var r = joindreMessages("nouveau")
+        bilan("rédaction ouverte", r !== null && !!redactions[r.jeton])
+        attendre(function() { return r.pieces.length >= 1 }, function() {
+            var noms = r.pieces.map(function(p) { return p.nom })
+            bilan("premier message joint : " + JSON.stringify(noms) + " | « " + r.note + " »",
+                  noms.length === 1 && noms[0] === premier + ".eml" && r.pieces[0].taille > 0)
+            // Deux fenêtres l'une sous l'autre (l'écran du banc fait 800 × 600) :
+            // la principale en haut, assez large pour ne pas passer en vue
+            // compacte, la rédaction en dessous.
+            fenetre.visibility = Window.Windowed
+            fenetre.x = 0
+            fenetre.y = 0
+            fenetre.width = 760
+            fenetre.height = 300
+            var f = r.conteneur
+            f.x = 0
+            f.y = 320
+            var dans = function(g, x, y) { return x >= g.x && x < g.x + g.width && y >= g.y && y < g.y + g.height }
+            var cadre = function(g) { return g.x + "," + g.y + " " + g.width + "x" + g.height }
+            var px = f.x + 40
+            var py = Math.max(f.y, fenetre.y + fenetre.height) + 20
+            console.log("scenario: principale", cadre(fenetre), "| rédaction", cadre(f), "| point", px, py,
+                        "| compacte", compact)
+            choisir(1, 0)
+            bilan("lâché dans la fenêtre principale : rien",
+                  !deposerSurRedaction(Qt.point(fenetre.x + 100, fenetre.y + 100)))
+            bilan("point de dépôt sur la rédaction seule", dans(f, px, py) && !dans(fenetre, px, py))
+            bilan("lâché sur la rédaction : joint", deposerSurRedaction(Qt.point(px, py)))
+            attendre(function() { return r.pieces.length >= 2 }, function() {
+                var noms2 = r.pieces.map(function(p) { return p.nom })
+                bilan("second message joint : " + JSON.stringify(noms2), noms2.length === 2 && noms2[1] === second + ".eml")
+                r.remplir({ a: "deux@essai.test", objet: "Deux messages joints", mode: "nouveau", texte: "Voici les deux.",
+                            pieces: r.pieces.map(function(p) { return p.chemin }) })
+                bilan("pièces gardées : " + r.pieces.length, r.pieces.length === 2)
+                var jeton = r.jeton
+                r.envoyer(false)
+                attendre(function() { return !redactions[jeton] }, function() {
+                    bilan("message parti", !redactions[jeton])
+                    finir()
+                })
+            })
+        })
     }
 
     /// Scénario « brouillon-auto » : un message neuf que l'on ne touche pas ne
@@ -691,6 +831,106 @@ QtObject {
         }
     }
 
+    /// Scénario « recherche-objet » (0.6.38), banc MARGES=1 : « chantier »
+    /// n'est que dans le corps du compte rendu de la réunion. Sans la case
+    /// « Objet et expéditeur seulement », le serveur le trouve ; avec elle,
+    /// rien — dans le dossier actif comme dans toutes les boîtes —, alors
+    /// qu'un mot de l'objet et le nom de l'expéditeur trouvent le message. La
+    /// case se coche à la souris, relance la recherche et reste dans les
+    /// réglages.
+    function lancerScenarioRechercheObjet(essais) {
+        var n = essais || 0
+        // Messages de la réunion dans la liste.
+        var reunion = function() {
+            var k = 0
+            for (var i = 0; i < modeleMessages.count; ++i)
+                if (String(modeleMessages.get(i).sujet).indexOf("réunion") >= 0)
+                    ++k
+            return k
+        }
+        var pret = comptesConnus.length >= 2 && reunion() > 0
+        if (!pret && n < 40) {
+            plusTard(1000, function() { lancerScenarioRechercheObjet(n + 1) })
+            return
+        }
+        var s = { echecs: 0 }
+        var cas = colonneListe.objetSeulRecherche
+        var cliquer = function() { gestesEssai.clic(cas, 12, cas.height / 2, Qt.LeftButton) }
+        reglages.rechercheObjetSeul = false
+        colonneListe.porteeRecherche.currentIndex = 0
+        colonneListe.nonLusRecherche.checked = false
+        bilanEssai(s, "case décochée au départ, réglage faux", !cas.checked && !reglages.rechercheObjetSeul)
+        fenetre.lancerRecherche("chantier")
+        bilanEssai(s, "barre d'état : " + messageEtat.texte, messageEtat.texte.indexOf("dans le texte des messages") >= 0)
+        plusTard(5000, function() {
+            bilanEssai(s, "dossier actif, texte : " + sujetsDeLaListe(), reunion() === 1)
+            cliquer()
+            // La barre au moment du clic : le serveur du banc répond assez vite
+            // pour la remplacer avant la prochaine étape.
+            var barre = messageEtat.texte
+            plusTard(300, function() {
+                bilanEssai(s, "case cochée à la souris : réglage " + reglages.rechercheObjetSeul + ", recherche « "
+                           + fenetre.recherche + " » relancée", cas.checked && reglages.rechercheObjetSeul
+                           && fenetre.rechercheObjetSeul && fenetre.recherche === "chantier")
+                bilanEssai(s, "barre d'état : " + barre, barre.indexOf("dans l'objet et l'expéditeur des messages") >= 0)
+                plusTard(5000, function() {
+                    bilanEssai(s, "dossier actif, objet et expéditeur : " + modeleMessages.count + " résultat(s)",
+                               modeleMessages.count === 0)
+                    bilanEssai(s, "bandeau : " + fenetre.infoDossier, fenetre.infoDossier.indexOf("objet et expéditeur seulement") >= 0)
+                    fenetre.lancerRecherche("réunion nicolas")
+                    plusTard(5000, function() {
+                        bilanEssai(s, "objet et nom de l'expéditeur : " + sujetsDeLaListe(), reunion() === 1)
+                        colonneListe.porteeRecherche.currentIndex = 2
+                        fenetre.lancerRecherche("chantier")
+                        plusTard(6000, function() {
+                            bilanEssai(s, "toutes les boîtes, objet et expéditeur : " + modeleMessages.count + " résultat(s)",
+                                       modeleMessages.count === 0)
+                            bilanEssai(s, "bandeau : " + fenetre.infoDossier, fenetre.infoDossier.indexOf(", objet et expéditeur") >= 0)
+                            cliquer()
+                            plusTard(6000, function() {
+                                bilanEssai(s, "toutes les boîtes, case décochée : " + sujetsDeLaListe()
+                                           + " ; réglage " + reglages.rechercheObjetSeul,
+                                           !cas.checked && !reglages.rechercheObjetSeul && reunion() === 1)
+                                console.log("scenario: recherche-objet " + (s.echecs === 0 ? "OK" : "ECHEC (" + s.echecs + ")"))
+                                Qt.quit()
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+
+    /// Scénario « connexion-muette » (13/11/2026) : le serveur accepte la
+    /// connexion sans jamais saluer, comme Exchange Online pendant sa panne
+    /// (banc : relais-muet.py). Le compte nouveau n'est pas gardé, et la barre
+    /// d'état le dit en clair, au lieu de laisser « Connexion de … ».
+    function lancerScenarioConnexionMuette() {
+        var debut = Date.now()
+        var t = Qt.createQmlObject("import QtQuick; Timer { interval: 1000; repeat: true }", fenetre)
+        t.triggered.connect(function() {
+            var texte = messageEtat.texte
+            var ecoule = Math.round((Date.now() - debut) / 1000)
+            var dit = texte.indexOf(qsTr("Compte non ajouté")) === 0
+            if (!dit && ecoule < 90)
+                return
+            t.stop()
+            var echecs = 0
+            var bilan = function(libelle, bon) {
+                if (!bon)
+                    echecs += 1
+                console.log("scenario: " + (bon ? "OK " : "ECHEC ") + libelle)
+            }
+            bilan("barre d'état après " + ecoule + " s : « " + texte + " »", dit)
+            bilan("motif en clair", texte.indexOf("le serveur ne répond pas") >= 0)
+            bilan("plus de « Connexion de … »", texte.indexOf(qsTr("Connexion de")) !== 0)
+            bilan("compte non gardé (" + fenetre.comptesConnus.length + " compte)", fenetre.comptesConnus.length === 0)
+            console.log("scenario: connexion-muette " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+            Qt.quit()
+        })
+        t.start()
+    }
+
     /// Scénario « recherche-entree » (0.6.37) : demande d'un utilisateur du
     /// 04/11/2026 — deux recherches passées contiennent le mot tapé ; Entrée
     /// doit chercher le texte tapé, et non la première suggestion. Les flèches
@@ -804,11 +1044,30 @@ QtObject {
         attente.start()
     }
 
-    /// Scénario d'essai « suggestion » : sans connexion, l'entrée du menu « ? »
-    /// ouvre une rédaction adressée à `adresseSuggestions`, version et système
-    /// dans l'objet.
+    /// Scénario d'essai « suggestion » : sans connexion, le bouton
+    /// « Suggestion » de la barre du haut (au bureau ; au doigt, l'entrée du
+    /// menu « ? ») ouvre une rédaction adressée à `adresseSuggestions`,
+    /// version et système dans l'objet — ou, sans aucun compte dans le
+    /// profil (banc neuf), passe la main à la messagerie du poste.
     function etapeScenarioSuggestion() {
-        var r = envoyerSuggestion()
+        var bouton = objetNomme(fenetre.menuBar, "boutonSuggestion")
+        // Au bureau, à partir de 1 024 points sur une seule ligne.
+        var attendu = !tactile && !compact && (deuxEtages || fenetre.width >= 1024)
+        console.log("scenario: bouton « Suggestion »", attendu ? "dans la barre du haut" : "absent",
+                    "| largeur", fenetre.width, !!bouton && bouton.visible === attendu ? "OK" : "ECHEC")
+        var sansCompte = comptesConnus.length === 0
+        var avant = redactionActive
+        var r = null
+        if (!tactile && bouton && bouton.visible) {
+            bouton.clicked()
+            r = redactionActive !== avant ? redactions[redactionActive] || null : null
+        } else {
+            r = envoyerSuggestion()
+        }
+        if (sansCompte) {
+            console.log("scenario: suggestion sans compte : messagerie du poste", r === null ? "OK" : "ECHEC")
+            return
+        }
         var a = r ? r.contenu().a : ""
         var objet = r ? r.contenu().objet : ""
         console.log("scenario: suggestion,", a, "|", objet,
@@ -1322,6 +1581,129 @@ QtObject {
 
     // Scénario « tactile » : la vue du téléphone en images, sans téléphone
     // (MMAIL_TACTILE=1, MMAIL_TAILLE=412x915) — liste, tiroir, menu ⋮, message.
+    /// Scénario « captures-barres » (barre compacte, 11/11 ; MMAIL_SORTIE=<dossier>) :
+    /// la fenêtre avec le message affiché, puis le menu d'un message — au doigt
+    /// (MMAIL_TACTILE=1), celui de « … » —, en images <bureau|android>-<volet|menu>.png ;
+    /// et ce qui fait la barre compacte : une seule ligne de boutons dans le
+    /// volet, sept lignes au plus dans le menu. L'ordre du 12/11 (répondre,
+    /// répondre à tous, transférer | lu, déplacer | indésirable, supprimer |
+    /// source) ; au bureau, « Pictogrammes et texte » en image bureau-volet-texte.
+    function etapeScenarioCapturesBarres() {
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var racine = fenetre.contentItem
+        while (racine.parent)
+            racine = racine.parent
+        var prefixe = tactile ? "android-" : "bureau-"
+        var saisir = function(nom) {
+            var chemin = lanceur.chemin(identifiantsEssai.sortie + "/" + prefixe + nom + ".png")
+            racine.grabToImage(function(r) { r.saveToFile(chemin) })
+            console.log("scenario: image", prefixe + nom, "| vue", vue, "| largeur", fenetre.width)
+        }
+        // Au bureau, « Suggestion » (0.6.45) entier dans la fenêtre, avec ou
+        // sans les noms (13/11 : il en sortait avec les noms, à 1 280 points).
+        var suggestionDansLaFenetre = function(quand) {
+            if (tactile || fenetre.width < 1024)
+                return
+            var sg = objetNomme(entete, "boutonSuggestion")
+            var bord = sg ? Math.round(sg.mapToItem(null, 0, 0).x + sg.width) : -1
+            bilan("« Suggestion » dans la fenêtre, " + quand + " (bord droit " + bord + " / " + fenetre.width + ")",
+                  !!sg && sg.visible && bord <= fenetre.width)
+        }
+        var lignesDuMenu = function() {
+            var n = 0
+            for (var i = 0; i < menuMessage.count; ++i) {
+                var e = menuMessage.itemAt(i)
+                if (e && e.visible && e.height > 0 && !(e instanceof MenuSeparator))
+                    n += 1
+            }
+            return n
+        }
+        var etapes = [
+            function() { choisir(0, 0) },
+            function() {
+                var r = objetNomme(colonneLecture, "boutonRepondre")
+                var j = objetNomme(colonneLecture, "boutonIndesirable")
+                var d = objetNomme(colonneLecture, "boutonSupprimer")
+                var s = objetNomme(colonneLecture, "boutonSource")
+                // Positions dans la fenêtre : les groupes sont des rangées.
+                var y = function(e) { return e ? Math.round(e.mapToItem(null, 0, 0).y) : -1 }
+                var x = function(e) { return e ? e.mapToItem(null, 0, 0).x : -1 }
+                bilan("barre du volet sur une ligne (Répondre y " + y(r) + ", Indésirable y " + y(j)
+                      + ", Supprimer y " + y(d) + ")",
+                      !!r && !!j && !!d && r.visible && j.visible && d.visible && y(r) === y(j) && y(j) === y(d))
+                bilan("« Indésirable » juste avant « Supprimer »", !!j && !!d && x(j) < x(d) && x(d) - (x(j) + j.width) <= 8)
+                var ordre = ["boutonRepondre", "boutonRepondreTous", "boutonTransferer", "boutonMarquerLu",
+                             "boutonDeplacer", "boutonIndesirable", "boutonSupprimer"]
+                var xs = ordre.map(function(nom) { return x(objetNomme(colonneLecture, nom)) })
+                var range = xs.every(function(v, k) { return v >= 0 && (k === 0 || v > xs[k - 1]) })
+                bilan("ordre de la barre (" + xs.map(Math.round).join(", ") + ")", range)
+                suggestionDansLaFenetre("pictogrammes seuls")
+                // Au doigt, « Source » est dans « … » (12/11).
+                bilan(tactile ? "« Source » hors de la barre au doigt" : "« Source » en toutes lettres",
+                      !!s && (tactile ? !s.visible : s.visible && y(r) === y(s) && s.text === qsTr("Source")))
+                // « Imprimer… » (13/11) : au bureau, entre « Supprimer » et « Source ».
+                var im = objetNomme(colonneLecture, "boutonImprimer")
+                bilan(tactile ? "« Imprimer… » hors de la barre au doigt"
+                              : "« Imprimer… » entre « Supprimer » et « Source » (x " + Math.round(x(im)) + ")",
+                      !!im && (tactile ? !im.visible
+                                       : im.visible && y(im) === y(r) && x(d) < x(im) && x(im) < x(s)))
+                saisir("volet")
+            },
+            function() {
+                if (tactile) {
+                    var autres = objetNomme(colonneLecture, "boutonAutresActions")
+                    if (autres)
+                        menuMessage.popup(autres, 0, autres.height)
+                } else {
+                    var l = colonneListe.vueMessages.itemAtIndex(0)
+                    if (l)
+                        menuMessage.popup(l, 80, l.height / 2)
+                }
+            },
+            function() {
+                bilan("menu d'un message : " + lignesDuMenu() + " lignes", menuMessage.opened && lignesDuMenu() <= 7)
+                saisir("menu")
+            },
+            function() {
+                menuMessage.close()
+                // Au bureau : le nom à côté des pictogrammes (12/11).
+                if (!tactile)
+                    reglages.libellesBoutons = true
+            },
+            function() {
+                if (!tactile) {
+                    var d = objetNomme(colonneLecture, "boutonSupprimer")
+                    var n = objetNomme(entete, "boutonNouveau")
+                    bilan("« Supprimer » avec son nom (" + (d ? d.width : "?") + " px)", !!d && d.libelleVisible && d.width > 60)
+                    bilan("« Nouveau message » avec son nom, fenêtre de " + fenetre.width + " px",
+                          !!n && (fenetre.enteteSerree ? n.iconeSeule : !n.iconeSeule))
+                    suggestionDansLaFenetre("pictogrammes et texte")
+                    // L'image se prend à l'image suivante : le réglage se
+                    // rend à l'étape d'après.
+                    saisir("volet-texte")
+                }
+            },
+            function() {
+                if (!tactile)
+                    reglages.libellesBoutons = false
+                console.log("scenario: captures-barres " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+                Qt.quit()
+            }
+        ]
+        var i = 0
+        var t = Qt.createQmlObject("import QtQuick; Timer { interval: 1200; repeat: true }", fenetre)
+        t.triggered.connect(function() {
+            if (i < etapes.length)
+                etapes[i++]()
+        })
+        t.start()
+    }
+
     function etapeScenarioTactile() {
         var a = listeComptes()[0]
         if (!a || a.etat !== "pret" || essai.etape || boite.dossierCourant !== "INBOX" || modeleMessages.count < 1)
@@ -1393,7 +1775,7 @@ QtObject {
             console.log(revenue >= 0 && modeleMessages.count === avant && !bandeauGlissement.opened
                         ? "scenario: OK annulée, ligne revenue au rang " + revenue
                         : "scenario: ECHEC annulation " + modeleMessages.count + " / " + avant)
-            // Retour de Manu du 18/10 : après un glisser, d'autres lignes
+            // Retour du mainteneur du 18/10 : après un glisser, d'autres lignes
             // restaient décalées. Une fois la liste redessinée, aucune ligne
             // affichée ne doit l'être.
             essai.etape = 5  // en attente du contrôle : les autres étapes se taisent
@@ -1461,6 +1843,81 @@ QtObject {
             console.log("scenario: message ramene en boite de reception")
             Qt.quit()
         }
+    }
+
+    /// Scénario « indesirable-differe » (vue tactile : MMAIL_TACTILE=1,
+    /// MMAIL_TAILLE=392x800) : le volet de lecture n'a plus de bouton
+    /// « Indésirable », mais « … » ; « Courrier indésirable » retire le message
+    /// de la liste derrière le bandeau « Annuler », sans rien envoyer au
+    /// serveur ; annulé, il revient ; laissé, il part après 5 s.
+    function etapeScenarioIndesirableDiffere() {
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var attendre = function(condition, ensuite) {
+            var essais = 40
+            var t = Qt.createQmlObject('import QtQuick; Timer { interval: 500; repeat: true }', fenetre)
+            t.triggered.connect(function() {
+                if (condition() || --essais <= 0) {
+                    t.stop()
+                    ensuite()
+                }
+            })
+            t.start()
+        }
+        var finir = function() {
+            console.log("scenario: indesirable-differe " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+            Qt.quit()
+        }
+        var present = function(sujet) {
+            for (var i = 0; i < modeleMessages.count; ++i) {
+                if (modeleMessages.get(i).sujet === sujet)
+                    return true
+            }
+            return false
+        }
+        if (!tactile || boite.dossierCourant !== "INBOX" || modeleMessages.count < 2) {
+            bilan("vue tactile, boîte de réception d'au moins deux messages", false)
+            finir()
+            return
+        }
+        var avant = modeleMessages.count
+        var sujet = modeleMessages.get(0).sujet
+        choisir(0, 0)
+        attendre(function() { return vue === 2 }, function() {
+            var indesirable = objetNomme(colonneLecture, "boutonIndesirable")
+            var autres = objetNomme(colonneLecture, "boutonAutresActions")
+            bilan("volet de lecture sans « Indésirable »", !!indesirable && !indesirable.visible)
+            bilan("« … » présent", !!autres && autres.visible)
+            signalerIndesirable()
+            bilan("bandeau « " + bandeauGlissement.texte + " »", bandeauGlissement.opened
+                  && bandeauGlissement.texte === qsTr("Message classé indésirable."))
+            bilan("retour à la liste, message retiré, rien d'envoyé",
+                  vue === 1 && modeleMessages.count === avant - 1 && !present(sujet) && deplacementsEnVol === 0)
+            annulerGlissement()
+            attendre(function() { return present(sujet) }, function() {
+                bilan("annulé : le message revient", present(sujet) && deplacementsEnVol === 0)
+                var rang = -1
+                for (var i = 0; i < modeleMessages.count; ++i) {
+                    if (modeleMessages.get(i).sujet === sujet)
+                        rang = i
+                }
+                choisir(rang, 0)
+                signalerIndesirable()
+                var t0 = Date.now()
+                attendre(function() { return glissement === null }, function() {
+                    var ecoule = Date.now() - t0
+                    bilan("parti après " + ecoule + " ms", ecoule >= 4500)
+                    attendre(function() { return deplacementsEnVol === 0 }, function() {
+                        bilan("déplacement fait : « " + messageEtat.texte + " »", !present(sujet))
+                        finir()
+                    })
+                })
+            })
+        })
     }
 
     // Scénario « vider-dossier » (0.6.19) : un message de la boîte de
@@ -1772,7 +2229,7 @@ QtObject {
     }
 
 
-    /// Scénario « non-lu » (0.6.7, demande de Gwenaëlle du 19/10) : un
+    /// Scénario « non-lu » (0.6.7, demande d'une utilisatrice du 19/10) : un
     /// « Marquer comme non lu » doit tenir, sur la ligne, dans l'index et sur le
     /// serveur. A : message affiché puis marqué lu à l'affichage, puis non lu
     /// avant toute veille — la 0.6.6 laissait la ligne en « lu ». B : non lu
@@ -1911,7 +2368,81 @@ QtObject {
         tic.start()
     }
 
-    /// Scénario « recherche-effacee » (0.6.12, demande de Fabienne) : le mot
+    /// Scénario « selection-tableau » (0.7.3, banc EML= : un bon de commande
+    /// en tableau bordé, cellules aux retraits « 0cm 5.4pt » comme Outlook les
+    /// écrit, la référence REF0002 dans l'une d'elles). La référence se
+    /// choisit à la souris en débordant le texte de 0, 1 puis 4 pixels, dans
+    /// les deux sens, comme on le fait à la main : la sélection doit être la
+    /// référence seule. Sans retraits, Qt passait dès le premier pixel dans
+    /// la case voisine et prenait les cases entières, collées sans
+    /// séparateur (retour d'une utilisatrice du 18/11/2026).
+    function lancerScenarioSelectionTableau() {
+        var tic = Qt.createQmlObject('import QtQuick; Timer { interval: 1000; repeat: true }', fenetre)
+        var suivi = { n: 0, echecs: 0, essais: [] }
+        var vue = colonneLecture.vueCorps
+        var motif = "REF0002"
+        var position = function() {
+            for (var p = 0; p < vue.length; ++p)
+                if (vue.getText(p, p + motif.length) === motif)
+                    return p
+            return -1
+        }
+        var finir = function() {
+            tic.stop()
+            console.log("scenario: selection-tableau " + (suivi.echecs === 0 ? "OK" : "ECHEC (" + suivi.echecs + ")"))
+            Qt.quit()
+        }
+        tic.triggered.connect(function() {
+            suivi.n += 1
+            var c = comptesConnus[0]
+            if (suivi.n === 4) {
+                ouvrirDossier(c.compte, "INBOX")
+            } else if (suivi.n === 7) {
+                if (modeleMessages.count < 1) {
+                    console.log("scenario: ECHEC selection-tableau : boîte de réception vide")
+                    suivi.echecs += 1
+                    finir()
+                    return
+                }
+                // Le message du banc (EML=) vient en tête.
+                choisir(0, 0)
+            } else if (suivi.n === 10) {
+                var p = position()
+                if (p < 0) {
+                    console.log("scenario: ECHEC selection-tableau : " + motif + " absent du message affiché")
+                    suivi.echecs += 1
+                    finir()
+                    return
+                }
+                var debut = vue.positionToRectangle(p)
+                var fin = vue.positionToRectangle(p + motif.length)
+                var y = debut.y + debut.height / 2
+                console.log("scenario: " + motif + " de x " + Math.round(debut.x) + " à " + Math.round(fin.x) + ", y " + Math.round(y))
+                var debords = [0, 1, 4]
+                for (var i = 0; i < debords.length; ++i) {
+                    var d = debords[i]
+                    suivi.essais.push({ nom: "gauche à droite, " + d + " px de part et d'autre", x1: debut.x - d, x2: fin.x + d, y: y })
+                    suivi.essais.push({ nom: "droite à gauche, " + d + " px de part et d'autre", x1: fin.x + d, x2: debut.x - d, y: y })
+                }
+            } else if (suivi.n > 10 && suivi.essais.length > 0) {
+                // Un geste par seconde : deux appuis rapprochés feraient un
+                // double-clic.
+                var e = suivi.essais.shift()
+                vue.deselect()
+                gestesEssai.glisser(vue, e.x1, e.y, e.x2, e.y, 8)
+                var bon = vue.selectedText === motif
+                if (!bon)
+                    suivi.echecs += 1
+                console.log("scenario: " + (bon ? "OK " : "ECHEC ") + e.nom + " : « "
+                            + vue.selectedText.split(String.fromCharCode(0x2029)).join("¶") + " »")
+            } else if (suivi.n > 10) {
+                finir()
+            }
+        })
+        tic.start()
+    }
+
+    /// Scénario « recherche-effacee » (0.6.12, demande d'une utilisatrice) : le mot
     /// effacé au clavier (champ vidé, textEdited) met fin à la recherche et
     /// rend la liste de départ — dans le dossier, puis dans toutes les boîtes.
     function lancerScenarioRechercheEffacee() {
@@ -1971,7 +2502,7 @@ QtObject {
         tic.start()
     }
 
-    /// Scénario « majuscule » (0.6.12, demande de Fabienne) : frappe simulée
+    /// Scénario « majuscule » (0.6.12, demande d'une utilisatrice) : frappe simulée
     /// dans le corps d'une rédaction, par Redaction.majuscule comme le fait
     /// Keys.onPressed — capitale en début de paragraphe et après « . », « ! »,
     /// « ? » ; rien au fil de la phrase, après « etc. », une initiale, des
@@ -2056,7 +2587,7 @@ QtObject {
         tic.start()
     }
 
-    /// Scénario « inverser-selection » (0.6.14, demande de Manu du 22/10) :
+    /// Scénario « inverser-selection » (0.6.14, demande du mainteneur du 22/10) :
     /// dans la boîte de réception (trois messages au moins), un message
     /// choisi, la sélection inversée, puis rétablie ; tout, puis rien ; le
     /// menu d'un message en dix lignes, « Marquer comme lu » s'il y a un non
@@ -2162,7 +2693,52 @@ QtObject {
         return null
     }
 
-    /// Scénario « menu-champ » (0.6.14, demande de Manu du 22/10) : le menu
+    /// Scénario « fenetres » (demande d'un utilisateur, 06/11) : la place et la
+    /// taille de la fenêtre principale gardées puis rendues ; une place hors
+    /// des écrans refusée, la taille rendue ; une taille nouvelle notée ;
+    /// l'agrandissement noté sans perdre la taille d'avant. Les réglages
+    /// d'avant sont remis à la fin.
+    function lancerScenarioFenetres() {
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var avant = reglagesFenetres.principale
+        fenetre.geometriesGardees = true
+        var e = Qt.application.screens[0]
+        console.log("scenario: écran " + e.virtualX + "," + e.virtualY + " " + e.width + "x" + e.height
+                    + " | visibilité " + fenetre.visibility)
+        reglagesFenetres.principale = JSON.stringify({ x: e.virtualX + 40, y: e.virtualY + 30, l: 900, h: 650, max: false })
+        fenetre.poserGeometrie(fenetre, "principale")
+        bilan("taille rendue : " + fenetre.width + "x" + fenetre.height, fenetre.width === 900 && fenetre.height === 650)
+        bilan("place rendue : " + fenetre.x + "," + fenetre.y, fenetre.x === e.virtualX + 40 && fenetre.y === e.virtualY + 30)
+        reglagesFenetres.principale = JSON.stringify({ x: -20000, y: -20000, l: 800, h: 600, max: false })
+        fenetre.poserGeometrie(fenetre, "principale")
+        bilan("place hors des écrans refusée, taille rendue : " + fenetre.x + "," + fenetre.y + " " + fenetre.width + "x" + fenetre.height,
+              fenetre.x > -20000 && fenetre.y > -20000 && fenetre.width === 800 && fenetre.height === 600)
+        fenetre.width = 1010
+        fenetre.height = 700
+        fenetre.noterGeometrie(fenetre, "principale")
+        var g = fenetre.geometrieConnue("principale")
+        bilan("taille nouvelle notée : " + JSON.stringify(g), g.l === 1010 && g.h === 700 && g.max === false)
+        fenetre.visibility = Window.Maximized
+        if (fenetre.visibility === Window.Maximized) {
+            fenetre.noterGeometrie(fenetre, "principale")
+            g = fenetre.geometrieConnue("principale")
+            bilan("agrandissement noté, taille d'avant gardée : " + JSON.stringify(g), g.max === true && g.l === 1010)
+            fenetre.visibility = Window.Windowed
+        } else {
+            console.log("scenario: agrandissement sans effet sur cette plateforme (" + fenetre.visibility + ")")
+        }
+        fenetre.geometriesGardees = false
+        reglagesFenetres.principale = avant
+        console.log("scenario: fenetres " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+        Qt.quit()
+    }
+
+    /// Scénario « menu-champ » (0.6.14, demande du mainteneur du 22/10) : le menu
     /// du clic droit du champ de recherche — Coller ce qu'un autre champ a
     /// copié, puis Tout sélectionner, Couper, Annuler ; Couper et Copier
     /// grisés sans sélection.
@@ -2238,7 +2814,388 @@ QtObject {
         tic.start()
     }
 
-    /// Scénario « categories » (0.6.15, demande de Manu du 22/10) : dans la
+    /// Scénario « m365-reel » (0.9.0) : essai sur une vraie boîte Microsoft
+    /// 365, sans écran (scratchpad m365-reel/essai.sh). MMAIL_UTILISATEUR
+    /// porte l'adresse ; le profil et le coffre sont gardés d'un passage à
+    /// l'autre. MMAIL_DOSSIER choisit le passage :
+    ///   - « ecrire » : connexion si le profil n'a pas le compte, catégorie
+    ///     « Essai MMail » créée et posée sur le premier message, liste reliée
+    ///     à Outlook, puis recolorée et renommée « Essai MMail renommée » ;
+    ///     puis un filtre « aussi dans Outlook » (règle « MMail : Essai
+    ///     MMail ») ; enfin la lecture des agendas autorisée, et les agendas
+    ///     de la boîte lus ;
+    ///   - « lire » : reconnexion par le coffre, les catégories posées dans
+    ///     Outlook entre-temps relues, puis les catégories d'essai retirées
+    ///     des messages et de la liste de MMail (Outlook garde la sienne), le
+    ///     filtre d'essai retiré, sa règle avec ; enfin les agendas relus :
+    ///     l'événement et la série posés dans Outlook entre-temps (demain et
+    ///     après-demain) paraissent à leur heure ; puis MMail écrit : un
+    ///     événement créé dans trois jours, celui de demain supprimé.
+    /// Les adresses d'autorisation sont écrites au journal (« scenario: url »)
+    /// pour le navigateur qui mène la connexion.
+    function lancerScenarioM365Reel() {
+        var tic = Qt.createQmlObject('import QtQuick; Timer { interval: 1000; repeat: true }', fenetre)
+        var adresse = (identifiantsEssai.utilisateur || "").toLowerCase()
+        // « ecrire+contacts », « lire+contacts » : les contacts aussi, quand
+        // l'administrateur du tenant les a autorisés.
+        var dossierEssai = identifiantsEssai.dossier || "ecrire"
+        var passage = dossierEssai.split("+")[0]
+        var avecContacts = dossierEssai.indexOf("+contacts") >= 0
+        var suivi = { n: 0, etape: 0, depuis: 0, echecs: 0, motCle: "", premier: 0, sujet: "", demande: false, etat: "",
+                      synchros: 0, agendaDepuis: 0, erreursAgenda: "", ecrits: [], cible: 0 }
+        var bilan = function(texte, bon) {
+            if (!bon)
+                suivi.echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        // Le compte une fois sa session prête (« pret ») : l'arborescence le
+        // montre dès le lancement, depuis l'index local.
+        var compte = function() {
+            for (var k = 0; k < modeleArborescence.count; ++k) {
+                var l = modeleArborescence.get(k)
+                if (l.genre === "compte" && (l.adresse || "").toLowerCase() === adresse && l.etat === "pret")
+                    return { compte: l.compte, adresse: l.adresse }
+            }
+            return null
+        }
+        var catalogue = function(c) {
+            return JSON.parse(boite.categories(c.compte, "INBOX"))
+        }
+        var noms = function(liste) {
+            return liste.map(function(x) { return x.nom + " " + x.couleur }).join(", ")
+        }
+        var essais = function(liste) {
+            return liste.filter(function(x) { return x.nom.indexOf("Essai ") === 0 })
+        }
+        var suivant = function() {
+            suivi.etape += 1
+            suivi.depuis = suivi.n
+        }
+        var finir = function() {
+            tic.stop()
+            console.log("scenario: m365-reel " + passage + " " + (suivi.echecs === 0 ? "OK" : "ECHEC (" + suivi.echecs + ")"))
+            Qt.quit()
+        }
+        var autoriser = function(url, quoi) {
+            bilan(quoi + " : adresse d'autorisation", url.length > 0)
+            if (url.length === 0) {
+                console.log("scenario: erreur " + boite.erreur)
+                return false
+            }
+            console.log("scenario: url " + url)
+            Qt.openUrlExternally(url)
+            return true
+        }
+        // Agendas (0.9.0) : chaque synchronisation terminée.
+        boite.agendasSynchronises.connect(function(change, erreurs) {
+            suivi.synchros += 1
+            suivi.erreursAgenda = erreurs
+            console.log("scenario: agendas synchronisés | changé " + change + " | erreurs « " + erreurs + " »")
+        })
+        // Écritures dans l'agenda terminées : (réussite, motif).
+        boite.evenementEnregistre.connect(function(ok, message) {
+            suivi.ecrits.push([ok, message])
+            console.log("scenario: écriture dans l'agenda | " + ok + " | « " + message + " »")
+        })
+        var jourDans = function(decalage) {
+            var d = new Date()
+            d.setDate(d.getDate() + decalage)
+            return Qt.formatDate(d, "yyyy-MM-dd")
+        }
+        // Les fiches d'un jour décalé de `decalage` jours.
+        var fichesDu = function(decalage) {
+            var d = new Date()
+            d.setDate(d.getDate() + decalage)
+            return JSON.parse(boite.vueAgenda("jour", Qt.formatDate(d, "yyyy-MM-dd"))).fiches || []
+        }
+        tic.triggered.connect(function() {
+            suivi.n += 1
+            var ecoule = suivi.n - suivi.depuis
+            if (messageEtat.texte !== suivi.etat) {
+                suivi.etat = messageEtat.texte
+                console.log("scenario: barre d'état « " + suivi.etat + " »")
+            }
+            var c = compte()
+            if (suivi.etape === 0) {
+                // Le compte : connu du profil (le coffre répond), sinon connexion.
+                if (c) {
+                    bilan("compte ouvert après " + suivi.n + " s", true)
+                    ouvrirDossier(c.compte, "INBOX")
+                    suivant()
+                } else if (suivi.n === 8 && !suivi.demande) {
+                    suivi.demande = true
+                    var connus = listeComptes().filter(function(x) { return (x.adresse || "").toLowerCase() === adresse })
+                    if (connus.length > 0) {
+                        bilan("compte du profil sans session après 8 s", passage === "ecrire")
+                    }
+                    if (passage !== "ecrire") {
+                        finir()
+                        return
+                    }
+                    fenetre.marquerGeste(adresse)
+                    if (!autoriser(boite.connecterMicrosoft(adresse), "connexion"))
+                        finir()
+                } else if (suivi.n > 420) {
+                    bilan("compte jamais ouvert", false)
+                    finir()
+                }
+            } else if (suivi.etape === 1) {
+                // La boîte de réception, puis le temps de la relève par Graph.
+                if (modeleMessages.count > 0 && ecoule >= 25) {
+                    var cat = catalogue(c)
+                    bilan("catalogue Microsoft 365 : " + noms(cat.liste) + " | microsoft " + cat.microsoft
+                          + " | refusées " + cat.refusees, cat.microsoft === true && !cat.refusees)
+                    for (var i = 0; i < Math.min(8, modeleMessages.count); ++i) {
+                        var m = modeleMessages.get(i)
+                        console.log("scenario: message " + i + " | " + m.uid + " | " + m.date + " | " + m.sujet + " | « " + m.motsCles + " »")
+                    }
+                    suivant()
+                } else if (ecoule > 120) {
+                    bilan("boîte de réception vide ou jamais chargée (" + modeleMessages.count + ")", false)
+                    finir()
+                }
+            } else if (passage === "ecrire") {
+                if (suivi.etape === 2) {
+                    choisir(0, 0)
+                    suivi.premier = modeleMessages.get(0).uid
+                    suivi.sujet = modeleMessages.get(0).sujet
+                    suivi.motCle = boite.poserCategorie(c.compte, "INBOX", "", "Essai MMail", "#0B8043")
+                    bilan("créée : " + suivi.motCle, suivi.motCle.length > 0)
+                    basculerCategorie(suivi.motCle, true)
+                    console.log("scenario: posée sur « " + suivi.sujet + " » (" + suivi.premier + ")")
+                    suivant()
+                } else if (suivi.etape === 3 && ecoule >= 20) {
+                    // Relier la liste à Outlook : l'autorisation à part.
+                    if (!autoriser(boite.autoriserCouleursOutlook(c.compte), "liste d'Outlook"))
+                        finir()
+                    suivant()
+                } else if (suivi.etape === 4) {
+                    if (suivi.etat.indexOf(qsTr("Autorisation reçue")) === 0) {
+                        bilan("autorisation des réglages reçue", true)
+                        suivant()
+                    } else if (suivi.etat.indexOf(qsTr("Catégories d'Outlook :")) === 0 || ecoule > 420) {
+                        bilan("autorisation des réglages : « " + suivi.etat + " »", false)
+                        finir()
+                    }
+                } else if (suivi.etape === 5 && ecoule >= 20) {
+                    console.log("scenario: catalogue relié " + noms(catalogue(c).liste))
+                    bilan("recolorée en rouge",
+                          boite.poserCategorie(c.compte, "INBOX", suivi.motCle, "Essai MMail", "#D50000") === suivi.motCle)
+                    suivant()
+                } else if (suivi.etape === 6 && ecoule >= 20) {
+                    bilan("renommée", boite.poserCategorie(c.compte, "INBOX", suivi.motCle, "Essai MMail renommée", "#D50000")
+                          === suivi.motCle)
+                    suivant()
+                } else if (suivi.etape === 7 && ecoule >= 30) {
+                    var i2 = indexDe(suivi.premier)
+                    console.log("scenario: catalogue final " + noms(catalogue(c).liste))
+                    bilan("le message garde la catégorie : « " + (i2 >= 0 ? modeleMessages.get(i2).motsCles : "?") + " »",
+                          i2 >= 0 && (" " + modeleMessages.get(i2).motsCles + " ").indexOf(" " + suivi.motCle + " ") >= 0)
+                    // Un filtre « aussi dans Outlook » sans effet sur le
+                    // courrier : il marque lu un objet qu'aucun message n'a.
+                    var filtre = { nom: "Essai MMail", actif: true, compte: c.adresse, tout: true,
+                                   conditions: [{ champ: "objet", operateur: "contient", valeur: "Essai de règle MMail 0.9.0" }],
+                                   lu: true, suivi: false, destination: "", dossier: "", compte_destination: "",
+                                   arreter: false, serveur: true }
+                    console.log("scenario: raison Outlook « " + boite.regleOutlook(JSON.stringify(filtre)) + " »")
+                    bilan("filtre « aussi dans Outlook » enregistré", boite.poserFiltres(JSON.stringify([filtre])))
+                    suivant()
+                } else if (suivi.etape === 8) {
+                    if (suivi.etat.indexOf(qsTr("Filtres :")) === 0) {
+                        bilan("règle envoyée à Outlook", suivi.etat.indexOf("1 filtre(s) dans les règles d'Outlook") >= 0)
+                        suivant()
+                    } else if (ecoule > 60) {
+                        bilan("pas de nouvelle des règles d'Outlook", false)
+                        finir()
+                    }
+                } else if (suivi.etape === 9) {
+                    // Les agendas : leur lecture autorisée à part.
+                    suivi.agendaDepuis = suivi.synchros
+                    if (!autoriser(boite.autoriserAgendasMicrosoft(c.compte), "agendas"))
+                        finir()
+                    suivant()
+                } else if (suivi.etape === 10) {
+                    if (suivi.etat.indexOf(qsTr("Autorisation reçue : MMail lit les agendas")) === 0) {
+                        bilan("autorisation des agendas reçue", true)
+                        suivant()
+                    } else if (suivi.etat.indexOf(qsTr("Agendas Microsoft 365 :")) === 0 || ecoule > 420) {
+                        bilan("autorisation des agendas : « " + suivi.etat + " »", false)
+                        finir()
+                    }
+                } else if (suivi.etape === 12) {
+                    // Les contacts : leur lecture autorisée à part.
+                    suivi.agendaDepuis = suivi.synchros
+                    if (!autoriser(boite.autoriserContactsMicrosoft(c.compte), "contacts"))
+                        finir()
+                    suivant()
+                } else if (suivi.etape === 13) {
+                    if (suivi.etat.indexOf(qsTr("Autorisation reçue : MMail lit les contacts")) === 0) {
+                        bilan("autorisation des contacts reçue", true)
+                        suivant()
+                    } else if (suivi.etat.indexOf(qsTr("Contacts Microsoft 365 :")) === 0 || ecoule > 420) {
+                        bilan("autorisation des contacts : « " + suivi.etat + " »", false)
+                        finir()
+                    }
+                } else if (suivi.etape === 14) {
+                    if (suivi.synchros > suivi.agendaDepuis) {
+                        var etatsContacts = JSON.parse(boite.contactsMicrosoft())
+                        bilan("lecture des contacts notée autorisée",
+                              etatsContacts.some(function(x) { return x.compte === c.compte && x.etat === "autorise" }))
+                        bilan("synchronisation des contacts sans erreur", suivi.erreursAgenda.length === 0)
+                        finir()
+                    } else if (ecoule > 120) {
+                        bilan("pas de synchronisation des contacts", false)
+                        finir()
+                    }
+                } else if (suivi.etape === 11) {
+                    if (suivi.synchros > suivi.agendaDepuis) {
+                        var miens = JSON.parse(boite.agendas()).filter(function(a) { return a.microsoft && a.compte === c.compte })
+                        console.log("scenario: agendas Microsoft 365 : " + miens.map(function(a) {
+                            return a.nom + " " + a.couleur + (a.ecriture ? " écriture" : " lecture")
+                        }).join(", "))
+                        bilan(miens.length + " agenda(s) Microsoft 365 lu(s), sans erreur", miens.length > 0 && suivi.erreursAgenda.length === 0)
+                        bilan("un agenda Microsoft 365 au moins accepte l'écriture", miens.some(function(a) { return a.ecriture }))
+                        var etats = JSON.parse(boite.agendasMicrosoft())
+                        bilan("lecture des agendas notée autorisée", etats.some(function(x) { return x.compte === c.compte && x.etat === "autorise" }))
+                        if (avecContacts)
+                            suivant()
+                        else
+                            finir()
+                    } else if (ecoule > 120) {
+                        bilan("pas de synchronisation des agendas", false)
+                        finir()
+                    }
+                }
+            } else {
+                if (suivi.etape === 2) {
+                    var liste = essais(catalogue(c).liste)
+                    console.log("scenario: catégories d'essai relues " + noms(liste))
+                    bilan("« Essai Outlook » relue d'Outlook", liste.some(function(x) { return x.nom === "Essai Outlook" }))
+                    var porteurs = 0
+                    for (var j = 0; j < modeleMessages.count; ++j) {
+                        var mots = " " + modeleMessages.get(j).motsCles + " "
+                        var a = liste.filter(function(x) { return mots.indexOf(" " + x.motCle + " ") >= 0 })
+                        if (a.length === 0)
+                            continue
+                        porteurs += 1
+                        console.log("scenario: porteur « " + modeleMessages.get(j).sujet + " » : " + mots.trim())
+                        choisir(j, 0)
+                        a.forEach(function(x) { basculerCategorie(x.motCle, false) })
+                    }
+                    bilan(porteurs + " message(s) porteurs, catégories retirées", porteurs >= 2)
+                    suivant()
+                } else if (suivi.etape === 3 && ecoule >= 20) {
+                    essais(catalogue(c).liste).forEach(function(x) {
+                        bilan("« " + x.nom + " » retirée de la liste de MMail", boite.retirerCategorie(c.compte, "INBOX", x.motCle))
+                    })
+                    suivant()
+                } else if (suivi.etape === 4 && ecoule >= 15) {
+                    console.log("scenario: catalogue final " + noms(catalogue(c).liste))
+                    // Le filtre d'essai retiré : sa règle part d'Outlook.
+                    bilan("filtres vidés", boite.poserFiltres("[]"))
+                    suivant()
+                } else if (suivi.etape === 5) {
+                    if (suivi.etat.indexOf(qsTr("Filtres :")) === 0) {
+                        bilan("règle retirée d'Outlook", suivi.etat.indexOf("règles de MMail retirées d'Outlook") >= 0)
+                        suivant()
+                    } else if (ecoule > 60) {
+                        bilan("pas de nouvelle des règles d'Outlook", false)
+                        finir()
+                    }
+                } else if (suivi.etape === 6) {
+                    // Les agendas relus : l'autorisation du passage « ecrire »
+                    // tient, sans nouvelle page de Microsoft.
+                    suivi.agendaDepuis = suivi.synchros
+                    boite.synchroniserAgendas(true)
+                    suivant()
+                } else if (suivi.etape === 8) {
+                    if (suivi.ecrits.length > 0) {
+                        var e = suivi.ecrits.shift()
+                        bilan("événement créé par MMail dans l'agenda Microsoft 365", e[0])
+                        var trois = fichesDu(3).filter(function(f) { return f.titre === "Essai d'écriture MMail 0.9.0" })
+                        bilan("il paraît dans trois jours, de 15:00 à 15:45, modifiable",
+                              trois.length === 1 && trois[0].quand.indexOf("15:00") >= 0 && trois[0].quand.indexOf("15:45") >= 0
+                              && trois[0].modifiable)
+                        var demain = fichesDu(1).filter(function(f) { return f.titre === "Essai d'agenda MMail 0.9.0" })
+                        if (demain.length !== 1) {
+                            bilan("l'événement de demain à supprimer", false)
+                            finir()
+                            return
+                        }
+                        boite.supprimerEvenement(demain[0].objet, demain[0].occurrence, false)
+                        suivant()
+                    } else if (ecoule > 90) {
+                        bilan("pas de nouvelle de l'écriture", false)
+                        finir()
+                    }
+                } else if (suivi.etape === 9) {
+                    if (suivi.ecrits.length > 0) {
+                        var s = suivi.ecrits.shift()
+                        bilan("événement de demain supprimé par MMail", s[0])
+                        bilan("il ne paraît plus", fichesDu(1).every(function(f) { return f.titre !== "Essai d'agenda MMail 0.9.0" }))
+                        if (!avecContacts) {
+                            finir()
+                            return
+                        }
+                        // Le contact posé dans Outlook entre-temps, relu.
+                        var trouves = JSON.parse(boite.carnet("Essai Contact MMail"))
+                        console.log("scenario: contacts trouvés " + JSON.stringify(trouves))
+                        var fiche = trouves.length > 0 ? trouves[0] : null
+                        bilan("contact d'Outlook lu dans le carnet d'adresses", fiche !== null)
+                        bilan("son adresse et son organisation lues", fiche !== null
+                              && JSON.stringify(fiche).indexOf("essai-contact@exemple.fr") >= 0
+                              && JSON.stringify(fiche).indexOf("Essai SARL") >= 0)
+                        finir()
+                    } else if (ecoule > 90) {
+                        bilan("pas de nouvelle de la suppression", false)
+                        finir()
+                    }
+                } else if (suivi.etape === 7) {
+                    if (suivi.synchros > suivi.agendaDepuis) {
+                        var f1 = fichesDu(1)
+                        var f2 = fichesDu(2)
+                        f1.concat(f2).forEach(function(f) {
+                            console.log("scenario: fiche « " + f.titre + " » | " + f.quand + " | " + f.nomAgenda + " | répète "
+                                        + f.repete + " | " + (f.modifiable ? "modifiable" : f.motif))
+                        })
+                        var simple = f1.filter(function(f) { return f.titre === "Essai d'agenda MMail 0.9.0" })
+                        var un = simple.length === 1 ? simple[0] : null
+                        bilan("événement d'Outlook lu demain, de 10:00 à 11:00",
+                              un !== null && un.quand.indexOf("10:00") >= 0 && un.quand.indexOf("11:00") >= 0)
+                        bilan("son lieu et sa description lus",
+                              un !== null && un.lieu === "Salle d'essai" && un.description.indexOf("Ligne 2") >= 0)
+                        bilan("modifiable dans MMail", un !== null && un.modifiable)
+                        var serie = f1.concat(f2).filter(function(f) { return f.titre === "Essai de série MMail 0.9.0" })
+                        bilan("série d'Outlook : une occurrence demain, une après-demain, marquées « répète »",
+                              serie.length === 2 && serie.every(function(f) { return f.repete }))
+                        // L'écriture : un événement nouveau dans trois jours,
+                        // dans le premier agenda de la boîte qui l'accepte.
+                        var cibles = JSON.parse(boite.agendas()).filter(function(a) {
+                            return a.microsoft && a.compte === c.compte && a.ecriture
+                        })
+                        bilan("un agenda Microsoft 365 accepte l'écriture", cibles.length > 0)
+                        if (cibles.length === 0) {
+                            finir()
+                            return
+                        }
+                        suivi.cible = cibles[0].id
+                        boite.enregistrerEvenement(JSON.stringify({
+                            agenda: suivi.cible, objet: 0, occurrence: "", titre: "Essai d'écriture MMail 0.9.0", lieu: "",
+                            description: "Posé par MMail", journee: false, debut: jourDans(3) + "T15:00", fin: jourDans(3) + "T15:45",
+                            repetition: "", jusquAu: "", rappel: 5, participants: null, organisateur: "", nomOrganisateur: ""
+                        }))
+                        suivant()
+                    } else if (ecoule > 120) {
+                        bilan("pas de synchronisation des agendas", false)
+                        finir()
+                    }
+                }
+            }
+        })
+        tic.start()
+    }
+
+    /// Scénario « categories » (0.6.15, demande du mainteneur du 22/10) : dans la
     /// boîte de réception (deux messages au moins), une catégorie d'origine
     /// et une catégorie créée posées ; l'état du sous-menu « Catégoriser » ;
     /// la recherche « catégorie: » dans l'index et sur le serveur (KEYWORD :
@@ -2438,7 +3395,7 @@ QtObject {
         t.start()
     }
 
-    /// Scénario « lu-differe » (0.6.9, demande de Gwenaëlle du 20/10) : le
+    /// Scénario « lu-differe » (0.6.9, demande d'une utilisatrice du 20/10) : le
     /// marquage « lu » attend le délai réglé, ne vise pas un message quitté
     /// avant, et n'a jamais lieu sur « Jamais ». La boîte de réception doit
     /// compter deux messages.
@@ -3916,6 +4873,69 @@ QtObject {
         })
     }
 
+    /// Scénario « brouillon-police » (0.6.43 ; banc : un brouillon HTML sans
+    /// police, déposé par un autre logiciel, dans « Drafts » de un@) : le
+    /// brouillon se lit, puis se reprend, dans la même police et la même
+    /// taille, celles où il partira ; le HTML de l'envoi les porte. Relève
+    /// aussi les liens que la lecture ajoute (cartes, numéros). MMAIL_DOSSIER
+    /// « lecture » : MMail reste sur le volet de lecture, pour une capture ;
+    /// « garder » : sur la rédaction reprise.
+    function etapeScenarioBrouillonPolice() {
+        if (essai.etape === 0 && comptesConnus.length > 0 && boite.compteCourant > 0) {
+            essai.etape = 1
+            console.log("scenario: brouillon-police, ouverture des brouillons")
+            ouvrirDossier(comptesConnus[0].compte, "Drafts")
+            return
+        }
+        if (essai.etape !== 1 || !fenetre.dossierDeReprise || modeleMessages.count === 0)
+            return
+        essai.etape = 2
+        choisir(0, 0)
+        plusTard(3000, function() {
+            var echecs = 0
+            var bilan = function(texte, bon) {
+                if (!bon)
+                    ++echecs
+                console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+            }
+            var vue = colonneLecture.vueCorps
+            var attendue = fenetre.tailleRedaction * fenetre.zoomDe("message")
+            var lecture = { famille: vue.font.family, taille: vue.font.pointSize }
+            console.log("scenario: lecture | rôle", fenetre.roleCourant, "| police", lecture.famille, lecture.taille,
+                        "| liens vers la carte", (fenetre.htmlAffiche.match(/openstreetmap\.org/g) || []).length,
+                        "| liens d'appel", (fenetre.htmlAffiche.match(/href="tel:/g) || []).length)
+            bilan("lecture dans la police de l'envoi : " + lecture.famille + " " + lecture.taille,
+                  lecture.famille === fenetre.policeRedaction && Math.abs(lecture.taille - attendue) < 0.01)
+            if (identifiantsEssai.dossier === "lecture") {
+                console.log("scenario: brouillon-police " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+                return
+            }
+            rediger("brouillon")
+            plusTard(4000, function() {
+                var r = null
+                var jetons = Object.keys(fenetre.redactions)
+                for (var k = 0; k < jetons.length; ++k)
+                    if (fenetre.redactions[jetons[k]].brouillonUid > 0)
+                        r = fenetre.redactions[jetons[k]]
+                if (!r) {
+                    bilan("brouillon repris", false)
+                } else {
+                    var reprise = { famille: r.corps.font.family, taille: r.corps.font.pointSize }
+                    console.log("scenario: reprise | police", reprise.famille, reprise.taille, "| note", r.note)
+                    bilan("même police à la lecture et à la reprise : " + lecture.famille + " " + lecture.taille
+                          + " / " + reprise.famille + " " + reprise.taille,
+                          reprise.famille === lecture.famille && Math.abs(reprise.taille - lecture.taille) < 0.01)
+                    var corps = /<body[^>]*>/.exec(r.mefCorps.html())
+                    bilan("l'envoi les porte : " + (corps ? corps[0] : "(pas de body)"),
+                          !!corps && corps[0].indexOf("font-family:'Arial'") > 0 && corps[0].indexOf("font-size:11pt") > 0)
+                }
+                console.log("scenario: brouillon-police " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+                if (identifiantsEssai.dossier !== "garder")
+                    Qt.quit()
+            })
+        })
+    }
+
     /// Scénario « editeur-paragraphe » (0.8.7) : police, taille, alignement
     /// et retrait se posent, se relisent sous le curseur, et partent dans le
     /// HTML en CSS ordinaire (pas de `-qt-block-indent`) ; la barre du bureau
@@ -4148,6 +5168,95 @@ QtObject {
         })
     }
 
+    /// Scénario « reponse-tableau » (0.8.7 ; banc EML=…/tableau-excel.eml) :
+    /// répondre à un message dont le corps porte un tableau collé d'Excel —
+    /// bordure en style sur chaque case, largeurs fixes, `nowrap` —, comme le
+    /// fait l'utilisateur qui écrit ses réponses à la suite des lignes du
+    /// tableau cité. Dans la rédaction, le tableau cité a une bordure de
+    /// tableau (0.6.37) ; « + Colonne » au bout d'une ligne, Tab jusqu'à la
+    /// case ajoutée de la ligne suivante ; ce qui s'y écrit part dans le HTML,
+    /// dans les cases ajoutées, à la police du tableau. MMAIL_DOSSIER
+    /// « garder » : la rédaction reste ouverte, pour une capture.
+    function lancerScenarioReponseTableau() {
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                ++echecs
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var fin = function() {
+            console.log("scenario: reponse-tableau " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+            if (identifiantsEssai.dossier !== "garder")
+                Qt.quit()
+        }
+        plusTard(8000, function() {
+            var compte = comptesConnus[0].compte
+            ouvrirDossier(compte, "INBOX")
+            plusTard(4000, function() {
+                var i = -1
+                for (var k = 0; k < modeleMessages.count; ++k)
+                    if (modeleMessages.get(k).sujet === "Ramasses de la semaine")
+                        i = k
+                if (i < 0) {
+                    bilan("« Ramasses de la semaine » absent (banc EML=…/tableau-excel.eml ?)", false)
+                    fin()
+                    return
+                }
+                choisir(i, 0)
+                plusTard(3000, function() {
+                    // Comme le bouton « Répondre » (rediger), la fenêtre gardée.
+                    var r = ouvrirRedaction(compte)
+                    r.attendre(qsTr("Préparation…"))
+                    bilan("réponse préparée", boite.preparer(uidCourant, "repondre", r.jeton,
+                                                             JSON.stringify(autresAdresses(compte))))
+                    plusTard(4000, function() {
+                        var mef = r.mefCorps
+                        var corps = r.corps
+                        var compter = function(texte, motif) { return (texte.match(motif) || []).length }
+                        var racineQt = function(h) { return compter(h, /-qt-table-type: root/g) }
+                        var cases = function(h) { return compter(h, /<td/g) - racineQt(h) }
+                        var texte = function() { return corps.getText(0, corps.length) }
+                        var h = mef.html()
+                        bilan("tableau cité, 3 lignes de 3 cases : " + cases(h), cases(h) === 9)
+                        bilan("le tableau cité a une bordure", /<table[^>]*border="1"/.test(h))
+                        var t = texte()
+                        var date = t.indexOf("04.11")
+                        var quai = t.indexOf("3", date + 5)
+                        bilan("ligne « Transports Alpha » trouvée", date > 0 && quai > date)
+                        corps.forceActiveFocus()
+                        corps.cursorPosition = quai + 1
+                        bilan("dans le tableau cité", mef.dansTableau)
+                        bilan("« + Colonne »", r.ajouterAuTableau("colonne"))
+                        mef.inserer(corps.cursorPosition, "OK pour moi")
+                        var clavier = typeof gestesEssai !== "undefined" && typeof gestesEssai.touche === "function"
+                        for (var n = 0; n < 4; ++n) {
+                            if (clavier)
+                                gestesEssai.touche(corps, Qt.Key_Tab, "\t")
+                            else
+                                r.tabulerTableau(false)
+                        }
+                        mef.inserer(corps.cursorPosition, "Reporté")
+                        h = mef.html()
+                        var brut = mef.texte()
+                        bilan("4 colonnes, 12 cases : " + cases(h), cases(h) === 12)
+                        bilan("Tab " + (clavier ? "au clavier" : "par la fonction") + " : la réponse suit la ligne d'après — "
+                              + JSON.stringify(brut.substring(brut.indexOf("Transports Alpha"), brut.indexOf("Merci"))),
+                              brut.indexOf("3\nOK pour moi\nTransports Beta") >= 0 && brut.indexOf("5\nReporté") >= 0
+                              && brut.indexOf("\t") < 0)
+                        var ok = /<td[^>]*>(?:(?!<\/td>)[\s\S])*OK pour moi(?:(?!<\/td>)[\s\S])*<\/td>/.exec(h)
+                        console.log("scenario: case ajoutée :", ok ? ok[0] : "")
+                        bilan("ce qui s'écrit dans la colonne ajoutée prend la police du tableau",
+                              !!ok && ok[0].indexOf("Calibri") > 0)
+                        var envoi = r.contenu().html
+                        bilan("le HTML envoyé porte les deux réponses dans le tableau",
+                              /<table[^>]*border="1"[\s\S]*OK pour moi[\s\S]*Reporté[\s\S]*<\/table>/.test(envoi))
+                        fin()
+                    })
+                })
+            })
+        })
+    }
+
     /// Scénario « carnet » (0.6.20) : le carnet d'adresses modifiable, contre
     /// le Radicale du banc (CARNET=1) — carnets et droits, création,
     /// modification, conflit avec une écriture faite ailleurs entre-temps
@@ -4368,6 +5477,396 @@ QtObject {
     // Scénario « marquer-lu » (0.8.1) : les boutons « Marquer comme lu / non
     // lu » du volet de lecture et de la barre du haut suivent l'état du
     // message choisi, et le basculent.
+    /// Scénario « visio » (0.7.0, banc AGENDA=1 : un agenda CalDAV sur
+    /// https://localhost/) : service de visio du compte, bouton « Visio » de la
+    /// saisie d'un événement (lien dans « Lieu », ligne en tête de la
+    /// description, lien gardé au second clic), « Ouvrir la visio » de sa
+    /// fiche en organisateur ; sans service, « Visio » invite à demander une
+    /// boîte MMEDIA et prépare le message. Images visio-saisie, visio-fiche et
+    /// visio-demande dans MMAIL_SORTIE.
+    /// Scénario « agenda-deplacer » (mmail#175) : un événement créé demain de
+    /// 10:00 à 11:00 est glissé à la souris d'une heure et demie plus bas
+    /// (11:30 – 12:30), puis retaillé par sa poignée d'une demi-heure (11:30 –
+    /// 13:00) ; chaque fois relu dans l'agenda. Un clic ouvre toujours la
+    /// fiche. L'événement est retiré à la fin. Image agenda-deplacer dans
+    /// MMAIL_SORTIE.
+    function lancerScenarioAgendaDeplacer(essais) {
+        var n = essais || 0
+        if (boite.compteCourant <= 0 && n < 40) {
+            plusTard(1000, function() { lancerScenarioAgendaDeplacer(n + 1) })
+            return
+        }
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var titre = "Essai déplacer " + Date.now()
+        var fiche = null
+        var fin = function() {
+            if (fiche)
+                boite.supprimerEvenement(fiche.objet, fiche.occurrence, true)
+            plusTard(3000, function() {
+                console.log("scenario: agenda-deplacer " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+                Qt.quit()
+            })
+        }
+        // La case de l'événement d'essai et sa fiche, ou null.
+        var chercher = function() {
+            var fiches = vueAgenda.donnees.fiches || []
+            var i = fiches.findIndex(function(f) { return f.titre === titre })
+            if (i < 0)
+                return null
+            var c = (vueAgenda.donnees.cases || []).find(function(x) { return x.fiche === i })
+            return c ? { fiche: fiches[i], c: c, element: objetNomme(vueAgenda, "caseHeure-" + i) } : null
+        }
+        // Attend que l'événement soit relu de `debut` à `fin` minutes.
+        var attendre = function(debut, fin2, suite, k) {
+            var t = chercher()
+            if (t && t.c.debut === debut && t.c.fin === fin2 && t.element) {
+                suite(t)
+                return
+            }
+            if ((k || 0) < 30) {
+                plusTard(1000, function() { attendre(debut, fin2, suite, (k || 0) + 1) })
+                return
+            }
+            bilan("événement relu de " + vueAgenda.heureMinutes(debut) + " à " + vueAgenda.heureMinutes(fin2)
+                  + (t ? " (vu : " + vueAgenda.heureMinutes(t.c.debut) + " – " + vueAgenda.heureMinutes(t.c.fin) + ")" : " (absent)"), false)
+            fin()
+        }
+        fenetre.module = "agenda"
+        boite.synchroniserAgendas(true)
+        var demain = new Date()
+        demain.setDate(demain.getDate() + 1)
+        var attendreAgenda = function(k) {
+            vueAgenda.agendas = JSON.parse(boite.agendas())
+            if (vueAgenda.agendasModifiables().length === 0) {
+                if (k < 40) {
+                    plusTard(1000, function() { attendreAgenda(k + 1) })
+                    return
+                }
+                bilan("un agenda modifiable", false)
+                fin()
+                return
+            }
+            vueAgenda.genre = "semaine"
+            vueAgenda.jour = demain
+            vueAgenda.nouvelEvenement(vueAgenda.isoJour(demain), 10 * 60, false, 60)
+            plusTard(1500, function() {
+                objetNomme(vueAgenda.saisieEvenement.contentItem, "champTitre").text = titre
+                objetNomme(vueAgenda.saisieEvenement.contentItem, "boutonEnregistrerEvenement").clicked()
+                attendre(600, 660, function(t) {
+                    fiche = t.fiche
+                    bilan("événement créé, 10:00 – 11:00, modifiable", t.fiche.modifiable)
+                    var e = t.element
+                    var hh = vueAgenda.hauteurHeure
+                    // Un clic : la fiche, rien ne bouge.
+                    gestesEssai.clic(e, e.width / 2, 8, Qt.LeftButton)
+                    plusTard(800, function() {
+                        bilan("un clic ouvre la fiche", vueAgenda.ficheEvenement.opened)
+                        vueAgenda.ficheEvenement.close()
+                        gestesEssai.glisser(e, e.width / 2, 8, e.width / 2, 8 + 1.5 * hh, 6)
+                        attendre(690, 750, function(t2) {
+                            bilan("glissé d'une heure et demie : 11:30 – 12:30", true)
+                            fiche = t2.fiche
+                            var e2 = t2.element
+                            gestesEssai.glisser(e2, e2.width / 2, e2.height - 2, e2.width / 2, e2.height - 2 + 0.5 * hh, 4)
+                            attendre(690, 780, function(t3) {
+                                bilan("retaillé d'une demi-heure : 11:30 – 13:00", true)
+                                fiche = t3.fiche
+                                var racine = fenetre.contentItem
+                                while (racine.parent)
+                                    racine = racine.parent
+                                if (identifiantsEssai.sortie)
+                                    racine.grabToImage(function(r) { r.saveToFile(lanceur.chemin(identifiantsEssai.sortie + "/agenda-deplacer.png")) })
+                                plusTard(800, fin)
+                            })
+                        })
+                    })
+                })
+            })
+        }
+        attendreAgenda(0)
+    }
+
+    function lancerScenarioVisio(essais) {
+        var n = essais || 0
+        if (boite.compteCourant <= 0 && n < 40) {
+            plusTard(1000, function() { lancerScenarioVisio(n + 1) })
+            return
+        }
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var racine = fenetre.contentItem
+        while (racine.parent)
+            racine = racine.parent
+        var saisir = function(nom) {
+            if (!identifiantsEssai.sortie)
+                return
+            var chemin = lanceur.chemin(identifiantsEssai.sortie + "/" + nom + ".png")
+            racine.grabToImage(function(r) { r.saveToFile(chemin) })
+        }
+        // Dans la saisie ou la fiche d'un événement, ouvertes.
+        var dans = function(nom) {
+            return objetNomme(vueAgenda.saisieEvenement.contentItem, nom)
+                || objetNomme(vueAgenda.ficheEvenement.contentItem, nom)
+                || objetNomme(vueAgenda.demandeVisio.contentItem, nom)
+        }
+        var fin = function() {
+            console.log("scenario: visio " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+            Qt.quit()
+        }
+        var adresse = identifiantsEssai.utilisateur
+        var service = "https://visio.essai.test"
+        bilan("service d'office des boîtes MMEDIA (" + boite.visioDOffice(0, "mail.mmedia.fr") + "), aucun ailleurs",
+              boite.visioDOffice(0, "mail.mmedia.fr") === "https://visio.mmedia.fr" && boite.visioDOffice(0, "localhost") === "")
+        bilan("adresse http refusée", !boite.poserVisio(adresse, "http://visio.essai.test"))
+        bilan("service posé", boite.poserVisio(adresse, service + "/"))
+        bilan("service du compte, sans barre finale",
+              listeComptes().some(function(c) { return c.adresse === adresse && c.visio === service }))
+        fenetre.module = "agenda"
+        boite.synchroniserAgendas(true)
+        var attendreAgenda = function(k) {
+            vueAgenda.agendas = JSON.parse(boite.agendas())
+            if (vueAgenda.agendasModifiables().length === 0) {
+                if (k < 40) {
+                    plusTard(1000, function() { attendreAgenda(k + 1) })
+                    return
+                }
+                bilan("un agenda modifiable", false)
+                fin()
+                return
+            }
+            var a = vueAgenda.agendasModifiables()[0]
+            bilan("l'agenda porte le service (" + a.visio + ")", a.visio === service && !a.microsoft)
+            var jour = vueAgenda.isoJour(new Date())
+            vueAgenda.nouvelEvenement(jour, 10 * 60, false, 60)
+            plusTard(1500, function() {
+                var bouton = dans("boutonVisio")
+                var lieu = dans("champLieu")
+                var description = dans("champDescription")
+                bilan("saisie ouverte, bouton « Visio » visible", vueAgenda.saisieEvenement.opened && !!bouton && bouton.visible)
+                if (!bouton || !lieu || !description) {
+                    fin()
+                    return
+                }
+                dans("champTitre").text = "Réunion visio"
+                lieu.text = "Salle B"
+                description.text = "Ordre du jour"
+                bouton.clicked()
+                var forme = /^https:\/\/visio\.essai\.test\/(essai-test-[a-kmnp-z2-9]{4}-[a-kmnp-z2-9]{4}-[a-kmnp-z2-9]{4}) — Salle B$/
+                var m = forme.exec(lieu.text)
+                bilan("lieu : " + lieu.text, !!m)
+                var lien = m ? service + "/" + m[1] : ""
+                bilan("description : " + JSON.stringify(description.text),
+                      description.text === "Rejoindre la visio : " + lien + "\n\nOrdre du jour")
+                var avant = lieu.text
+                bouton.clicked()
+                bilan("second clic : lien gardé", lieu.text === avant
+                      && description.text.split("Rejoindre la visio").length === 2)
+                var rejoindre = dans("boutonRejoindre")
+                bilan("« Rejoindre maintenant » visible (mmail#172)", !!rejoindre && rejoindre.visible)
+                bilan("hôte de la nouvelle réunion", vueAgenda.saisieEvenement.organiseeParLaBoite)
+                saisir("visio-saisie")
+                plusTard(800, function() {
+                    // Visio sans participant (mmail#175) : un premier clic
+                    // avertit sans enregistrer ; le second confirme.
+                    var saisieEv = vueAgenda.saisieEvenement
+                    var avertir = saisieEv.reunionPossible
+                    dans("boutonEnregistrerEvenement").clicked()
+                    bilan("visio sans participant : avertissement, rien d'enregistré (mmail#175)",
+                          !avertir || (saisieEv.opened && !saisieEv.enCours
+                                       && saisieEv.erreur.indexOf("Aucun participant") === 0))
+                    if (avertir)
+                        dans("boutonEnregistrerEvenement").clicked()
+                    var attendreFiche = function(k) {
+                        var fiches = vueAgenda.donnees.fiches || []
+                        var i = fiches.findIndex(function(f) { return f.titre === "Réunion visio" })
+                        if (i < 0) {
+                            if (k < 20) {
+                                plusTard(1000, function() { attendreFiche(k + 1) })
+                                return
+                            }
+                            bilan("événement enregistré", false)
+                            fin()
+                            return
+                        }
+                        bilan("événement enregistré, lieu gardé", fiches[i].lieu === avant)
+                        vueAgenda.montrerFiche(i)
+                        plusTard(1000, function() {
+                            var ouvrir = dans("boutonOuvrirVisio")
+                            bilan("« Ouvrir la visio » en organisateur : " + (ouvrir ? ouvrir.lien : "?"),
+                                  !!ouvrir && ouvrir.visible && m
+                                  && ouvrir.lien === service + "/organiser/mailcow?salle=" + m[1])
+                            saisir("visio-fiche")
+                            plusTard(800, function() {
+                                // Sans service : plus de bouton.
+                                bilan("service retiré", boite.poserVisio(adresse, ""))
+                                vueAgenda.agendas = JSON.parse(boite.agendas())
+                                bilan("« Ouvrir la visio » absent sans service",
+                                      vueAgenda.lienVisio(fiches[i]) === "")
+                                vueAgenda.ficheEvenement.close()
+                                vueAgenda.nouvelEvenement(jour, 14 * 60, false, 60)
+                                plusTard(1500, function() {
+                                    var b = dans("boutonVisio")
+                                    var l = dans("champLieu")
+                                    bilan("sans service : bouton « Visio » présent", !!b && b.visible)
+                                    if (!b) {
+                                        fin()
+                                        return
+                                    }
+                                    b.clicked()
+                                    plusTard(800, function() {
+                                        var t = dans("texteDemandeVisio")
+                                        bilan("invitation à demander une boîte MMEDIA, lieu inchangé",
+                                              vueAgenda.demandeVisio.opened && !!t && t.text.indexOf(adresse) > 0
+                                              && l.text === "")
+                                        saisir("visio-demande")
+                                        plusTard(800, function() {
+                                            dans("boutonDemanderVisio").clicked()
+                                            plusTard(1500, function() {
+                                                var r = redactions[redactionActive]
+                                                var c = r ? r.contenu() : {}
+                                                bilan("demande préparée : de " + c.de + " à " + c.a + ", « " + c.objet + " »",
+                                                      !vueAgenda.demandeVisio.opened && c.de === adresse
+                                                      && c.a === adresseDemandeVisio
+                                                      && c.objet === qsTr("Demande de messagerie MMEDIA avec visio")
+                                                      && (c.texte || "").indexOf("Bonjour,") === 0
+                                                      && (c.texte || "").indexOf(adresse) > 0)
+                                                fin()
+                                            })
+                                        })
+                                    })
+                                })
+                            })
+                        })
+                    }
+                    plusTard(2000, function() { attendreFiche(0) })
+                })
+            })
+        }
+        attendreAgenda(0)
+    }
+
+    // Scénario « visio-reel » : contre une vraie boîte hébergée par MMEDIA
+    // (MMAIL_HOTE = son serveur, ou un autre nom de la même adresse IP), sans
+    // banc. Aucun service n'est réglé : il doit venir d'office. Un événement
+    // « Essai visio MMail » est enregistré dans le premier agenda modifiable,
+    // et y reste : le lien de la réunion et celui de l'organisateur sont
+    // écrits dans le journal (« scenario: lien-… »), pour les ouvrir dans un
+    // navigateur ; l'événement se retire ensuite, à la main ou par CalDAV.
+    function lancerScenarioVisioReel(essais) {
+        var n = essais || 0
+        if (boite.compteCourant <= 0 && n < 40) {
+            plusTard(1000, function() { lancerScenarioVisioReel(n + 1) })
+            return
+        }
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var dans = function(nom) {
+            return objetNomme(vueAgenda.saisieEvenement.contentItem, nom)
+                || objetNomme(vueAgenda.ficheEvenement.contentItem, nom)
+        }
+        var fin = function() {
+            console.log("scenario: visio-reel " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+            Qt.quit()
+        }
+        var adresse = identifiantsEssai.utilisateur
+        var hote = identifiantsEssai.hote
+        var service = "https://visio.mmedia.fr"
+        var prefixe = adresse.split("@")[1].toLowerCase().replace(/\./g, "-")
+        var compte = listeComptes().filter(function(c) { return c.adresse === adresse })[0]
+        bilan("compte " + adresse + " sur " + hote + ", aucun service réglé", !!compte && compte.visio === "")
+        fenetre.module = "agenda"
+        boite.synchroniserAgendas(true)
+        // La reconnaissance du serveur (recherche DNS) se fait pendant la
+        // synchronisation des agendas : attendre qu'elle ait donné le service.
+        var attendreAgenda = function(k) {
+            vueAgenda.agendas = JSON.parse(boite.agendas())
+            var modifiables = vueAgenda.agendasModifiables()
+            if ((modifiables.length === 0 || modifiables[0].visio === "") && k < 60) {
+                plusTard(1000, function() { attendreAgenda(k + 1) })
+                return
+            }
+            if (modifiables.length === 0) {
+                bilan("un agenda modifiable", false)
+                fin()
+                return
+            }
+            var a = modifiables[0]
+            bilan("serveur reconnu, agenda « " + a.nom + " » : service d'office « " + a.visio + " »", a.visio === service)
+            bilan("dialogue du compte : service d'office « " + boite.visioDOffice(compte.id, hote) + " »",
+                  boite.visioDOffice(compte.id, hote) === service)
+            var jour = vueAgenda.isoJour(new Date())
+            vueAgenda.nouvelEvenement(jour, 19 * 60, false, 60)
+            plusTard(1500, function() {
+                var bouton = dans("boutonVisio")
+                var lieu = dans("champLieu")
+                var description = dans("champDescription")
+                bilan("saisie ouverte, bouton « Visio » visible", vueAgenda.saisieEvenement.opened && !!bouton && bouton.visible)
+                if (!bouton || !lieu || !description) {
+                    fin()
+                    return
+                }
+                dans("champTitre").text = "Essai visio MMail"
+                bouton.clicked()
+                var forme = new RegExp("^https://visio\\.mmedia\\.fr/(" + prefixe
+                                       + "-[a-kmnp-z2-9]{4}-[a-kmnp-z2-9]{4}-[a-kmnp-z2-9]{4})$")
+                var m = forme.exec(lieu.text)
+                bilan("lieu : " + lieu.text, !!m)
+                if (!m) {
+                    fin()
+                    return
+                }
+                var lien = service + "/" + m[1]
+                bilan("description : " + JSON.stringify(description.text),
+                      description.text === "Rejoindre la visio : " + lien)
+                plusTard(800, function() {
+                    dans("boutonEnregistrerEvenement").clicked()
+                    var attendreFiche = function(k) {
+                        var fiches = vueAgenda.donnees.fiches || []
+                        var i = fiches.findIndex(function(f) { return f.titre === "Essai visio MMail" && f.lieu === lien })
+                        if (i < 0) {
+                            if (k < 30) {
+                                plusTard(1000, function() { attendreFiche(k + 1) })
+                                return
+                            }
+                            bilan("événement enregistré", false)
+                            fin()
+                            return
+                        }
+                        bilan("événement enregistré", true)
+                        vueAgenda.montrerFiche(i)
+                        plusTard(1000, function() {
+                            var ouvrir = dans("boutonOuvrirVisio")
+                            var organisateur = ouvrir ? ouvrir.lien : ""
+                            bilan("« Ouvrir la visio » en organisateur : " + organisateur,
+                                  !!ouvrir && ouvrir.visible
+                                  && organisateur === service + "/organiser/mailcow?salle=" + m[1])
+                            console.log("scenario: lien-reunion " + lien)
+                            console.log("scenario: lien-organisateur " + organisateur)
+                            vueAgenda.ficheEvenement.close()
+                            // Le temps que l'écriture CalDAV aboutisse.
+                            plusTard(5000, fin)
+                        })
+                    }
+                    plusTard(2000, function() { attendreFiche(0) })
+                })
+            })
+        }
+        attendreAgenda(0)
+    }
+
     function lancerScenarioMarquerLu(essais) {
         var n = essais || 0
         // Le compte connecté et sa boîte de réception rouverte : cette
@@ -4500,68 +5999,208 @@ QtObject {
     }
 
     /// Scénario « recherche-etroite » : dans la colonne de la liste, le champ
-    /// de recherche, ✕, « Non lus » et la portée ne se chevauchent pas — sur
-    /// deux lignes dans une colonne étroite (0.8.2 et 0.8.3 les mettaient sur
-    /// une seule, le champ et la case se recouvraient), sur une ligne dans une
-    /// colonne large. Le champ garde une largeur où taper.
+    /// de recherche, ✕, « Non lus », « Objet et expéditeur seulement » (0.6.38)
+    /// et la portée ne se chevauchent pas — sur une ligne dans une colonne
+    /// large ; sinon les options sous le champ, côte à côte, la portée
+    /// dessous, ou une par ligne (0.8.2 et 0.8.3 les mettaient sur une seule
+    /// ligne, le champ et la case se recouvraient). Le champ garde une
+    /// largeur où taper, la portée au moins 100 points.
     function etapeScenarioRechercheEtroite() {
         var echecs = 0
+        var colonnesVues = {}
         var bilan = function(texte, bon) {
             if (!bon)
                 ++echecs
             console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
         }
+        var libelle = function(e) {
+            return e.text || e.displayText || e.placeholderText || e.objectName || "?"
+        }
+        // Éléments visibles d'un conteneur, rangés en lignes (même hauteur à
+        // 2 points près), chaque ligne de gauche à droite.
+        var lignesDe = function(conteneur) {
+            var elements = []
+            for (var i = 0; i < conteneur.children.length; ++i) {
+                var e = conteneur.children[i]
+                if (e.visible && e.width > 0)
+                    elements.push(e)
+            }
+            elements.sort(function(a, b) { return Math.abs(a.y - b.y) > 2 ? a.y - b.y : a.x - b.x })
+            var lignes = []
+            elements.forEach(function(e) {
+                var derniere = lignes.length > 0 ? lignes[lignes.length - 1] : null
+                if (derniere && Math.abs(derniere[0].y - e.y) <= 2)
+                    derniere.push(e)
+                else
+                    lignes.push([e])
+            })
+            return lignes
+        }
+        var controlerLignes = function(cas, nom, conteneur) {
+            lignesDe(conteneur).forEach(function(ligne, r) {
+                console.log("scenario: " + cas + " | " + nom + ", ligne " + (r + 1) + " : " + ligne.map(function(e) {
+                    return libelle(e) + " (" + Math.round(e.x) + "+" + Math.round(e.width) + ")"
+                }).join(", "))
+                for (var j = 0; j < ligne.length; ++j) {
+                    var el = ligne[j]
+                    bilan(cas + " : " + nom + ", ligne " + (r + 1) + ", « " + libelle(el) + " » dans la largeur",
+                          el.x >= -0.5 && el.x + el.width <= conteneur.width + 0.5)
+                    if (j > 0)
+                        bilan(cas + " : " + nom + ", ligne " + (r + 1) + ", « " + libelle(el) + " » après le précédent",
+                              el.x >= ligne[j - 1].x + ligne[j - 1].width - 0.5)
+                }
+            })
+        }
         var verifier = function(cas) {
             var bloc = objetNomme(colonneListe, "blocRecherche")
             var largeur = Math.round(colonneListe.width)
-            bilan(cas + " : colonne de " + largeur + " (seuil " + Math.round(bloc.seuil) + "), deux lignes " + bloc.deuxLignes,
-                  bloc.deuxLignes === (largeur < bloc.seuil))
+            colonnesVues[bloc.deuxLignes ? bloc.colonnesOptions : 0] = true
+            bilan(cas + " : colonne de " + largeur + " (seuil " + Math.round(bloc.seuil) + "), deux lignes " + bloc.deuxLignes
+                  + ", " + bloc.colonnesOptions + " colonne(s) d'options", bloc.deuxLignes === (largeur < bloc.seuil))
             var options = objetNomme(bloc, "ligneOptionsRecherche")
-            bilan(cas + " : « Non lus » puis la portée",
-                  colonneListe.nonLusRecherche.mapToItem(bloc, 0, 0).x < colonneListe.porteeRecherche.mapToItem(bloc, 0, 0).x)
+            // Ordre de lecture : « Non lus », la case de l'objet, la portée.
+            var place = function(e) { var p = e.mapToItem(bloc, 0, 0); return Math.round(p.y) * 10000 + Math.round(p.x) }
+            bilan(cas + " : « Non lus », « Objet et expéditeur seulement », puis la portée",
+                  place(colonneListe.nonLusRecherche) < place(colonneListe.objetSeulRecherche)
+                  && place(colonneListe.objetSeulRecherche) < place(colonneListe.porteeRecherche))
             bilan(cas + " : options " + (bloc.deuxLignes ? "sous le champ" : "au bout de sa ligne"),
                   bloc.deuxLignes ? options.parent === bloc : options.parent === objetNomme(bloc, "ligneRecherche"))
-            var rangs = [objetNomme(bloc, "ligneRecherche")].concat(bloc.deuxLignes ? [options] : [])
-            for (var r = 0; r < rangs.length; ++r) {
-                var rang = rangs[r]
-                if (!rang.visible)
-                    continue
-                var elements = []
-                for (var i = 0; i < rang.children.length; ++i) {
-                    var e = rang.children[i]
-                    if (e.visible && e.width > 0)
-                        elements.push(e)
-                }
-                elements.sort(function(a, b) { return a.x - b.x })
-                console.log("scenario: " + cas + " | ligne " + (r + 1) + " : " + elements.map(function(e) {
-                    return (e.text || e.displayText || e.placeholderText || "?") + " (" + Math.round(e.x) + "+" + Math.round(e.width) + ")"
-                }).join(", "))
-                for (var j = 0; j < elements.length; ++j) {
-                    var el = elements[j]
-                    bilan(cas + " : ligne " + (r + 1) + ", élément " + (j + 1) + " dans la ligne", el.x >= -0.5 && el.x + el.width <= rang.width + 0.5)
-                    if (j > 0)
-                        bilan(cas + " : ligne " + (r + 1) + ", élément " + (j + 1) + " après le précédent",
-                              el.x >= elements[j - 1].x + elements[j - 1].width - 0.5)
-                }
-            }
+            controlerLignes(cas, "champ", objetNomme(bloc, "ligneRecherche"))
+            if (bloc.deuxLignes)
+                controlerLignes(cas, "options", options)
+            bilan(cas + " : options dans la colonne", options.mapToItem(colonneListe, 0, 0).x + options.width <= colonneListe.width + 0.5)
             bilan(cas + " : champ de " + Math.round(colonneListe.champRecherche.width) + " points", colonneListe.champRecherche.width >= 100)
+            bilan(cas + " : portée de " + Math.round(colonneListe.porteeRecherche.width) + " points", colonneListe.porteeRecherche.width >= 100)
         }
-        reglages.largeurListe = 260
-        plusTard(800, function() {
-            verifier("étroite")
-            reglages.largeurListe = 700
-            plusTard(800, function() {
-                verifier("large")
+        var largeurs = [["étroite", 260], ["moyenne", 420], ["assez large", 560], ["large", 1000]]
+        var suivante = function(k) {
+            if (k >= largeurs.length) {
+                // Une ligne, et les trois dispositions sous le champ, vues au
+                // moins une fois chacune n'est pas exigé : la largeur atteinte
+                // dépend de la fenêtre du banc. Une option par ligne, si.
+                console.log("scenario: dispositions vues : " + Object.keys(colonnesVues).join(", "))
+                bilan("une option par ligne dans la colonne étroite", colonnesVues[1] === true)
                 console.log("scenario: recherche-etroite " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
                 Qt.quit()
+                return
+            }
+            reglages.largeurListe = largeurs[k][1]
+            plusTard(800, function() {
+                verifier(largeurs[k][0])
+                suivante(k + 1)
             })
-        })
+        }
+        suivante(0)
     }
 
     /// Scénario « zoom-lecture » (0.6.29) : le zoom du volet de lecture grossit
     /// le message, pas les boutons. « Devis joint » (banc PIECE=1) affiché, le
     /// zoom passe à 1,5 : le corps et l'objet grossissent d'autant ; le bouton
     /// « Répondre » et le bandeau des pièces jointes gardent leur taille.
+    // Scénario « recherche-boite » (0.6.45), banc PARTAGE=1 LOT1=1, un seul
+    // compte : « Cette boîte » depuis la boîte de réception ne rend rien de la
+    // boîte partagée de deux@, et depuis celle-ci rien d'autre qu'elle ; « Non
+    // lus » sans texte interroge le serveur, dossiers jamais ouverts compris.
+    function lancerScenarioRechercheBoite(essais) {
+        var n = essais || 0
+        var partagee = ""
+        for (var a = 0; a < modeleArborescence.count; ++a) {
+            var d = modeleArborescence.get(a)
+            // « Shared/deux@essai.test » (Dovecot du banc), ou sa boîte de
+            // réception « …/INBOX » quand le serveur la montre ainsi (Mailcow).
+            if (d.genre === "dossier" && d.chemin.indexOf("Shared/") === 0
+                    && (partagee.length === 0 || /\/INBOX$/.test(d.chemin)))
+                partagee = d.chemin
+        }
+        var trouve = false
+        for (var j = 0; j < modeleMessages.count; ++j)
+            if (modeleMessages.get(j).sujet === "Essai 1")
+                trouve = true
+        if ((!trouve || partagee.length === 0) && n < 40) {
+            plusTard(1000, function() { lancerScenarioRechercheBoite(n + 1) })
+            return
+        }
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        bilan("boîte partagée vue : " + partagee, partagee.length > 0)
+        var un = boite.compteCourant
+        var lignes = function() {
+            var l = []
+            for (var k = 0; k < modeleMessages.count; ++k)
+                l.push(modeleMessages.get(k))
+            return l
+        }
+        var resume = function(l) {
+            return l.map(function(r) { return r.sujet + "@" + (r.chemin || boite.dossierCourant) + (r.lu ? "(lu)" : "") }).join(" | ")
+        }
+        var partage = function(r) { return (r.chemin || "").indexOf("Shared/") === 0 }
+        // Fin de la recherche sur le serveur, dossier par dossier.
+        var apresServeur = function(suite, k) {
+            k = k || 0
+            if (fenetre.dossiersFaits < fenetre.dossiersPartout && k < 90) {
+                plusTard(500, function() { apresServeur(suite, k + 1) })
+                return
+            }
+            plusTard(800, suite)
+        }
+        colonneListe.porteeRecherche.currentIndex = 1
+        colonneListe.nonLusRecherche.checked = false
+        fenetre.lancerRecherche("essai")
+        apresServeur(function() {
+            var l = lignes()
+            bilan("boîte personnelle, " + fenetre.dossiersPartout + " dossier(s) interrogé(s) : " + resume(l),
+                  l.length > 0 && !l.some(partage) && fenetre.dossiersPartout > 0)
+            fenetre.quitterRecherche()
+            fenetre.ouvrirDossier(un, partagee)
+            plusTard(3000, function() {
+                colonneListe.porteeRecherche.currentIndex = 1
+                fenetre.lancerRecherche("essai")
+                apresServeur(function() {
+                    var l2 = lignes()
+                    var prefixe = partagee.replace(/\/INBOX$/, "")
+                    bilan("boîte partagée seule, " + fenetre.dossiersPartout + " dossier(s) : " + resume(l2),
+                          l2.length > 0 && l2.every(function(r) { return (r.chemin || "").indexOf(prefixe) === 0 }))
+                    fenetre.quitterRecherche()
+                    fenetre.ouvrirDossier(un, "INBOX")
+                    plusTard(3000, function() {
+                        colonneListe.porteeRecherche.currentIndex = 1
+                        colonneListe.nonLusRecherche.checked = true
+                        fenetre.lancerRecherche("")
+                        apresServeur(function() {
+                            var l3 = lignes()
+                            var chemins = {}
+                            l3.forEach(function(r) { chemins[r.chemin] = true })
+                            bilan("non lus, cette boîte, " + fenetre.dossiersPartout + " dossier(s) au serveur : " + resume(l3),
+                                  fenetre.dossiersPartout > 0 && l3.length > 0 && !l3.some(partage)
+                                  && l3.every(function(r) { return !r.lu }) && Object.keys(chemins).length >= 2)
+                            bilan("état : " + messageEtat.texte, messageEtat.texte.indexOf("Non lus") === 0)
+                            fenetre.quitterRecherche()
+                            plusTard(2000, function() {
+                                // Le dossier actif : l'index, puis le serveur.
+                                colonneListe.porteeRecherche.currentIndex = 0
+                                colonneListe.nonLusRecherche.checked = true
+                                fenetre.lancerRecherche("")
+                                plusTard(6000, function() {
+                                    var l4 = lignes()
+                                    bilan("non lus du dossier actif : " + resume(l4) + " | " + messageEtat.texte,
+                                          l4.length > 0 && l4.every(function(r) { return !r.lu })
+                                          && messageEtat.texte.indexOf("Non lus seulement : ") === 0
+                                          && messageEtat.texte.indexOf("serveur") < 0)
+                                    console.log("scenario: recherche-boite " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+                                    Qt.quit()
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+
     // Scénario « recherche-portee » (0.8.2, 0.8.3), banc LOT1=1 : la portée
     // « Cette boîte (tous dossiers) » ne rend que les messages du compte, de
     // plusieurs dossiers ; « Toutes les boîtes » ajoute ceux de l'autre
@@ -4630,6 +6269,80 @@ QtObject {
         })
     }
 
+    // Scénario « non-lus-seuls » : « Non lus » cochée, champ vide — la liste
+    // ne garde que les non-lus du dossier ; ceux que l'on ouvre restent, lus,
+    // même après un rafraîchissement ; décocher rend la liste entière ; cocher
+    // de nouveau ne montre plus les lus.
+    function lancerScenarioNonLusSeuls(essais) {
+        var n = essais || 0
+        var rang = function(sujet) {
+            for (var k = 0; k < modeleMessages.count; ++k)
+                if (modeleMessages.get(k).sujet === sujet)
+                    return k
+            return -1
+        }
+        if (rang("Essai 1") < 0 && n < 40) {
+            plusTard(1000, function() { lancerScenarioNonLusSeuls(n + 1) })
+            return
+        }
+        var echecs = 0
+        var bilan = function(texte, bon) {
+            if (!bon)
+                echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var resume = function() {
+            var l = []
+            for (var k = 0; k < modeleMessages.count; ++k) {
+                var r = modeleMessages.get(k)
+                if (r.sujet)
+                    l.push(r.sujet + (r.lu ? "(lu)" : ""))
+            }
+            return l.join(" | ")
+        }
+        var cocher = function(oui) {
+            colonneListe.nonLusRecherche.checked = oui
+            colonneListe.nonLusRecherche.toggled()
+        }
+        // « Essai 1 » affiché : il est lu.
+        choisir(rang("Essai 1"), 0)
+        plusTard(2500, function() {
+            colonneListe.porteeRecherche.currentIndex = 0
+            colonneListe.champRecherche.text = ""
+            cocher(true)
+            plusTard(3000, function() {
+                bilan("non lus seuls : " + resume() + " | " + fenetre.infoDossier,
+                      fenetre.enRecherche && rang("Essai 1") < 0 && rang("Essai 2") >= 0
+                      && !modeleMessages.get(rang("Essai 2")).lu
+                      && fenetre.infoDossier.indexOf("non lus seulement") >= 0)
+                choisir(rang("Essai 2"), 0)
+                plusTard(3000, function() {
+                    var i2 = rang("Essai 2")
+                    bilan("Essai 2 ouvert, il reste : " + resume(), i2 >= 0 && modeleMessages.get(i2).lu)
+                    choisir(rang("Essai 3"), 0)
+                    plusTard(3000, function() {
+                        // La liste reconstruite, comme à l'arrivée d'un message.
+                        fenetre.rafraichirListe(true)
+                        bilan("Essai 3 ouvert, rafraîchie, les deux restent : " + resume(),
+                              rang("Essai 2") >= 0 && rang("Essai 3") >= 0 && rang("Essai 1") < 0)
+                        cocher(false)
+                        plusTard(3000, function() {
+                            bilan("décochée, liste entière : " + resume(),
+                                  !fenetre.enRecherche && rang("Essai 1") >= 0 && rang("Essai 2") >= 0)
+                            cocher(true)
+                            plusTard(3000, function() {
+                                bilan("recochée, plus de lus : " + resume() + " | " + fenetre.infoDossier,
+                                      fenetre.enRecherche && rang("Essai 2") < 0 && rang("Essai 3") < 0)
+                                console.log("scenario: non-lus-seuls " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
+                                Qt.quit()
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+
     function lancerScenarioZoomLecture() {
         var suivi = { echecs: 0 }
         var bilan = function(texte, bon) {
@@ -4682,7 +6395,7 @@ QtObject {
         })
     }
 
-    /// Scénario « barre-redaction » (retour de Manu du 03/11 sous Android :
+    /// Scénario « barre-redaction » (retour du mainteneur du 03/11 sous Android :
     /// boutons de la rédaction chevauchés, plus moyen d'envoyer ni de fermer) :
     /// les boutons visibles de la barre du haut ne se chevauchent pas, gardent
     /// leur largeur et restent dans la barre ; resserrée, elle montre Envoyer,
@@ -5123,5 +6836,76 @@ QtObject {
             }
         })
         tic.start()
+    }
+
+    // Scénario « copier-piece » (0.6.45), banc PIECE=1 : la pièce de « Devis
+    // joint » copiée du volet de lecture se colle dans une rédaction ; copiée
+    // de cette rédaction, elle se colle dans une autre ; préparée pour un
+    // glisser, elle est prête sans rien ouvrir.
+    function lancerScenarioCopierPiece(essais, etat) {
+        var n = essais || 0
+        var e = etat || { echecs: 0 }
+        var bilan = function(texte, bon) {
+            if (!bon)
+                e.echecs += 1
+            console.log("scenario: " + (bon ? "OK " : "ECHEC ") + texte)
+        }
+        var fin = function() {
+            console.log("scenario: copier-piece " + (e.echecs === 0 ? "OK" : "ECHEC (" + e.echecs + ")"))
+            Qt.quit()
+        }
+        var attendre = function(condition, suite, k) {
+            k = k || 0
+            if (!condition() && k < 40) {
+                plusTard(500, function() { attendre(condition, suite, k + 1) })
+                return
+            }
+            suite(condition())
+        }
+        var indice = -1
+        for (var j = 0; j < modeleMessages.count; ++j)
+            if (modeleMessages.get(j).sujet === "Devis joint")
+                indice = j
+        if (indice < 0 && n < 40) {
+            plusTard(1000, function() { lancerScenarioCopierPiece(n + 1, e) })
+            return
+        }
+        fenetre.choisir(indice, 0)
+        attendre(function() { return fenetre.pieces.length > 0 }, function(vu) {
+            bilan("pièces affichées : " + fenetre.pieces.length, vu)
+            if (!vu)
+                return fin()
+            var piece = fenetre.pieces[0]
+            fenetre.copierPiece(piece)
+            attendre(function() { return pressePapier.fichiers().length > 0 }, function(copie) {
+                var f = pressePapier.fichiers()
+                bilan("presse-papier : " + f.join(", ") + " | " + messageEtat.texte,
+                      copie && f.length === 1 && /devis\.pdf$/.test(f[0]) && messageEtat.texte.indexOf("copiée") >= 0)
+                var r = fenetre.ouvrirRedaction(boite.compteCourant)
+                r.pret()
+                plusTard(1500, function() {
+                    bilan("collée en pièce jointe", r.collerPieces() && r.pieces.length === 1 && r.pieces[0].nom === "devis.pdf")
+                    // De la rédaction vers une autre.
+                    pressePapier.deposer("")
+                    r.copierPiece(r.pieces[0])
+                    var f2 = pressePapier.fichiers()
+                    var r2 = fenetre.ouvrirRedaction(boite.compteCourant)
+                    r2.pret()
+                    plusTard(1500, function() {
+                        bilan("de rédaction à rédaction : " + f2.join(", "),
+                              f2.length === 1 && r2.collerPieces() && r2.pieces.length === 1 && r2.pieces[0].nom === "devis.pdf")
+                        // Un glisser : la pièce s'écrit, sans rédaction ouverte.
+                        fenetre.piecesPretes = ({})
+                        var avant = Object.keys(fenetre.redactions).length
+                        fenetre.preparerGlisser(piece)
+                        attendre(function() { return (fenetre.piecesPretes[fenetre.clePiece(piece)] || "").length > 0 }, function(prete) {
+                            bilan("prête à glisser : " + (fenetre.piecesPretes[fenetre.clePiece(piece)] || "—") + " | " + messageEtat.texte,
+                                  prete && Object.keys(fenetre.redactions).length === avant && fenetre.pieceCible === "")
+                            fin()
+                        })
+                    })
+                })
+            })
+        })
     }
 }

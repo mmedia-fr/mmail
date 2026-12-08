@@ -22,7 +22,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::deplacement;
-use crate::imap::{Client, Erreur};
+use crate::imap::{Champs, Client, Erreur};
 use crate::magasin::{Etape, Magasin, Operation};
 use crate::protocole::secondes_date_interne;
 use crate::purge;
@@ -153,7 +153,7 @@ fn boite_partagee_reconnue() {
 }
 
 /// Catégories (0.6.15) sur une boîte partagée comme chez Mailcow : B partage
-/// sa boîte de réception avec A (droits de contact@ chez Lalanne). A crée une
+/// sa boîte de réception avec A (droits de contact@ chez un client). A crée une
 /// catégorie dans le catalogue de la boîte (`METADATA`) et la pose sur un
 /// message ; B relit le catalogue et voit le mot-clé, que la recherche trouve.
 #[test]
@@ -910,10 +910,13 @@ fn recherche_dans_le_texte() {
     let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
     let id = format!("mmail-recherche-{unique}@exemple.fr");
     let mot = format!("zorglub{}", unique % 100_000);
+    // Un nom qui n'est que dans « Cc ».
+    let copie = format!("copie{}", unique % 100_000);
     let brut = format!(
-        "From: Essai <mmail@exemple.fr>\r\nTo: test@exemple.fr\r\nSubject: Recherche\r\n\
-         Message-ID: <{id}>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\
-         Content-Transfer-Encoding: 8bit\r\n\r\nLe mot {mot} et une échéance.\r\n"
+        "From: Essai <mmail@exemple.fr>\r\nTo: test@exemple.fr\r\nCc: Service {copie} <service@exemple.fr>\r\n\
+         Subject: Recherche\r\nMessage-ID: <{id}>\r\nMIME-Version: 1.0\r\n\
+         Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n\
+         Le mot {mot} et une échéance.\r\n"
     );
     let uid = client.deposer("INBOX", &[], DATE_ESSAI, brut.as_bytes()).expect("APPEND").expect("APPENDUID");
     client.selectionner("INBOX", None).expect("SELECT");
@@ -926,11 +929,67 @@ fn recherche_dans_le_texte() {
         prolonger: true,
         continuer: std::sync::Arc::new(|| true),
     };
-    let patiente = client.chercher_patiemment(&mot, &[], attente).expect("SEARCH patient");
+    let patiente = client.chercher_patiemment(&mot, &[], Champs::Texte, attente.clone()).expect("SEARCH patient");
+    // Objet et expéditeur seulement (0.6.38) : le mot du corps n'y est pas ;
+    // un mot de l'objet et le nom de l'expéditeur, si.
+    let objet_corps = client.chercher_patiemment(&mot, &[], Champs::ObjetExpediteur, attente.clone()).expect("SEARCH objet");
+    let objet = client.chercher_patiemment("recherche essai", &[], Champs::ObjetExpediteur, attente.clone()).expect("SEARCH objet");
+    let copie_expediteur = client.chercher_patiemment(&copie, &[], Champs::ObjetExpediteur, attente.clone()).expect("SEARCH objet");
+    // Objet et destinataires (éléments envoyés et brouillons) : « À » et
+    // « Cc » ; ni l'expéditeur, ni le corps.
+    let a = client.chercher_patiemment("test@exemple.fr recherche", &[], Champs::ObjetDestinataires, attente.clone())
+        .expect("SEARCH destinataires");
+    let cc = client.chercher_patiemment(&copie, &[], Champs::ObjetDestinataires, attente.clone()).expect("SEARCH destinataires");
+    let expediteur = client.chercher_patiemment("mmail@exemple.fr", &[], Champs::ObjetDestinataires, attente.clone())
+        .expect("SEARCH destinataires");
+    let corps = client.chercher_patiemment(&mot, &[], Champs::ObjetDestinataires, attente).expect("SEARCH destinataires");
     client.supprimer(&[uid]).expect("purge");
     assert_eq!(trouves, vec![uid]);
     assert_eq!(accent, vec![uid]);
     assert_eq!(patiente, vec![uid]);
+    assert!(objet_corps.is_empty(), "mot du corps trouvé dans l'objet ou l'expéditeur : {objet_corps:?}");
+    assert!(objet.contains(&uid), "objet et expéditeur : {objet:?}");
+    assert!(copie_expediteur.is_empty(), "nom en copie trouvé dans l'objet ou l'expéditeur : {copie_expediteur:?}");
+    assert!(a.contains(&uid), "objet et « À » : {a:?}");
+    assert!(cc.contains(&uid), "« Cc » : {cc:?}");
+    assert!(!expediteur.contains(&uid), "expéditeur trouvé parmi les destinataires : {expediteur:?}");
+    assert!(corps.is_empty(), "mot du corps trouvé dans l'objet ou les destinataires : {corps:?}");
+    assert!(compter(&mut client, "INBOX", &id).is_empty());
+}
+
+#[test]
+#[ignore = "exige un serveur IMAP et un compte"]
+fn recherche_dans_le_nom_des_pieces() {
+    // Un numéro qui n'est que dans le nom de la pièce jointe, collé à des
+    // lettres : l'index plein texte le prend pour un seul mot, la seconde
+    // passe (`MIMEPART FILENAME CONTAINS`) le trouve.
+    let mut client = session();
+    let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let id = format!("mmail-pieces-{unique}@exemple.fr");
+    let numero = format!("{}", 41_000_000 + unique % 1_000_000);
+    let brut = format!(
+        "From: Essai <mmail@exemple.fr>\r\nTo: test@exemple.fr\r\nSubject: Bon d'enlevement\r\n\
+         Message-ID: <{id}>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"xx\"\r\n\r\n\
+         --xx\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nVeuillez trouver ci-joint le bon.\r\n\
+         --xx\r\nContent-Type: application/octet-stream; name=\"BonCommandeFournisseur{numero}.pdf\"\r\n\
+         Content-Disposition: attachment; filename=\"BonCommandeFournisseur{numero}.pdf\"\r\n\
+         Content-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--xx--\r\n"
+    );
+    let uid = client.deposer("INBOX", &[], DATE_ESSAI, brut.as_bytes()).expect("APPEND").expect("APPENDUID");
+    client.selectionner("INBOX", None).expect("SELECT");
+    let attente = crate::imap::Attente {
+        delai: std::time::Duration::from_secs(20),
+        prolonger: true,
+        continuer: std::sync::Arc::new(|| true),
+    };
+    let texte = client.chercher_patiemment(&numero, &[], Champs::Texte, attente.clone()).expect("SEARCH texte");
+    let pieces = client.chercher_patiemment(&numero, &[], Champs::TexteEtNomsDePieces, attente.clone()).expect("SEARCH pièces");
+    // Le texte du corps se trouve toujours par la seconde passe.
+    let corps = client.chercher_patiemment("ci-joint", &[], Champs::TexteEtNomsDePieces, attente).expect("SEARCH corps");
+    client.supprimer(&[uid]).expect("purge");
+    println!("texte seul : {texte:?} ; avec le nom des pièces : {pieces:?}");
+    assert_eq!(pieces, vec![uid]);
+    assert!(corps.contains(&uid), "corps : {corps:?}");
     assert!(compter(&mut client, "INBOX", &id).is_empty());
 }
 
@@ -1327,4 +1386,70 @@ fn invitation_acceptee_puis_inscrite_et_annulee() {
         let uids = client.chercher_texte(&motif).unwrap();
         client.supprimer(&uids).expect("purge de nettoyage");
     }
+}
+
+/// Un message à grosse pièce jointe se lit sans elle (#179) : texte, HTML et
+/// liste des pièces sont ceux du message entier, rangs compris, et la pièce
+/// n'est pas transférée.
+#[test]
+#[ignore = "exige un serveur IMAP et un compte"]
+fn message_lu_sans_ses_pieces_jointes() {
+    let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let id = format!("mmail-essai-sans-pieces-{unique}@exemple.fr");
+    // 5 300 lignes de base64 : 302 100 octets une fois décodés.
+    let piece = format!("{}\r\n", "A".repeat(76)).repeat(5300);
+    let brut = format!(
+        "From: Essai MMail <mmail@exemple.fr>\r\n\
+         To: test@exemple.fr\r\n\
+         Subject: Pi\u{e8}ce jointe \u{e9}preuve\r\n\
+         Date: Tue, 22 Sep 2026 10:00:00 +0200\r\n\
+         Message-ID: <{id}>\r\n\
+         MIME-Version: 1.0\r\n\
+         Content-Type: multipart/mixed; boundary=\"=_ext\"\r\n\
+         \r\n\
+         --=_ext\r\n\
+         Content-Type: multipart/alternative; boundary=\"=_alt\"\r\n\
+         \r\n\
+         --=_alt\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\
+         Content-Transfer-Encoding: 8bit\r\n\
+         \r\n\
+         Bonjour, voici le devis.\r\n\
+         --=_alt\r\n\
+         Content-Type: text/html; charset=utf-8\r\n\
+         Content-Transfer-Encoding: 8bit\r\n\
+         \r\n\
+         <p>Bonjour, voici le <b>devis</b>.</p>\r\n\
+         --=_alt--\r\n\
+         \r\n\
+         --=_ext\r\n\
+         Content-Type: application/pdf; name=\"devis.pdf\"\r\n\
+         Content-Transfer-Encoding: base64\r\n\
+         Content-Disposition: attachment; filename=\"devis.pdf\"\r\n\
+         \r\n\
+         {piece}\
+         --=_ext--\r\n"
+    );
+    let mut client = session();
+    let uid = client.deposer("INBOX", &[], DATE_ESSAI, brut.as_bytes()).unwrap().expect("UIDPLUS");
+    client.selectionner("INBOX", None).expect("SELECT");
+    let (allege, _) = client.message_allege(uid).unwrap().expect("lu par parties");
+    let entier = client.corps(uid).unwrap();
+    println!("entier : {} octets ; sans la pièce : {} octets", entier.len(), allege.len());
+    assert!(allege.len() < 5_000, "{}", String::from_utf8_lossy(&allege));
+
+    let (pieces_allege, pieces_entier) = (crate::index::pieces_jointes(&allege), crate::index::pieces_jointes(&entier));
+    assert_eq!(pieces_allege.len(), 1, "{pieces_allege:?}");
+    assert_eq!(pieces_allege[0].indice, pieces_entier[0].indice);
+    assert_eq!(pieces_allege[0].nom, pieces_entier[0].nom);
+    // Taille d'après la structure : à 2 % près de la vraie.
+    let (estimee, vraie) = (pieces_allege[0].taille as f64, pieces_entier[0].taille as f64);
+    assert!((estimee - vraie).abs() / vraie < 0.02, "taille estimée {estimee}, vraie {vraie}");
+    assert_eq!(
+        crate::rendu::corps_html(&allege).map(|c| c.html),
+        crate::rendu::corps_html(&entier).map(|c| c.html)
+    );
+    assert_eq!(crate::index::corps_affichable(&allege), crate::index::corps_affichable(&entier));
+    nettoyer(&mut client, "INBOX", &id);
+    client.fermer();
 }

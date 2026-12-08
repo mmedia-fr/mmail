@@ -28,6 +28,15 @@ Pane {
     property date jour: new Date()
     property var donnees: ({})
     property var agendas: []
+    // Pour les scénarios d'essai : la saisie et la fiche d'un événement, et
+    // l'invitation à demander la visio.
+    property alias saisieEvenement: popupSaisie
+    property alias ficheEvenement: popupFiche
+    property alias demandeVisio: popupDemandeVisio
+    property alias confirmationDeplacement: popupDeplacement
+    // Comptes Microsoft 365 dont la lecture des agendas reste à autoriser
+    // (0.9.0).
+    property var agendasMicrosoft: []
     property string erreurs: ""
     // Mois montré par le petit calendrier : il se feuillette sans déplacer la
     // vue.
@@ -41,6 +50,9 @@ Pane {
 
     // Message passager, montré par la fenêtre principale.
     signal annoncer(string texte, bool erreur)
+    // « Faire la demande à MMEDIA » (visio) : Main prépare le message, depuis
+    // le compte de cette adresse.
+    signal demanderVisio(string adresse)
 
     // Mise en valeur, donnée par la fenêtre (cf. « accent » et « texteAccent »
     // dans Main.qml) : la couleur de sélection, hors apparence de marque.
@@ -69,7 +81,24 @@ Pane {
 
     function relire() {
         agendas = JSON.parse(boite.agendas())
+        relireMicrosoft()
         donnees = JSON.parse(boite.vueAgenda(genre, iso(jour)))
+    }
+
+    function relireMicrosoft() {
+        agendasMicrosoft = JSON.parse(boite.agendasMicrosoft()).filter(function(c) { return c.etat === "a_autoriser" })
+    }
+
+    // Agendas Microsoft 365 (0.9.0) : l'autorisation se donne dans le
+    // navigateur ; la suite revient par `agendasMicrosoftAutorises`.
+    function autoriserMicrosoft(compte) {
+        var url = boite.autoriserAgendasMicrosoft(compte)
+        if (url.length === 0) {
+            annoncer(qsTr("Agendas Microsoft 365 : %1").arg(boite.erreur), true)
+            return
+        }
+        Qt.openUrlExternally(url)
+        annoncer(qsTr("Autorisation dans votre navigateur : MMail attend son retour…"), false)
     }
 
     function decaler(sens) {
@@ -128,6 +157,46 @@ Pane {
 
     function agendasModifiables() {
         return agendas.filter(function(a) { return a.ecriture })
+    }
+
+    // Minutes depuis minuit → « hh:mm » ; minuit du soir s'écrit 00:00.
+    function heureMinutes(m) {
+        return deuxChiffres(Math.floor(m / 60) % 24) + ":" + deuxChiffres(m % 60)
+    }
+
+    // « 2026-11-17 » → « mardi 17/11/2026 ».
+    function jourLong(texte) {
+        return texte ? dateDe(texte).toLocaleDateString(Qt.locale("fr_FR"), "dddd dd/MM/yyyy") : ""
+    }
+
+    // Déplacer ou retailler un événement depuis la grille (mmail#175) : sa
+    // saisie relue, l'horaire seul changé — le jour `date` (aaaa-mm-jj), de
+    // `debut` à `fin` minutes depuis minuit —, enregistrée comme depuis la
+    // fenêtre d'événement. Dans une série, l'occurrence seule. Une réunion
+    // avec participants demande d'abord confirmation : ils recevront la
+    // nouvelle heure.
+    function deplacer(f, date, debut, fin, confirme) {
+        if (!confirme && f.participants && f.participants.length > 0) {
+            popupDeplacement.demander(f, date, debut, fin)
+            return
+        }
+        var texte = boite.saisieEvenement(f.objet, f.occurrence, !f.repete)
+        if (texte.length === 0) {
+            annoncer(qsTr("Cet événement ne se lit pas."), true)
+            return
+        }
+        var s = JSON.parse(texte)
+        var jour = dateDe(date)
+        s.journee = false
+        s.debut = isoHeure(new Date(jour.getFullYear(), jour.getMonth(), jour.getDate(), 0, debut))
+        s.fin = isoHeure(new Date(jour.getFullYear(), jour.getMonth(), jour.getDate(), 0, fin))
+        // Comme la fenêtre d'événement : les participants ne s'écrivent que là
+        // où elle les propose.
+        if ((s.occurrence || "").length > 0 || !invitationsPossibles(s.agenda))
+            s.participants = null
+        ecritureEnCours = "deplacement"
+        annoncer(qsTr("Déplacement de « %1 »…").arg(f.titre), false)
+        boite.enregistrerEvenement(JSON.stringify(s))
     }
 
     // Heure d'une demi-heure de la journée (0 à 48), comme la colonne des
@@ -200,6 +269,46 @@ Pane {
                  "NEEDS-ACTION": qsTr("en attente") }[statut] || statut
     }
 
+    // Service de visio du compte de cet agenda — d'office celui de MMEDIA pour
+    // une boîte MMEDIA —, vide sans service ou sur un agenda Microsoft 365 (cf.
+    // Boite::agendas) : « Visio » invite alors à en faire la demande.
+    function serviceVisio(idAgenda) {
+        var a = agendas.find(function(x) { return x.id === idAgenda })
+        return a && a.visio ? a.visio : ""
+    }
+
+    // La boîte de l'agenda organise-t-elle cet événement ? Sans participants,
+    // c'est le sien ; sinon, elle en est l'organisatrice déclarée.
+    function organiseParLaBoite(f) {
+        if (!f.participants || f.participants.length === 0)
+            return true
+        var a = agendas.find(function(x) { return x.id === f.agenda })
+        var o = f.organisateur || {}
+        return !!a && (o.adresse || "").toLowerCase() === (a.boite || "").toLowerCase()
+    }
+
+    // Lien à ouvrir pour la visio d'un événement : en organisateur, après
+    // connexion avec le compte de messagerie, ou en invité ; vide sans lien du
+    // service dans le lieu.
+    // Adresse de la boîte d'un agenda.
+    function boiteDe(idAgenda) {
+        var a = agendas.find(function(x) { return x.id === idAgenda })
+        return a ? a.boite || "" : ""
+    }
+
+    function lienVisio(f) {
+        if (!f || !f.agenda)
+            return ""
+        return boite.lienVisio(f.agenda, f.lieu || "", organiseParLaBoite(f))
+    }
+
+    // Ouvre la réunion d'un événement (mmail#172) : en hôte quand la boîte
+    // l'organise, sans page de connexion ; le lien arrive par `visioPrete`.
+    function ouvrirVisio(idAgenda, lieu, organisateur) {
+        annoncer(qsTr("Ouverture de la visio…"), false)
+        boite.ouvrirVisio(idAgenda, lieu || "", organisateur)
+    }
+
     // Le serveur d'agenda de la boîte de cet agenda distribue-t-il les
     // invitations ?
     function invitationsPossibles(idAgenda) {
@@ -251,18 +360,42 @@ Pane {
             agenda.erreurs = erreurs
             if (change)
                 agenda.relire()
+            else
+                agenda.relireMicrosoft()
+        }
+        function onAgendasMicrosoftAutorises(compte, message) {
+            agenda.relire()
+        }
+        function onVisioPrete(lien, message) {
+            if (lien.length > 0 && !agenda.boite.ouvrirFenetreVisio(lien))
+                Qt.openUrlExternally(lien)
+            if (message.length > 0)
+                agenda.annoncer(lien.length > 0 ? qsTr("Visio ouverte sans accès direct d'hôte : %1.").arg(message)
+                                                : qsTr("Visio impossible : %1.").arg(message), true)
+            else
+                agenda.annoncer(qsTr("Visio ouverte."), false)
         }
         function onEvenementEnregistre(ok, message) {
             var enCours = agenda.ecritureEnCours
             agenda.ecritureEnCours = ""
             if (enCours === "saisie" && popupSaisie.opened) {
                 popupSaisie.enCours = false
+                var rejoindre = popupSaisie.rejoindreApres
+                popupSaisie.rejoindreApres = false
                 if (ok) {
+                    var idAgenda = popupSaisie.agendaChoisi
+                    var lieu = popupSaisie.lieuEnregistre
+                    var hote = popupSaisie.organiseeParLaBoite
                     popupSaisie.close()
                     agenda.annoncer(qsTr("Événement enregistré."), false)
+                    if (rejoindre)
+                        agenda.ouvrirVisio(idAgenda, lieu, hote)
                 } else {
                     popupSaisie.erreur = message
                 }
+            } else if (enCours === "deplacement") {
+                agenda.annoncer(ok ? qsTr("Événement déplacé.") : qsTr("Déplacement impossible : %1").arg(message), !ok)
+                agenda.relire()
             } else if (enCours === "suppression") {
                 agenda.annoncer(ok ? qsTr("Événement supprimé.") : qsTr("Suppression impossible : %1").arg(message), !ok)
             } else if (enCours === "reponse") {
@@ -485,10 +618,35 @@ Pane {
     Component {
         id: listeAgendas
         ListView {
+            id: vueAgendas
             clip: true
             model: agenda.agendas
             spacing: 0
             boundsBehavior: Flickable.StopAtBounds
+            // Comptes Microsoft 365 dont les agendas restent à autoriser.
+            footer: Column {
+                width: vueAgendas.width
+                topPadding: agenda.agendasMicrosoft.length > 0 ? 8 : 0
+                spacing: 4
+                Repeater {
+                    model: agenda.agendasMicrosoft
+                    delegate: Button {
+                        id: boutonMicrosoft
+                        required property var modelData
+                        width: vueAgendas.width
+                        text: qsTr("Agendas Microsoft 365 de %1…").arg(modelData.adresse)
+                        contentItem: Label {
+                            text: boutonMicrosoft.text
+                            elide: Text.ElideMiddle
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Autoriser MMail à lire les agendas de cette boîte Microsoft 365")
+                        onClicked: agenda.autoriserMicrosoft(modelData.compte)
+                    }
+                }
+            }
             // Le nom de la boîte au-dessus de son premier agenda.
             delegate: Column {
                 id: ligneAgenda
@@ -808,7 +966,12 @@ Pane {
                 Component.onCompleted: placer()
                 Connections {
                     target: agenda
-                    function onDonneesChanged() { defilement.placer() }
+                    function onDonneesChanged() {
+                        defilement.placer()
+                        // Les cases sont refaites : un geste en cours n'a plus
+                        // de case.
+                        geste.annuler()
+                    }
                 }
 
                 // Heures et demi-heures.
@@ -865,7 +1028,7 @@ Pane {
                 // Double clic sur un créneau libre : un nouvel événement à la
                 // demi-heure. Cliquer-glisser, à la souris : un événement sur
                 // les demi-heures balayées, comme dans Outlook (0.6.9, demande
-                // de Gwenaëlle). Au doigt, glisser fait défiler la grille.
+                // d'une utilisatrice). Au doigt, glisser fait défiler la grille.
                 MouseArea {
                     id: zoneCreneaux
                     width: defilement.contentWidth
@@ -928,12 +1091,165 @@ Pane {
                               + agenda.heureDemi(Math.max(zoneCreneaux.depart, zoneCreneaux.arrivee) + 1)
                     }
                 }
+                // Déplacer ou retailler un événement (mmail#175). À la souris :
+                // glisser la case, ou sa poignée du bas ; au doigt : un appui
+                // long d'abord, un glissement simple faisant toujours défiler
+                // la grille. Par quart d'heure ; la case fantôme montre les
+                // nouvelles heures, l'enregistrement part au lâcher.
+                QtObject {
+                    id: geste
+                    // Fiche saisie (-1 : aucun geste), et sa case de départ.
+                    property int fiche: -1
+                    property bool retailler: false
+                    property int jourDepart: 0
+                    property int debutDepart: 0
+                    property int finDepart: 0
+                    property real yAppui: 0
+                    // Visée : colonne du jour, minutes de début et de fin.
+                    property int jour: 0
+                    property int debut: 0
+                    property int fin: 0
+                    // Pointeur dans la vue, pour le défilement automatique ;
+                    // -1 : aucun.
+                    property real xVue: -1
+                    property real yVue: -1
+                    readonly property bool actif: fiche >= 0
+
+                    // Le geste peut-il partir de cette case ? Sinon, la barre
+                    // d'état dit pourquoi.
+                    function permis(c) {
+                        var f = agenda.donnees.fiches[c.fiche]
+                        if (agenda.ecritureEnCours.length > 0)
+                            return false
+                        if (!f.modifiable) {
+                            agenda.annoncer(qsTr("Non modifiable ici : %1.").arg(f.motif || qsTr("agenda en lecture seule")), true)
+                            return false
+                        }
+                        if ((agenda.donnees.cases || []).filter(function(x) { return x.fiche === c.fiche }).length > 1) {
+                            agenda.annoncer(qsTr("Un événement sur plusieurs jours se modifie dans sa fiche."), true)
+                            return false
+                        }
+                        return true
+                    }
+                    // `p` : position dans le contenu de la grille.
+                    function commencer(c, retaille, p) {
+                        if (!permis(c))
+                            return
+                        retailler = retaille
+                        jourDepart = jour = c.jour
+                        debutDepart = debut = c.debut
+                        finDepart = fin = c.fin
+                        yAppui = p.y
+                        fiche = c.fiche
+                    }
+                    // Le quart d'heure le plus proche ; sans pas franchi,
+                    // l'heure d'origine, même hors du quart d'heure rond.
+                    function caler(depart, minutes) {
+                        return Math.round(minutes / 15) === 0 ? depart : Math.round((depart + minutes) / 15) * 15
+                    }
+                    function suivre(p) {
+                        if (!actif)
+                            return
+                        var minutes = (p.y - yAppui) / grille.hh * 60
+                        if (retailler) {
+                            fin = Math.max(debutDepart + 15, Math.min(24 * 60, caler(finDepart, minutes)))
+                            return
+                        }
+                        var duree = finDepart - debutDepart
+                        debut = Math.max(0, Math.min(24 * 60 - duree, caler(debutDepart, minutes)))
+                        fin = debut + duree
+                        jour = Math.max(0, Math.min(grille.nbJours - 1, Math.floor((p.x - grille.marge) / grille.largeurJour)))
+                    }
+                    function annuler() {
+                        fiche = -1
+                        xVue = yVue = -1
+                    }
+                    function finir() {
+                        if (!actif)
+                            return
+                        var f = agenda.donnees.fiches[fiche]
+                        var change = jour !== jourDepart || debut !== debutDepart || fin !== finDepart
+                        var date = agenda.donnees.jours[jour].date
+                        var de = debut
+                        var a = fin
+                        annuler()
+                        if (change)
+                            agenda.deplacer(f, date, de, a, false)
+                    }
+
+                    // Gestes d'une zone de la case (MouseArea portant `glisse` et
+                    // `appui`) ; `c` : la case, `retaille` : sa poignée du bas.
+                    function vue(zone, souris) {
+                        return zone.mapToItem(defilement, souris.x, souris.y)
+                    }
+                    function presse(zone, souris) {
+                        zone.glisse = false
+                        zone.appui = vue(zone, souris)
+                    }
+                    function bouge(zone, souris, c, retaille) {
+                        var v = vue(zone, souris)
+                        if (!actif && !zone.glisse && !agenda.tactile
+                                && Math.max(Math.abs(v.x - zone.appui.x), Math.abs(v.y - zone.appui.y)) >= Qt.styleHints.startDragDistance) {
+                            zone.glisse = true
+                            commencer(c, retaille, Qt.point(zone.appui.x, zone.appui.y + defilement.contentY))
+                        }
+                        xVue = v.x
+                        yVue = v.y
+                        suivre(Qt.point(v.x, v.y + defilement.contentY))
+                    }
+                    function appuiLong(zone, souris, c, retaille) {
+                        if (!agenda.tactile || actif)
+                            return
+                        zone.glisse = true
+                        var v = vue(zone, souris)
+                        xVue = v.x
+                        yVue = v.y
+                        commencer(c, retaille, Qt.point(v.x, v.y + defilement.contentY))
+                    }
+                }
+                // Pointeur au bord haut ou bas de la vue pendant un geste : la
+                // grille défile, la visée suit.
+                Timer {
+                    interval: 40
+                    repeat: true
+                    running: geste.actif && geste.yVue >= 0
+                             && (geste.yVue < 28 || geste.yVue > defilement.height - 28)
+                    onTriggered: {
+                        var pas = geste.yVue < 28 ? -12 : 12
+                        defilement.contentY = Math.max(0, Math.min(defilement.contentHeight - defilement.height,
+                                                                   defilement.contentY + pas))
+                        geste.suivre(Qt.point(geste.xVue, geste.yVue + defilement.contentY))
+                    }
+                }
+                // Case fantôme : où l'événement ira.
+                Rectangle {
+                    z: 3
+                    visible: geste.actif
+                    x: grille.marge + geste.jour * grille.largeurJour + 2
+                    y: geste.debut / 60 * grille.hh + 1
+                    width: grille.largeurJour - 4
+                    height: Math.max(16, (geste.fin - geste.debut) / 60 * grille.hh - 2)
+                    radius: 4
+                    color: Qt.rgba(agenda.accent.r, agenda.accent.g, agenda.accent.b, 0.25)
+                    border.width: 2
+                    border.color: agenda.accent
+                    Label {
+                        x: 6
+                        y: 2
+                        width: parent.width - 8
+                        font.pixelSize: 12
+                        font.bold: true
+                        elide: Text.ElideRight
+                        text: agenda.heureMinutes(geste.debut) + " – " + agenda.heureMinutes(geste.fin)
+                    }
+                }
                 // Événements.
                 Repeater {
                     model: agenda.donnees.cases || []
                     delegate: Rectangle {
                         id: caseHeure
                         required property var modelData
+                        objectName: "caseHeure-" + modelData.fiche
                         readonly property var f: agenda.donnees.fiches[modelData.fiche]
                         readonly property color teinte: f.couleur
                         readonly property real largeurColonne: (grille.largeurJour - 4) / modelData.colonnes
@@ -983,10 +1299,41 @@ Pane {
                                 elide: Text.ElideRight
                             }
                         }
+                        opacity: geste.fiche === modelData.fiche ? 0.35 : 1
+                        // Clic : la fiche. Glisser (au doigt, après un appui
+                        // long) : déplacer l'événement (mmail#175).
                         MouseArea {
+                            id: zoneCase
                             anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: agenda.montrerFiche(caseHeure.modelData.fiche)
+                            cursorShape: geste.actif ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                            preventStealing: !agenda.tactile || geste.actif
+                            property bool glisse: false
+                            property point appui
+                            onPressed: function(souris) { geste.presse(zoneCase, souris) }
+                            onPositionChanged: function(souris) { geste.bouge(zoneCase, souris, caseHeure.modelData, false) }
+                            onPressAndHold: function(souris) { geste.appuiLong(zoneCase, souris, caseHeure.modelData, false) }
+                            onReleased: geste.finir()
+                            onCanceled: geste.annuler()
+                            onClicked: if (!glisse) agenda.montrerFiche(caseHeure.modelData.fiche)
+                        }
+                        // Poignée du bas : retailler, l'heure de fin seule.
+                        MouseArea {
+                            id: poignee
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: agenda.tactile ? 14 : 6
+                            visible: caseHeure.f.modifiable && caseHeure.height >= 24
+                            cursorShape: Qt.SizeVerCursor
+                            preventStealing: !agenda.tactile || geste.actif
+                            property bool glisse: false
+                            property point appui
+                            onPressed: function(souris) { geste.presse(poignee, souris) }
+                            onPositionChanged: function(souris) { geste.bouge(poignee, souris, caseHeure.modelData, true) }
+                            onPressAndHold: function(souris) { geste.appuiLong(poignee, souris, caseHeure.modelData, true) }
+                            onReleased: geste.finir()
+                            onCanceled: geste.annuler()
+                            onClicked: if (!glisse) agenda.montrerFiche(caseHeure.modelData.fiche)
                         }
                     }
                 }
@@ -1131,6 +1478,19 @@ Pane {
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
+                // La réunion de visio du lieu (0.7.0) : en organisateur pour
+                // la boîte qui l'organise, en invité sinon.
+                Button {
+                    id: boutonOuvrirVisio
+                    objectName: "boutonOuvrirVisio"
+                    readonly property string lien: agenda.lienVisio(popupFiche.f)
+                    visible: lien.length > 0
+                    text: qsTr("Ouvrir la visio")
+                    onClicked: {
+                        agenda.ouvrirVisio(popupFiche.f.agenda, popupFiche.f.lieu, agenda.organiseParLaBoite(popupFiche.f))
+                        popupFiche.close()
+                    }
+                }
                 Button {
                     visible: popupFiche.f.modifiable || false
                     text: qsTr("Modifier")
@@ -1144,6 +1504,63 @@ Pane {
                 Button {
                     text: qsTr("Fermer")
                     onClicked: popupFiche.close()
+                }
+            }
+        }
+    }
+
+    // --- déplacer une réunion depuis la grille : confirmation (mmail#175) ----------
+    Popup {
+        id: popupDeplacement
+        property var f: ({})
+        property string date: ""
+        property int debut: 0
+        property int fin: 0
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(agenda.width - 32, 460)
+        modal: true
+        focus: true
+        padding: 16
+        function demander(fiche, jour, de, a) {
+            f = fiche
+            date = jour
+            debut = de
+            fin = a
+            open()
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Label {
+                objectName: "texteDeplacement"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.bold: true
+                text: qsTr("Déplacer « %1 » au %2, %3 – %4 ?").arg(popupDeplacement.f.titre || "")
+                      .arg(agenda.jourLong(popupDeplacement.date))
+                      .arg(agenda.heureMinutes(popupDeplacement.debut)).arg(agenda.heureMinutes(popupDeplacement.fin))
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Les participants recevront la nouvelle heure.")
+            }
+            Flow {
+                Layout.fillWidth: true
+                layoutDirection: Qt.RightToLeft
+                spacing: 6
+                Button {
+                    text: qsTr("Annuler")
+                    flat: true
+                    onClicked: popupDeplacement.close()
+                }
+                Button {
+                    objectName: "boutonDeplacer"
+                    text: qsTr("Déplacer")
+                    highlighted: true
+                    onClicked: {
+                        popupDeplacement.close()
+                        agenda.deplacer(popupDeplacement.f, popupDeplacement.date, popupDeplacement.debut, popupDeplacement.fin, true)
+                    }
                 }
             }
         }
@@ -1205,6 +1622,57 @@ Pane {
         }
     }
 
+    // --- visio sans service : en faire la demande ------------------------------------
+    // La boîte n'est pas hébergée par MMEDIA (ou c'est un agenda Microsoft
+    // 365) : la visio n'y est pas comprise. « Faire la demande à MMEDIA »
+    // prépare un message, que la personne relit et envoie elle-même.
+    Popup {
+        id: popupDemandeVisio
+        property string adresse: ""
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(agenda.width - 32, 460)
+        modal: true
+        focus: true
+        padding: 16
+        contentItem: ColumnLayout {
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                font.bold: true
+                font.pixelSize: 15
+                text: qsTr("Visio")
+            }
+            Label {
+                objectName: "texteDemandeVisio"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("La visio est comprise dans les boîtes de messagerie hébergées par MMEDIA. Le compte %1 n'en fait pas partie.")
+                          .arg(popupDemandeVisio.adresse)
+                      + "\n\n"
+                      + qsTr("Pour en bénéficier, demandez-nous une boîte MMEDIA : MMail prépare le message, vous le relisez avant de l'envoyer.")
+            }
+            Flow {
+                Layout.fillWidth: true
+                layoutDirection: Qt.RightToLeft
+                spacing: 6
+                Button {
+                    text: qsTr("Fermer")
+                    flat: true
+                    onClicked: popupDemandeVisio.close()
+                }
+                Button {
+                    objectName: "boutonDemanderVisio"
+                    text: qsTr("Faire la demande à MMEDIA")
+                    highlighted: true
+                    onClicked: {
+                        popupDemandeVisio.close()
+                        agenda.demanderVisio(popupDemandeVisio.adresse)
+                    }
+                }
+            }
+        }
+    }
+
     // --- saisie d'un événement -----------------------------------------------------
     Popup {
         id: popupSaisie
@@ -1238,13 +1706,84 @@ Pane {
         closePolicy: Popup.CloseOnEscape
         padding: 16
 
+        // L'agenda où l'événement s'écrit : celui choisi pour un nouvel
+        // événement, le sien sinon.
+        readonly property int agendaChoisi: nouveau ? ((agenda.agendasModifiables()[choixAgenda.currentIndex] || {}).id || 0)
+                                                    : (s.agenda || 0)
         // Participants proposés : le serveur de la boîte de l'agenda doit
         // distribuer les invitations, et une occurrence seule n'en change pas.
-        readonly property bool reunionPossible: !occurrence && agenda.invitationsPossibles(
-            nouveau ? (agenda.agendasModifiables()[choixAgenda.currentIndex] || {}).id : s.agenda)
+        readonly property bool reunionPossible: !occurrence && agenda.invitationsPossibles(agendaChoisi)
+        // « Rejoindre maintenant » : enregistrer, puis ouvrir la réunion
+        // (mmail#172).
+        property bool rejoindreApres: false
+        property string lieuEnregistre: ""
+        // Une nouvelle réunion, ou celle que la boîte organise : la boîte en
+        // est l'hôte.
+        readonly property bool organiseeParLaBoite: nouveau || !s.organisateur
+                                                    || s.organisateur.toLowerCase() === agenda.boiteDe(agendaChoisi).toLowerCase()
+        // Lien de réunion du service dans « Lieu ».
+        readonly property bool reunionDansLieu: serviceVisio.length > 0
+                                                && agenda.boite.lienVisio(agendaChoisi, champLieu.text, false).length > 0
+        // Rappel des participants après « Visio », tant que le champ est vide.
+        property bool conseilParticipants: false
+        // Visio posée pendant cette saisie (événement nouveau, ou lien ajouté),
+        // sans participant : MMail avertit une fois avant d'enregistrer, le
+        // curseur dans « Participants » ; enregistrer de nouveau confirme
+        // (mmail#175, un oubli du 16/11).
+        readonly property bool visioSansParticipant: reunionPossible && reunionDansLieu && organiseeParLaBoite
+                                                     && champParticipants.text.trim().length === 0
+                                                     && (nouveau || agenda.boite.lienVisio(agendaChoisi, s.lieu || "", false).length === 0)
+        property bool sansParticipantSignale: false
+        // Le serveur n'envoie pas d'invitation pour un événement passé (SOGo).
+        readonly property bool passeAvecParticipants: {
+            if (!reunionPossible || champParticipants.text.trim().length === 0)
+                return false
+            var fin = lireFin()
+            return fin !== null && fin.getTime() < Date.now()
+        }
+        // Service de visio du compte de l'agenda ; sans lui, « Visio » invite
+        // à en faire la demande.
+        readonly property string serviceVisio: agenda.serviceVisio(agendaChoisi)
+
+        // « Visio » : le lien d'une réunion dans « Lieu », et « Rejoindre la
+        // visio » en tête de la description. Un lien du service déjà posé
+        // reste : celui d'une réunion envoyée ne doit pas changer.
+        function poserVisio() {
+            if (serviceVisio.length === 0) {
+                popupDemandeVisio.adresse = agenda.boiteDe(agendaChoisi)
+                popupDemandeVisio.open()
+                return
+            }
+            var r = agenda.boite.visioEvenement(agendaChoisi, champLieu.text, champDescription.text)
+            if (r.length === 0) {
+                erreur = qsTr("Lien de visio impossible : l'adresse du compte n'a pas de domaine utilisable.")
+                return
+            }
+            var o = JSON.parse(r)
+            champLieu.text = o.lieu
+            champDescription.text = o.description
+            erreur = ""
+            if (reunionPossible && champParticipants.text.trim().length === 0) {
+                conseilParticipants = true
+                champParticipants.forceActiveFocus()
+            }
+        }
+
+        // Enregistre l'événement, puis ouvre sa réunion (cf.
+        // `onEvenementEnregistre`).
+        function rejoindreMaintenant() {
+            lieuEnregistre = champLieu.text
+            rejoindreApres = true
+            enregistrer()
+            if (!enCours)
+                rejoindreApres = false
+        }
 
         function ouvrir(saisie) {
             s = saisie
+            rejoindreApres = false
+            conseilParticipants = false
+            sansParticipantSignale = false
             champParticipants.text = (s.participants || []).join(", ")
             erreur = ""
             enCours = false
@@ -1275,12 +1814,19 @@ Pane {
             champTitre.forceActiveFocus()
         }
 
+        // Texte d'un champ de date ou d'heure, remis en forme s'il se lit
+        // (« 1711 », « 13h56 »…, cf. ChampDate et ChampHeure) : la touche
+        // Entrée du titre enregistre sans quitter le champ.
+        function texteDe(champ) {
+            return champ.lire(champ.text) || champ.text
+        }
+
         function lireDebut() {
-            return agenda.lireDate(champDebutJour.text, caseJournee.checked ? "00:00" : champDebutHeure.text)
+            return agenda.lireDate(texteDe(champDebutJour), caseJournee.checked ? "00:00" : texteDe(champDebutHeure))
         }
 
         function lireFin() {
-            return agenda.lireDate(champFinJour.text, caseJournee.checked ? "00:00" : champFinHeure.text)
+            return agenda.lireDate(texteDe(champFinJour), caseJournee.checked ? "00:00" : texteDe(champFinHeure))
         }
 
         // Le début a changé : la fin suit, durée gardée.
@@ -1306,11 +1852,18 @@ Pane {
             }
             var jusqua = null
             if (champJusquAu.visible && champJusquAu.text.trim().length > 0) {
-                jusqua = agenda.lireDate(champJusquAu.text, "00:00")
+                jusqua = agenda.lireDate(texteDe(champJusquAu), "00:00")
                 if (!jusqua) {
                     erreur = qsTr("Dernier jour de la répétition illisible : jj/mm/aaaa.")
                     return
                 }
+            }
+            if (visioSansParticipant && !sansParticipantSignale) {
+                sansParticipantSignale = true
+                conseilParticipants = true
+                erreur = qsTr("Aucun participant : personne ne recevra l'invitation. Ajoutez-les, ou enregistrez de nouveau pour confirmer.")
+                champParticipants.forceActiveFocus()
+                return
             }
             var modifiables = agenda.agendasModifiables()
             var participants = null
@@ -1369,16 +1922,48 @@ Pane {
                     Label { text: qsTr("Titre") }
                     TextField {
                         id: champTitre
+                        objectName: "champTitre"
                         MenuSaisie {}
                         Layout.fillWidth: true
                         placeholderText: qsTr("Objet de l'événement")
                         onAccepted: popupSaisie.enregistrer()
                     }
                     Label { text: qsTr("Lieu") }
-                    TextField {
-                        id: champLieu
-                        MenuSaisie {}
+                    RowLayout {
+                        spacing: 6
                         Layout.fillWidth: true
+                        TextField {
+                            id: champLieu
+                            objectName: "champLieu"
+                            MenuSaisie {}
+                            Layout.fillWidth: true
+                        }
+                        // Réunion sur le service de visio du compte (0.7.0) ;
+                        // sans service, l'invitation à le demander à MMEDIA
+                        // (choix du mainteneur, 12/11).
+                        Button {
+                            objectName: "boutonVisio"
+                            visible: popupSaisie.agendaChoisi > 0
+                            text: qsTr("Visio")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: popupSaisie.serviceVisio.length > 0
+                                          ? qsTr("Ajouter un lien de réunion sur %1").arg(popupSaisie.serviceVisio)
+                                          : qsTr("Visio : comprise avec les boîtes de messagerie MMEDIA")
+                            onClicked: popupSaisie.poserVisio()
+                        }
+                        Button {
+                            objectName: "boutonRejoindre"
+                            visible: popupSaisie.reunionDansLieu
+                            enabled: !popupSaisie.enCours
+                            text: qsTr("Rejoindre maintenant")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: popupSaisie.organiseeParLaBoite
+                                          ? qsTr("Enregistrer l'événement, puis ouvrir la réunion en hôte")
+                                          : qsTr("Enregistrer l'événement, puis ouvrir la réunion")
+                            onClicked: popupSaisie.rejoindreMaintenant()
+                        }
                     }
                     Item {
                         visible: !agenda.compact
@@ -1389,52 +1974,48 @@ Pane {
                         id: caseJournee
                         text: qsTr("Journée entière")
                     }
+                    // Dates et heures : saisie souple, molette, flèches, liste
+                    // des heures et calendrier (mmail#175).
                     Label { text: qsTr("Début") }
                     RowLayout {
-                        spacing: 4
-                        TextField {
+                        spacing: 6
+                        ChampDate {
                             id: champDebutJour
+                            objectName: "champDebutJour"
                             MenuSaisie {}
-                            Layout.preferredWidth: 120
-                            placeholderText: qsTr("jj/mm/aaaa")
-                            onEditingFinished: popupSaisie.debutChange()
+                            tactile: agenda.tactile
+                            Layout.preferredWidth: 140
+                            onValeurChangee: popupSaisie.debutChange()
+                            onCalendrierDemande: popupCalendrier.ouvrirPour(champDebutJour)
                         }
-                        ToolButton {
-                            text: "…"
-                            ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Choisir dans le calendrier")
-                            onClicked: popupCalendrier.ouvrirPour(champDebutJour)
-                        }
-                        TextField {
+                        ChampHeure {
                             id: champDebutHeure
+                            objectName: "champDebutHeure"
                             MenuSaisie {}
+                            tactile: agenda.tactile
                             visible: !caseJournee.checked
-                            Layout.preferredWidth: 70
-                            placeholderText: qsTr("hh:mm")
-                            onEditingFinished: popupSaisie.debutChange()
+                            Layout.preferredWidth: agenda.tactile ? 110 : 96
+                            onValeurChangee: popupSaisie.debutChange()
                         }
                     }
                     Label { text: caseJournee.checked ? qsTr("Dernier jour") : qsTr("Fin") }
                     RowLayout {
-                        spacing: 4
-                        TextField {
+                        spacing: 6
+                        ChampDate {
                             id: champFinJour
+                            objectName: "champFinJour"
                             MenuSaisie {}
-                            Layout.preferredWidth: 120
-                            placeholderText: qsTr("jj/mm/aaaa")
+                            tactile: agenda.tactile
+                            Layout.preferredWidth: 140
+                            onCalendrierDemande: popupCalendrier.ouvrirPour(champFinJour)
                         }
-                        ToolButton {
-                            text: "…"
-                            ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Choisir dans le calendrier")
-                            onClicked: popupCalendrier.ouvrirPour(champFinJour)
-                        }
-                        TextField {
+                        ChampHeure {
                             id: champFinHeure
+                            objectName: "champFinHeure"
                             MenuSaisie {}
+                            tactile: agenda.tactile
                             visible: !caseJournee.checked
-                            Layout.preferredWidth: 70
-                            placeholderText: qsTr("hh:mm")
+                            Layout.preferredWidth: agenda.tactile ? 110 : 96
                         }
                     }
                     Label {
@@ -1463,18 +2044,14 @@ Pane {
                     RowLayout {
                         visible: !popupSaisie.occurrence && choixRepetition.currentIndex > 0
                                  && popupSaisie.choixRepetitions[choixRepetition.currentIndex][0] !== "AUTRE"
-                        spacing: 4
-                        TextField {
+                        spacing: 6
+                        ChampDate {
                             id: champJusquAu
                             MenuSaisie {}
-                            Layout.preferredWidth: 120
+                            tactile: agenda.tactile
+                            Layout.preferredWidth: 140
                             placeholderText: qsTr("sans fin")
-                        }
-                        ToolButton {
-                            text: "…"
-                            ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Choisir dans le calendrier")
-                            onClicked: popupCalendrier.ouvrirPour(champJusquAu)
+                            onCalendrierDemande: popupCalendrier.ouvrirPour(champJusquAu)
                         }
                     }
                     Label {
@@ -1487,6 +2064,7 @@ Pane {
                         spacing: 0
                         TextField {
                             id: champParticipants
+                            objectName: "champParticipants"
                             MenuSaisie {}
                             Layout.fillWidth: true
                             placeholderText: qsTr("adresses, séparées par des virgules")
@@ -1496,6 +2074,10 @@ Pane {
                             onTextEdited: {
                                 var dernier = text.split(/[,;]/).pop().trim()
                                 propositions = dernier.length >= 2 ? JSON.parse(agenda.boite.adressesConnues(dernier)).slice(0, 6) : []
+                                // Avertissement de la visio sans participant : levé
+                                // dès qu'une adresse s'écrit.
+                                if (popupSaisie.sansParticipantSignale && text.trim().length > 0)
+                                    popupSaisie.erreur = ""
                             }
                             onActiveFocusChanged: if (!activeFocus) propositions = []
                         }
@@ -1519,11 +2101,28 @@ Pane {
                         }
                         Label {
                             Layout.fillWidth: true
-                            visible: champParticipants.text.trim().length > 0
+                            visible: champParticipants.text.trim().length > 0 && !popupSaisie.passeAvecParticipants
                             wrapMode: Text.Wrap
                             font.pixelSize: 11
                             opacity: 0.7
                             text: qsTr("Le serveur envoie les invitations, et leurs mises à jour, à l'enregistrement.")
+                        }
+                        Label {
+                            objectName: "avertissementPasse"
+                            Layout.fillWidth: true
+                            visible: popupSaisie.passeAvecParticipants
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 11
+                            color: "#c62828"
+                            text: qsTr("Événement passé : le serveur n'enverra pas d'invitation.")
+                        }
+                        Label {
+                            objectName: "conseilParticipants"
+                            Layout.fillWidth: true
+                            visible: popupSaisie.conseilParticipants && champParticipants.text.trim().length === 0
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 11
+                            text: qsTr("Ajoutez les participants : ils recevront l'invitation avec le lien.")
                         }
                     }
                     Label { text: qsTr("Rappel") }
@@ -1538,6 +2137,7 @@ Pane {
                     }
                     TextArea {
                         id: champDescription
+                        objectName: "champDescription"
                         MenuSaisie {}
                         Layout.fillWidth: true
                         Layout.preferredHeight: 110
@@ -1576,6 +2176,7 @@ Pane {
                     onClicked: popupSaisie.close()
                 }
                 Button {
+                    objectName: "boutonEnregistrerEvenement"
                     text: qsTr("Enregistrer")
                     enabled: !popupSaisie.enCours
                     highlighted: true
@@ -1594,7 +2195,7 @@ Pane {
         focus: true
         function ouvrirPour(champ) {
             cible = champ
-            mois = agenda.lireDate(champ.text, "00:00") || new Date()
+            mois = agenda.lireDate(champ.lire ? champ.lire(champ.text) || champ.text : champ.text, "00:00") || new Date()
             var point = champ.mapToItem(agenda, 0, champ.height)
             x = Math.max(0, Math.min(agenda.width - 260, point.x))
             y = Math.max(0, Math.min(agenda.height - 260, point.y))

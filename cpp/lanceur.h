@@ -9,12 +9,25 @@
 // où il a été désigné (décision 18).
 #pragma once
 
+#include <QtCore/QDateTime>
+#include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QHash>
+#include <QtCore/QMimeDatabase>
 #include <QtCore/QObject>
 #include <QtCore/QProcess>
+#include <QtCore/QStandardPaths>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtCore/QUrl>
+#include <QtCore/QVariantMap>
+
+#include <QtGui/QDesktopServices>
+
+#ifdef Q_OS_ANDROID
+#include <QtCore/QJniObject>
+#include <QtCore/qcoreapplication_platform.h>
+#endif
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -42,6 +55,101 @@ public:
     if (exe.isEmpty() || !info.isFile() || !info.isExecutable())
       return false;
     return QProcess::startDetached(exe, QStringList{ chemin_(fichier) });
+  }
+
+  /// Ouvre un fichier local (chemin ou adresse `file:`) avec le logiciel du
+  /// système. Sous Android, par une adresse `content:` du FileProvider de
+  /// MMail (packaging/android/src/fr/mmedia/mmail/Ouvrir.java) : Android
+  /// refuse une adresse `file:` passée à une autre application, et
+  /// Qt.openUrlExternally n'ouvrait rien. Faux si rien ne l'a ouvert.
+  Q_INVOKABLE bool ouvrir(const QString& fichier) const
+  {
+    const QString local = chemin_(fichier);
+#ifdef Q_OS_ANDROID
+    // Déjà une adresse d'un fournisseur (fichier choisi dans le sélecteur
+    // d'Android) : Qt sait la transmettre.
+    if (fichier.startsWith(QLatin1String("content:")))
+      return QDesktopServices::openUrl(QUrl(fichier));
+    const QJniObject contexte = QNativeInterface::QAndroidApplication::context();
+    if (!contexte.isValid())
+      return false;
+    const QString type = QMimeDatabase().mimeTypeForFile(local).name();
+    return QJniObject::callStaticMethod<jboolean>("fr/mmedia/mmail/Ouvrir", "fichier",
+                                                  "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
+                                                  contexte.object(), QJniObject::fromString(local).object<jstring>(),
+                                                  QJniObject::fromString(type).object<jstring>());
+#else
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(local));
+#endif
+  }
+
+  /// Destination à donner au noyau pour enregistrer la pièce `nom` à
+  /// l'emplacement `cible`, choisi dans la fenêtre d'enregistrement. Sous
+  /// Android, cette fenêtre rend l'adresse d'un document (`content:`), où le
+  /// noyau n'écrit pas : la pièce va alors dans un fichier de travail, dont
+  /// l'adresse `file:` est rendue, et le document est retenu pour
+  /// `terminerEnregistrement`. Toute autre adresse est rendue telle quelle.
+  Q_INVOKABLE QString relaisEnregistrement(const QString& cible, const QString& nom)
+  {
+#ifdef Q_OS_ANDROID
+    if (!cible.startsWith(QLatin1String("content:")))
+      return cible;
+    // Un dossier par enregistrement : deux pièces de même nom enregistrées
+    // coup sur coup ne se mêlent pas.
+    const QString dossier = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+      + QStringLiteral("/enregistrement/") + QString::number(QDateTime::currentMSecsSinceEpoch())
+      + QLatin1Char('-') + QString::number(++relaisFaits_);
+    if (!QDir().mkpath(dossier))
+      return cible;
+    QString sur = nom;
+    sur.replace(QLatin1Char('/'), QLatin1Char('_')).replace(QLatin1Char('\\'), QLatin1Char('_'));
+    const QString fichier = dossier + QLatin1Char('/') + (sur.isEmpty() ? QStringLiteral("piece") : sur);
+    relais_.insert(fichier, cible);
+    return QUrl::fromLocalFile(fichier).toString();
+#else
+    Q_UNUSED(nom);
+    return cible;
+#endif
+  }
+
+  /// Suite d'un enregistrement relayé par `relaisEnregistrement`, une fois la
+  /// pièce écrite à `chemin` : recopie dans le document retenu, puis retrait
+  /// du fichier de travail. `relaye` faux : `chemin` n'était pas relayé, rien
+  /// n'est fait. Sinon `erreur`, vide si tout est écrit, et `nom`, celui du
+  /// document chez son fournisseur.
+  Q_INVOKABLE QVariantMap terminerEnregistrement(const QString& chemin)
+  {
+    QVariantMap issue{ { QStringLiteral("relaye"), false } };
+#ifdef Q_OS_ANDROID
+    const QString local = chemin_(chemin);
+    const auto trouve = relais_.constFind(local);
+    if (trouve == relais_.constEnd())
+      return issue;
+    const QString document = trouve.value();
+    relais_.erase(trouve);
+    QString erreur = QStringLiteral("contexte Android introuvable");
+    QString nom;
+    const QJniObject contexte = QNativeInterface::QAndroidApplication::context();
+    if (contexte.isValid()) {
+      const QJniObject reponse = QJniObject::callStaticObjectMethod(
+        "fr/mmedia/mmail/Enregistrer", "copier",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", contexte.object(),
+        QJniObject::fromString(local).object<jstring>(), QJniObject::fromString(document).object<jstring>());
+      // Objet nul : exception Java, que QJniObject a écartée.
+      erreur = reponse.isValid() ? reponse.toString() : QStringLiteral("écriture du document interrompue");
+      nom = QJniObject::callStaticObjectMethod("fr/mmedia/mmail/Enregistrer", "nom",
+                                               "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                                               contexte.object(), QJniObject::fromString(document).object<jstring>())
+              .toString();
+    }
+    QDir(QFileInfo(local).absolutePath()).removeRecursively();
+    issue.insert(QStringLiteral("relaye"), true);
+    issue.insert(QStringLiteral("erreur"), erreur);
+    issue.insert(QStringLiteral("nom"), nom.isEmpty() ? QFileInfo(local).fileName() : nom);
+#else
+    Q_UNUSED(chemin);
+#endif
+    return issue;
   }
 
   /// Nom lisible d'un programme : « C:/…/Acrobat.exe » → « Acrobat ».
@@ -89,4 +197,10 @@ private:
   {
     return adresse.startsWith(QLatin1String("file:")) ? QUrl(adresse).toLocalFile() : adresse;
   }
+
+#ifdef Q_OS_ANDROID
+  /// Enregistrements relayés en cours : fichier de travail → document.
+  QHash<QString, QString> relais_;
+  int relaisFaits_ = 0;
+#endif
 };

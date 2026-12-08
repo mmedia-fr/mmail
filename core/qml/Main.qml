@@ -638,8 +638,17 @@ ApplicationWindow {
         // {base, bandeau, accent, surbrillance, fond}, vide s'il n'y en a pas.
         property string perso: ""
         // Une fois le choix rangé relu : l'apparence imposée par
-        // l'organisation l'emporte.
-        Component.onCompleted: if (fenetre.apparenceImposee) fenetre.apparence = "organisation"
+        // l'organisation l'emporte. Une apparence retirée, ramenée à MMEDIA
+        // pendant la lecture même du profil, n'y a pas été réécrite (Settings
+        // ne suit les changements qu'après sa lecture ; vu au banc le 08/12) :
+        // elle l'est ici.
+        Component.onCompleted: {
+            if (fenetre.apparenceImposee)
+                fenetre.apparence = "organisation"
+            var rangee = String(reglagesApparence.value("theme", ""))
+            if (fenetre.apparencesRetirees.indexOf(rangee) >= 0)
+                reglagesApparence.setValue("theme", fenetre.apparence)
+        }
     }
     readonly property bool deuxEtages: !tactile && disposition === "etages"
     // Une seule ligne sur une fenêtre moyenne : libellés courts, Actualiser

@@ -107,6 +107,14 @@ impl std::fmt::Display for Erreur {
 
 impl From<std::io::Error> for Erreur {
     fn from(e: std::io::Error) -> Self {
+        // Une lecture restée sans réponse (`DELAI`) : le texte du système
+        // (« Resource temporarily unavailable (os error 11) » sous Linux) ne
+        // disait rien à personne. Exchange Online acceptait la connexion sans
+        // jamais saluer pendant la panne du 13/11/2026. Toujours `Reseau` :
+        // la session est perdue, et se rouvre comme avant.
+        if tranche_ecoulee(&e) {
+            return Erreur::Reseau("le serveur ne répond pas".into());
+        }
         Erreur::Reseau(e.to_string())
     }
 }
@@ -128,6 +136,34 @@ impl Flux for Tls {
     fn delai_lecture(&mut self, delai: Duration) -> std::io::Result<()> {
         self.sock.set_read_timeout(Some(delai))
     }
+}
+
+/// Où une recherche sur le serveur cherche chaque mot (0.6.38).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Champs {
+    /// En-têtes et corps (`TEXT`) : sur Mailcow, l'index plein texte y
+    /// ajoute le texte des pièces jointes.
+    #[default]
+    Texte,
+    /// L'objet ou l'expéditeur (`SUBJECT`, `FROM`) : ni le corps, ni les
+    /// pièces jointes.
+    ObjetExpediteur,
+    /// L'objet ou les destinataires (`SUBJECT`, `TO`, `CC`) : ce que devient
+    /// `ObjetExpediteur` dans les éléments envoyés et les brouillons, où
+    /// l'expéditeur est partout soi-même. Un nom de destinataire n'y trouvait
+    /// que les messages qui le portaient dans leur objet.
+    ObjetDestinataires,
+    /// Comme `Texte`, et aussi dans le nom des pièces jointes, mot pour mot
+    /// où qu'il y soit (`MIMEPART FILENAME CONTAINS`, Dovecot). L'index plein
+    /// texte prend « BonCommande12345678.pdf » pour un seul mot : « 12345678 »
+    /// ne l'y retrouve pas. Le serveur lit alors la structure de chaque
+    /// message, ce qui peut prendre une minute sur un grand dossier la
+    /// première fois : seconde passe, après `Texte`.
+    TexteEtNomsDePieces,
+    /// Les messages non lus, sans texte (`UNSEEN`) : « Non lus » cochée, champ
+    /// vide (0.6.45). Les dossiers jamais ouverts sur le poste n'étaient pas
+    /// dans l'index, et leurs non-lus manquaient.
+    NonLus,
 }
 
 /// Attente d'une commande qui peut durer (0.6.16, recherche sur le
@@ -505,6 +541,29 @@ impl Client {
             .ok_or_else(|| Erreur::Protocole(format!("aucun corps rendu pour l'UID {uid}")))
     }
 
+    /// Le message recomposé sans ses grosses pièces jointes, et ses drapeaux,
+    /// pour l'afficher (#179) : sa structure, puis les seules sections utiles.
+    /// `None` : il vaut mieux le lire entier (cf. `structure::sections`), ou sa
+    /// réponse ne permet pas de le recomposer.
+    pub fn message_allege(&mut self, uid: u32) -> Resultat<Option<(Vec<u8>, Vec<String>)>> {
+        let (texte, litteraux) = self.commande(&format!("UID FETCH {uid} (UID BODYSTRUCTURE)"))?;
+        let Some(structure) = crate::structure::analyser(&texte, &litteraux) else {
+            return Ok(None);
+        };
+        let Some(sections) = crate::structure::sections(&structure) else {
+            return Ok(None);
+        };
+        let demandes: Vec<String> = sections.iter().map(|s| format!("BODY.PEEK[{s}]")).collect();
+        let (texte, litteraux) = self.commande(&format!("UID FETCH {uid} (UID FLAGS {})", demandes.join(" ")))?;
+        let drapeaux = protocole::analyser_fetch(&texte, &litteraux)
+            .into_iter()
+            .find(|e| e.uid == uid)
+            .map(|e| e.drapeaux)
+            .unwrap_or_default();
+        let contenus = crate::structure::contenus(&texte, &litteraux);
+        Ok(crate::structure::recomposer(&structure, &contenus).map(|octets| (octets, drapeaux)))
+    }
+
     /// Message entier avec ses drapeaux et sa date interne : ce qu'il faut pour
     /// le reposer à l'identique dans une autre boîte. `None` si le message a
     /// disparu entre-temps.
@@ -699,7 +758,7 @@ impl Client {
     /// de `categories` est un critère — l'un de ses mots-clés (`KEYWORD`) —,
     /// et les critères s'ajoutent aux mots. Un critère vide ne trouve rien.
     pub fn chercher(&mut self, texte: &str, categories: &[Vec<String>]) -> Resultat<Vec<u32>> {
-        let Some(commande) = self.commande_recherche(texte, categories)? else {
+        let Some(commande) = self.commande_recherche(texte, categories, Champs::Texte)? else {
             return Ok(Vec::new());
         };
         let (texte, _) = self.commande(&commande)?;
@@ -710,13 +769,15 @@ impl Client {
     /// dossier dont l'index plein texte n'est pas construit fait attendre
     /// Dovecot que son indexeur ait fini, sans rien envoyer. `Erreur::Delai`,
     /// `Erreur::Abandon` : la session est à fermer, le serveur cherche encore.
+    /// `champs` : où chercher chaque mot (0.6.38).
     pub fn chercher_patiemment(
         &mut self,
         texte: &str,
         categories: &[Vec<String>],
+        champs: Champs,
         attente: Attente,
     ) -> Resultat<Vec<u32>> {
-        let Some(commande) = self.commande_recherche(texte, categories)? else {
+        let Some(commande) = self.commande_recherche(texte, categories, champs)? else {
             return Ok(Vec::new());
         };
         let fin = Instant::now() + attente.delai;
@@ -731,7 +792,16 @@ impl Client {
 
     /// `UID SEARCH` d'un texte et de catégories ; `None` : rien à chercher,
     /// ou un critère qui ne peut rien trouver.
-    fn commande_recherche(&self, texte: &str, categories: &[Vec<String>]) -> Resultat<Option<String>> {
+    fn commande_recherche(
+        &self,
+        texte: &str,
+        categories: &[Vec<String>],
+        champs: Champs,
+    ) -> Resultat<Option<String>> {
+        // Les non-lus seuls : ni texte ni catégorie (0.6.45).
+        if champs == Champs::NonLus {
+            return Ok(Some("UID SEARCH UNSEEN".into()));
+        }
         let mots: Vec<&str> = texte.split_whitespace().collect();
         if mots.is_empty() && categories.is_empty() {
             return Ok(None);
@@ -751,12 +821,26 @@ impl Client {
             }
         }
         for mot in mots {
-            if litteraux {
-                criteres.push_str(&format!(" TEXT {{{}+}}\r\n{mot}", mot.len()));
+            let valeur = if litteraux {
+                format!("{{{}+}}\r\n{mot}", mot.len())
             } else if mot.is_ascii() {
-                criteres.push_str(&format!(" TEXT {}", citer(mot)));
+                citer(mot)
             } else {
                 return Err(Erreur::Refuse("le serveur ne sait pas chercher ce texte".into()));
+            };
+            match champs {
+                Champs::Texte => criteres.push_str(&format!(" TEXT {valeur}")),
+                // L'objet ou l'expéditeur, nom ou adresse : chaque mot dans
+                // l'un des deux, comme l'index du poste.
+                Champs::ObjetExpediteur => criteres.push_str(&format!(" OR SUBJECT {valeur} FROM {valeur}")),
+                // L'objet, « À » ou « Cc », nom ou adresse.
+                Champs::ObjetDestinataires => {
+                    criteres.push_str(&format!(" OR SUBJECT {valeur} OR TO {valeur} CC {valeur}"))
+                }
+                Champs::TexteEtNomsDePieces => {
+                    criteres.push_str(&format!(" OR TEXT {valeur} MIMEPART FILENAME CONTAINS {valeur}"))
+                }
+                Champs::NonLus => unreachable!("traité plus haut"),
             }
         }
         Ok(Some(format!("UID SEARCH CHARSET UTF-8{criteres}")))
@@ -770,6 +854,31 @@ impl Client {
             citer(message_id)
         ))?;
         Ok(protocole::analyser_search(&texte))
+    }
+
+    /// UID des messages du dossier sélectionné dont le `Message-ID` est l'un
+    /// de `ids` (sans chevrons) : `OR HEADER Message-ID … HEADER Message-ID …`,
+    /// par paquets. Sert à retrouver les messages que la recherche de Graph a
+    /// trouvés et que l'index du poste n'a pas encore (#179). Un identifiant
+    /// qui n'est pas en ASCII est laissé de côté.
+    pub fn chercher_messages_id(&mut self, ids: &[String]) -> Resultat<Vec<u32>> {
+        const PAQUET: usize = 25;
+        let ids: Vec<&String> = ids.iter().filter(|i| !i.is_empty() && i.is_ascii()).collect();
+        let mut uids = Vec::new();
+        for paquet in ids.chunks(PAQUET) {
+            let mut criteres = String::new();
+            for _ in 1..paquet.len() {
+                criteres.push_str(" OR");
+            }
+            for id in paquet {
+                criteres.push_str(&format!(" HEADER Message-ID {}", citer(id)));
+            }
+            let (texte, _) = self.commande(&format!("UID SEARCH{criteres}"))?;
+            uids.extend(protocole::analyser_search(&texte));
+        }
+        uids.sort_unstable();
+        uids.dedup();
+        Ok(uids)
     }
 
     /// UID des messages du dossier sélectionné reçus avant un jour (`BEFORE`,
@@ -1147,6 +1256,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn serveur_muet_dit_en_clair() {
+        for genre in [std::io::ErrorKind::WouldBlock, std::io::ErrorKind::TimedOut] {
+            let e: Erreur = std::io::Error::from(genre).into();
+            assert!(matches!(&e, Erreur::Reseau(m) if m == "le serveur ne répond pas"), "{genre:?} : {e:?}");
+            assert_eq!(e.to_string(), "réseau : le serveur ne répond pas");
+        }
+        // Les autres erreurs du système gardent leur texte.
+        let e: Erreur = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "refusée").into();
+        assert!(matches!(&e, Erreur::Reseau(m) if m == "refusée"), "{e:?}");
+    }
+
+    #[test]
+    fn salut_jamais_venu() {
+        // Un serveur qui accepte la connexion sans saluer : la lecture du
+        // salut rend l'erreur de délai du système, en clair et en `Reseau`.
+        struct Muet;
+        impl Read for Muet {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::WouldBlock.into())
+            }
+        }
+        impl Write for Muet {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        impl Flux for Muet {}
+        let e = Client::sur(Box::new(Muet)).err().expect("pas de session sans salut");
+        assert!(matches!(&e, Erreur::Reseau(m) if m == "le serveur ne répond pas"), "{e:?}");
+    }
+
+    #[test]
     fn litteral_demesure_coupe_la_session() {
         use crate::simule::{echange, session};
         let (mut client, _) =
@@ -1354,6 +1498,93 @@ mod tests {
     }
 
     #[test]
+    fn recherche_dans_l_objet_et_l_expediteur() {
+        // Chaque mot dans l'objet ou l'expéditeur, et tous les mots (0.6.38) :
+        // ni le corps, ni les pièces jointes, que `TEXT` parcourt.
+        let (mut client, journal) = session(
+            &format!("{DOVECOT} LITERAL+"),
+            vec![echange("UID SEARCH CHARSET UTF-8 OR SUBJECT", "* SEARCH 7\r\n", "OK fait")],
+        );
+        let toujours = attente(5_000, false, true);
+        assert_eq!(client.chercher_patiemment("pages  Commande", &[], Champs::ObjetExpediteur, toujours).unwrap(), vec![7]);
+        assert_eq!(
+            journal.lock().unwrap()[0],
+            "UID SEARCH CHARSET UTF-8 OR SUBJECT {5 octets}pages FROM {5 octets}pages \
+             OR SUBJECT {8 octets}Commande FROM {8 octets}Commande"
+        );
+        // Sans LITERAL+ : entre guillemets.
+        let (mut client, journal) =
+            session(DOVECOT, vec![echange("UID SEARCH CHARSET UTF-8 OR SUBJECT", "* SEARCH\r\n", "OK fait")]);
+        assert!(client.chercher_patiemment("devis", &[], Champs::ObjetExpediteur, attente(5_000, false, true)).unwrap().is_empty());
+        assert_eq!(journal.lock().unwrap()[0], "UID SEARCH CHARSET UTF-8 OR SUBJECT \"devis\" FROM \"devis\"");
+    }
+
+    #[test]
+    fn recherche_dans_l_objet_et_les_destinataires() {
+        // Éléments envoyés et brouillons : chaque mot dans l'objet, « À » ou
+        // « Cc », et tous les mots ; ni l'expéditeur, ni le corps.
+        let (mut client, journal) = session(
+            &format!("{DOVECOT} LITERAL+"),
+            vec![echange("UID SEARCH CHARSET UTF-8 OR SUBJECT", "* SEARCH 3 8\r\n", "OK fait")],
+        );
+        let toujours = attente(5_000, false, true);
+        assert_eq!(
+            client.chercher_patiemment("atelier  Paris", &[], Champs::ObjetDestinataires, toujours).unwrap(),
+            vec![3, 8]
+        );
+        assert_eq!(
+            journal.lock().unwrap()[0],
+            "UID SEARCH CHARSET UTF-8 OR SUBJECT {7 octets}atelier OR TO {7 octets}atelier CC {7 octets}atelier \
+             OR SUBJECT {5 octets}Paris OR TO {5 octets}Paris CC {5 octets}Paris"
+        );
+        // Sans LITERAL+ : entre guillemets.
+        let (mut client, journal) =
+            session(DOVECOT, vec![echange("UID SEARCH CHARSET UTF-8 OR SUBJECT", "* SEARCH\r\n", "OK fait")]);
+        let toujours = attente(5_000, false, true);
+        assert!(client.chercher_patiemment("devis", &[], Champs::ObjetDestinataires, toujours).unwrap().is_empty());
+        assert_eq!(
+            journal.lock().unwrap()[0],
+            "UID SEARCH CHARSET UTF-8 OR SUBJECT \"devis\" OR TO \"devis\" CC \"devis\""
+        );
+    }
+
+    #[test]
+    fn recherche_des_non_lus_seuls() {
+        // « Non lus » cochée, champ vide (0.6.45) : `UNSEEN`, sans texte.
+        let (mut client, journal) =
+            session(DOVECOT, vec![echange("UID SEARCH UNSEEN", "* SEARCH 2 11\r\n", "OK fait")]);
+        assert_eq!(client.chercher_patiemment("", &[], Champs::NonLus, attente(5_000, false, true)).unwrap(), vec![2, 11]);
+        assert_eq!(journal.lock().unwrap()[0], "UID SEARCH UNSEEN");
+    }
+
+    #[test]
+    fn recherche_par_message_id_en_paquets() {
+        // Les messages trouvés par Graph que l'index n'a pas (#179) : un
+        // critère par identifiant, liés par OR, 25 par commande ; un
+        // identifiant hors ASCII est laissé de côté.
+        let mut ids: Vec<String> = (1..=26).map(|n| format!("m{n}@exemple.fr")).collect();
+        ids.push("é@exemple.fr".into());
+        let (mut client, journal) = session(
+            DOVECOT,
+            vec![
+                echange("UID SEARCH OR OR", "* SEARCH 9 4\r\n", "OK fait"),
+                echange("UID SEARCH HEADER", "* SEARCH 4 12\r\n", "OK fait"),
+            ],
+        );
+        assert_eq!(client.chercher_messages_id(&ids).unwrap(), vec![4, 9, 12]);
+        let journal = journal.lock().unwrap();
+        assert_eq!(journal.len(), 2);
+        assert!(journal[0].starts_with(&format!("UID SEARCH{} HEADER Message-ID \"m1@exemple.fr\"", " OR".repeat(24))));
+        assert!(journal[0].ends_with("HEADER Message-ID \"m25@exemple.fr\""));
+        assert_eq!(journal[1], "UID SEARCH HEADER Message-ID \"m26@exemple.fr\"");
+        drop(journal);
+        // Rien à chercher : aucune commande.
+        let (mut client, journal) = session(DOVECOT, vec![]);
+        assert!(client.chercher_messages_id(&["é@x".to_string()]).unwrap().is_empty());
+        assert!(journal.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn idle_signale_puis_se_termine() {
         let (mut client, journal) = session(
             DOVECOT,
@@ -1392,7 +1623,7 @@ mod tests {
                 echange("NOOP", "", "OK"),
             ],
         );
-        assert_eq!(client.chercher_patiemment("devis", &[], attente(5_000, false, true)).unwrap(), vec![3, 8]);
+        assert_eq!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(5_000, false, true)).unwrap(), vec![3, 8]);
         client.noop().unwrap();
         assert_eq!(journal.lock().unwrap().len(), 2);
     }
@@ -1402,10 +1633,10 @@ mod tests {
         use crate::simule::lente;
         let (mut client, _) =
             session(DOVECOT, vec![lente("UID SEARCH", &[(usize::MAX, "* SEARCH 3\r\n")], "OK")]);
-        assert!(matches!(client.chercher_patiemment("devis", &[], attente(30, false, true)), Err(Erreur::Delai)));
+        assert!(matches!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(30, false, true)), Err(Erreur::Delai)));
         let (mut client, _) =
             session(DOVECOT, vec![lente("UID SEARCH", &[(usize::MAX, "* SEARCH 3\r\n")], "OK")]);
-        assert!(matches!(client.chercher_patiemment("devis", &[], attente(5_000, false, false)), Err(Erreur::Abandon)));
+        assert!(matches!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(5_000, false, false)), Err(Erreur::Abandon)));
     }
 
     #[test]
@@ -1424,10 +1655,10 @@ mod tests {
             (40, "* SEARCH 5\r\n"),
         ];
         let (mut client, _) = session(DOVECOT, vec![lente("UID SEARCH", &morceaux, "OK Search completed")]);
-        assert_eq!(client.chercher_patiemment("devis", &[], attente(150, true, true)).unwrap(), vec![5]);
+        assert_eq!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(150, true, true)).unwrap(), vec![5]);
         // Sans prolongation, la même réponse arrive trop tard.
         let (mut client, _) = session(DOVECOT, vec![lente("UID SEARCH", &morceaux, "OK Search completed")]);
-        assert!(matches!(client.chercher_patiemment("devis", &[], attente(150, false, true)), Err(Erreur::Delai)));
+        assert!(matches!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(150, false, true)), Err(Erreur::Delai)));
     }
 
     #[test]

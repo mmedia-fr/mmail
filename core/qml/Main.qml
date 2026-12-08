@@ -1453,8 +1453,9 @@ ApplicationWindow {
             visible: !fenetre.tactile
             anchors.fill: parent
             anchors.leftMargin: 6
-            // La place de « Suggestion », quand elle est dans la barre.
-            anchors.rightMargin: boutonSuggestion.visible ? boutonSuggestion.width + 10 : 6
+            // La place de « Suggestion », quand elle est dans la barre, et
+            // l'écart de 10 points qui le séparait de « Aide » dans la rangée.
+            anchors.rightMargin: boutonSuggestion.visible ? boutonSuggestion.width + 16 : 6
             spacing: 6
 
             // Le signe et le nom du logiciel, en tête du bandeau.
@@ -1579,7 +1580,7 @@ ApplicationWindow {
             anchors.rightMargin: 6
             anchors.verticalCenter: parent.verticalCenter
             visible: !fenetre.tactile && !fenetre.compact
-                     && barreBureau.implicitWidth + implicitWidth + 16 <= parent.width
+                     && barreBureau.implicitWidth + implicitWidth + 22 <= parent.width
             text: qsTr("Suggestion")
             infobulle: qsTr("Envoyer une suggestion à MMEDIA : une idée, un défaut, une remarque")
             onClicked: fenetre.envoyerSuggestion()

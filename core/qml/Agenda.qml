@@ -488,7 +488,7 @@ Pane {
                 visible: agenda.erreurs.length > 0
                 text: agenda.erreurs
                 wrapMode: Text.Wrap
-                color: "#b00020"
+                color: fenetre.couleurAlerte
                 font.pixelSize: 11
             }
         }
@@ -708,7 +708,7 @@ Pane {
                 visible: agenda.erreurs.length > 0
                 text: agenda.erreurs
                 wrapMode: Text.Wrap
-                color: "#b00020"
+                color: fenetre.couleurAlerte
             }
             Button {
                 Layout.alignment: Qt.AlignRight
@@ -1396,7 +1396,7 @@ Pane {
             Label {
                 visible: popupFiche.f.annule || false
                 text: qsTr("Annulé par l'organisateur")
-                color: "#b00020"
+                color: fenetre.couleurAlerte
             }
             Label {
                 Layout.fillWidth: true
@@ -2158,7 +2158,7 @@ Pane {
                 Layout.fillWidth: true
                 visible: popupSaisie.erreur.length > 0
                 text: popupSaisie.erreur
-                color: "#b00020"
+                color: fenetre.couleurAlerte
                 wrapMode: Text.Wrap
             }
             RowLayout {

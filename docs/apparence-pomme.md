@@ -1,5 +1,14 @@
 # Apparence « Pomme » : matériau et mouvement
 
+> **L'apparence « Pomme » est retirée de MMail depuis la revue de l'interface
+> du 08/12/2026**, avec Classique, Moderne et Outlook. Les mécanismes décrits
+> ici, que Pomme était seule à demander, ont été retirés du code le même
+> jour : survols du bandeau, de la bande et des lignes, filet fin, mouvement
+> (transitions et lecture du réglage d'animations du poste), matériau
+> translucide de Windows 11 et bandeau translucide. Seul le glissement de
+> 120 ms du bouton des interrupteurs, antérieur à Pomme, demeure. Ce document
+> en garde l'histoire.
+
 Ce document a servi de plan, puis de compte rendu. **Tout ce qu'il décrit est
 écrit et fabriqué** sur la branche `theme-pomme` ; ce qui n'a pas été fait est
 dit tel quel, à la fin.

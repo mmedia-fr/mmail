@@ -77,7 +77,7 @@ Dialog {
             Layout.fillWidth: true
             visible: dlgRenommerDossier.motif.length > 0
             wrapMode: Text.Wrap
-            color: "#b00020"
+            color: fenetre.couleurAlerte
             text: dlgRenommerDossier.motif
         }
     }

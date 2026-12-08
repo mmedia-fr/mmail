@@ -45,7 +45,7 @@ Dialog {
     function autoriserMicrosoft(compte) {
         var url = boite.autoriserContactsMicrosoft(compte)
         if (url.length === 0) {
-            messageEtat.texte = qsTr("Contacts Microsoft 365 : %1").arg(boite.erreur)
+            messageEtat.erreur = qsTr("Contacts Microsoft 365 : %1").arg(boite.erreur)
             return
         }
         Qt.openUrlExternally(url)

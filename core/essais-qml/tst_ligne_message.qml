@@ -36,8 +36,6 @@ Item {
         property color accent: "#0071e3"
         property color couleurAlerte: "#c0392b"
         property color texteAccent: "#0071e3"
-        property bool anime: false
-        property int dureeTeinte: 0
         property real tailleListe: 10
         property real tailleMessage: 10
         property var palette: ({ windowText: "#000000", highlightedText: "#ffffff", highlight: "#3060c0" })

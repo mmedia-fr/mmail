@@ -26,26 +26,6 @@ ItemDelegate {
     property bool survol: false
     highlighted: estCourant
 
-    // Survol du dossier, au même titre que la ligne de message. « survol »
-    // au-dessus est celui d'un glisser-déposer, qui a son propre cadre : ici
-    // c'est le simple passage du pointeur. Sans la clé « survolLigne », le
-    // rectangle reste transparent et rien ne change.
-    Rectangle {
-        // -0,4 : au-dessus du fond du délégué (-1, opaque sous Fusion) ET du
-        // fond de la rubrique Favoris (-0,5), déclaré plus bas, qui l'aurait
-        // recouvert à z égal. Transparent au repos, il ne cache rien.
-        z: -0.25
-        anchors.fill: parent
-        color: !ligne.highlighted && ligne.hovered && fenetre.valeurOu("survolLigne", 0) > 0
-               ? Qt.rgba(fenetre.accent.r, fenetre.accent.g, fenetre.accent.b,
-                         fenetre.valeurOu("survolLigne", 0))
-               : "transparent"
-        Behavior on color {
-            enabled: fenetre.anime
-            ColorAnimation { duration: fenetre.dureeTeinte }
-        }
-    }
-
     // Lecteurs d'écran : un élément d'arborescence, nommé comme à l'écran,
     // avec ses non-lus.
     Accessible.role: Accessible.TreeItem
@@ -284,7 +264,7 @@ ItemDelegate {
             visible: model.genre === "compte" && model.etat !== "pret"
             text: model.etat === "connexion" ? qsTr("connexion…")
                 : model.etat === "erreur" ? qsTr("erreur") : qsTr("hors ligne")
-            color: model.etat === "erreur" ? "#b00020" : fenetre.palette.windowText
+            color: model.etat === "erreur" ? fenetre.couleurAlerte : fenetre.palette.windowText
             opacity: 0.7
             font.pointSize: fenetre.tailleArborescence * 0.85
             // « erreur » se clique (cf. surErreur) : souligné comme un lien.

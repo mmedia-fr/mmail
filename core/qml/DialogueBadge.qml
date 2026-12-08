@@ -505,7 +505,7 @@ Dialog {
                 visible: dlgBadge.note.length > 0
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                color: "#b00020"
+                color: fenetre.couleurAlerte
                 text: dlgBadge.note
             }
             Item { Layout.fillHeight: true }

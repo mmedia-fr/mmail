@@ -475,7 +475,7 @@ Dialog {
         Label {
             visible: dlgIdentite.note.length > 0
             text: dlgIdentite.note
-            color: dlgIdentite.note === dlgIdentite.noteReprise ? dlgIdentite.palette.text : "#b00020"
+            color: dlgIdentite.note === dlgIdentite.noteReprise ? dlgIdentite.palette.text : fenetre.couleurAlerte
             opacity: dlgIdentite.note === dlgIdentite.noteReprise ? 0.75 : 1
             wrapMode: Text.Wrap
             Layout.fillWidth: true

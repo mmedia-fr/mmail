@@ -41,8 +41,8 @@ ToolButton {
                 y: 2
                 x: ie.checked ? rail.width - width - 2 : 2
                 color: "#ffffff"
-                // Cf. « dureeInterrupteur » : sous « Pomme », le garde du
-                // mouvement ; ailleurs, le glissement d'avant la 0.6.21.
+                // 120 ms (cf. « dureeInterrupteur » dans Main.qml) ; coupé
+                // dans les épreuves QML.
                 Behavior on x {
                     enabled: fenetre.dureeInterrupteur > 0
                     NumberAnimation { duration: fenetre.dureeInterrupteur }

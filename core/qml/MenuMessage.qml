@@ -91,7 +91,7 @@ Menu {
     MenuSeparator {}
     // Un message non lu parmi les choisis : « lu » ; sinon « non lu ».
     EntreeMenu {
-        text: menuMessage.unNonLu ? qsTr("Marquer lu") : qsTr("Marquer non lu")
+        text: menuMessage.unNonLu ? qsTr("Marquer comme lu") : qsTr("Marquer comme non lu")
         raccourci: menuMessage.unNonLu ? qsTr("Ctrl+Q") : qsTr("Ctrl+U")
         onTriggered: fenetre.marquerSelection(menuMessage.unNonLu)
     }

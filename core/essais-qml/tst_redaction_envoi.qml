@@ -45,6 +45,9 @@ Item {
         function ajouterAuDictionnaire(mot) {}
         function poserZoom(zone, valeur) {}
         function dessinerTrombone(ctx, w, h, encre) {}
+        // S/MIME : ni signature ni chiffrement d'office dans ces épreuves.
+        function signeParDefaut(adresse) { return false }
+        function chiffreParDefaut(adresse) { return false }
     }
 
     // Le faux noyau : il note ce qu'on lui demande, et l'issue vient de
@@ -67,6 +70,8 @@ Item {
         function supprimerDans(compte, chemin, uids) {}
         function decrireFichier(chemin) { return "" }
         function adressesConnues(debut) { return "[]" }
+        function cleSmime(compte) { return "" }
+        function sansCertificat(compte, liste) { return "[]" }
     }
 
     QtObject {

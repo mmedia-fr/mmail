@@ -5070,7 +5070,7 @@ ApplicationWindow {
         if (inachevesPartout.length === 0)
             return debut + "."
         // Dossiers où le serveur n'a pas fini : les premiers par leur nom.
-        var noms = inachevesPartout.slice(0, 3).map(function(d) { return "« " + d.nom + " »" })
+        var noms = inachevesPartout.slice(0, 3).map(function(d) { return qsTr("« %1 »").arg(d.nom) })
         if (inachevesPartout.length > 3)
             noms.push(qsTr("%1 autres").arg(inachevesPartout.length - 3))
         return debut + qsTr(" — le serveur n'a pas fini de chercher dans %1 (%2) : messages déjà sur le poste seulement.")

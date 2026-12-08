@@ -1587,6 +1587,45 @@ ApplicationWindow {
 
     BandeauVersion { id: bandeauVersion }
 
+    // Carte graphique en panne au démarrage (cf. choisirRendu, cpp/main.cpp) :
+    // MMail s'affiche avec le moteur logiciel, et dit pourquoi. Le motif vient
+    // de « renduSecours » ; « Masquer » vaut jusqu'à la fermeture de MMail.
+    Rectangle {
+        id: bandeauRendu
+        objectName: "bandeauRendu"
+        property bool masque: false
+        readonly property string motif: renduSecours.motif || ""
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: bandeauVersion.bottom
+        visible: motif.length > 0 && !masque
+        height: visible ? ligneRendu.implicitHeight + 12 : 0
+        color: Qt.tint(fenetre.palette.base, "#33d08a1c")
+        RowLayout {
+            id: ligneRendu
+            anchors.fill: parent
+            anchors.leftMargin: 10
+            anchors.rightMargin: 6
+            anchors.topMargin: 6
+            anchors.bottomMargin: 6
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: bandeauRendu.motif === "pilote"
+                      ? qsTr("Le pilote de la carte graphique a été mis à jour (version %1), mais l'ancienne version (%2) reste en service jusqu'au redémarrage de l'ordinateur. MMail s'affiche donc sans la carte graphique, plus lentement. Redémarrez l'ordinateur pour retrouver l'affichage normal.").arg(renduSecours.installee).arg(renduSecours.chargee)
+                      : bandeauRendu.motif === "redemarrage"
+                        ? qsTr("La carte graphique n'a pas pu être utilisée, et une mise à jour du système attend le redémarrage de l'ordinateur. MMail s'affiche donc sans la carte graphique, plus lentement. Redémarrez l'ordinateur pour retrouver l'affichage normal.")
+                        : qsTr("La carte graphique n'a pas pu être utilisée. MMail s'affiche donc sans elle, plus lentement. Redémarrez l'ordinateur ; si ce message revient, faites vérifier le pilote de la carte graphique.")
+            }
+            Button {
+                text: qsTr("Masquer")
+                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                onClicked: bandeauRendu.masque = true
+            }
+        }
+    }
+
     // Vue tactile : l'arborescence dans un tiroir, tiré du bord gauche ou
     // ouvert par ☰ ; « Toutes les BàL » en tête, comme les applications de
     // messagerie d'Android. Le volet de l'arborescence des volets n'y sert pas.
@@ -1762,7 +1801,7 @@ ApplicationWindow {
     Agenda {
         id: vueAgenda
         anchors.fill: parent
-        anchors.topMargin: bandeauVersion.height
+        anchors.topMargin: bandeauVersion.height + bandeauRendu.height
         visible: fenetre.module === "agenda"
         boite: boite
         compact: fenetre.compact
@@ -1926,7 +1965,7 @@ ApplicationWindow {
     SplitView {
         id: volets
         anchors.fill: parent
-        anchors.topMargin: bandeauVersion.height
+        anchors.topMargin: bandeauVersion.height + bandeauRendu.height
         orientation: Qt.Horizontal
         visible: fenetre.module === "courrier"
 

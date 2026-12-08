@@ -226,7 +226,7 @@ Dialog {
     }
     onAccepted: {
         if (!boite.executerPurge(compte, chemin)) {
-            messageEtat.texte = boite.erreur
+            messageEtat.erreur = boite.erreur
             return
         }
         // Compté comme un déplacement : `messagesEffaces` le défait.

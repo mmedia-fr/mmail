@@ -31,7 +31,7 @@ Connections {
         if (consentement)
             dlgConsentement.ouvrir(message)
         else
-            messageEtat.texte = qsTr("Connexion à Microsoft : %1").arg(message)
+            messageEtat.erreur = qsTr("Connexion à Microsoft : %1").arg(message)
     }
 
     // Autorisation des réglages de la boîte (catégories reliées à Outlook,
@@ -45,23 +45,26 @@ Connections {
     }
 
     function onCouleursOutlook(compte, message) {
-        messageEtat.texte = message.length > 0
-            ? qsTr("Catégories d'Outlook : %1").arg(message)
-            : qsTr("Autorisation reçue : MMail reprend les couleurs d'Outlook, et la liste d'Outlook suivra vos changements.")
+        if (message.length > 0)
+            messageEtat.erreur = qsTr("Catégories d'Outlook : %1").arg(message)
+        else
+            messageEtat.texte = qsTr("Autorisation reçue : MMail reprend les couleurs d'Outlook, et la liste d'Outlook suivra vos changements.")
     }
 
     // Agendas Microsoft 365 (0.9.0) : la lecture suit d'elle-même.
     function onAgendasMicrosoftAutorises(compte, message) {
-        messageEtat.texte = message.length > 0
-            ? qsTr("Agendas Microsoft 365 : %1").arg(message)
-            : qsTr("Autorisation reçue : MMail lit les agendas Microsoft 365 de ce compte.")
+        if (message.length > 0)
+            messageEtat.erreur = qsTr("Agendas Microsoft 365 : %1").arg(message)
+        else
+            messageEtat.texte = qsTr("Autorisation reçue : MMail lit les agendas Microsoft 365 de ce compte.")
     }
 
     // Contacts Microsoft 365 (0.9.0) : la lecture suit d'elle-même.
     function onContactsMicrosoftAutorises(compte, message) {
-        messageEtat.texte = message.length > 0
-            ? qsTr("Contacts Microsoft 365 : %1").arg(message)
-            : qsTr("Autorisation reçue : MMail lit les contacts Microsoft 365 de ce compte.")
+        if (message.length > 0)
+            messageEtat.erreur = qsTr("Contacts Microsoft 365 : %1").arg(message)
+        else
+            messageEtat.texte = qsTr("Autorisation reçue : MMail lit les contacts Microsoft 365 de ce compte.")
     }
 
     function onGoogleConnecte(adresse, hote, jeton) {
@@ -73,7 +76,7 @@ Connections {
     }
 
     function onGoogleRefuse(message) {
-        messageEtat.texte = qsTr("Connexion à Google : %1").arg(message)
+        messageEtat.erreur = qsTr("Connexion à Google : %1").arg(message)
     }
 
     function onJetonRenouvele(adresse, hote, jeton) {
@@ -95,7 +98,7 @@ Connections {
         // elle ne se signale que si elle a été demandée.
         console.log("sauvegarde : " + message)
         if (fenetre.sauvegardeDemandee)
-            messageEtat.texte = qsTr("Sauvegarde de la configuration impossible : %1").arg(message)
+            messageEtat.erreur = qsTr("Sauvegarde de la configuration impossible : %1").arg(message)
         fenetre.sauvegardeDemandee = false
     }
 
@@ -224,7 +227,7 @@ Connections {
             colonneListe.champRecherche.text = identifiantsEssai.dossier || "essai"
             fenetre.lancerRecherche()
             console.log("scenario: dossier actif, l'index trouve", modeleMessages.count, "message(s) | compte",
-                        fenetre.compteParId(compte).etat, "|", messageEtat.texte)
+                        fenetre.compteParId(compte).etat, "|", messageEtat.dernier)
             return
         }
         // Scénario « recherche-serveur » : INBOX seule passée par l'index,
@@ -276,7 +279,7 @@ Connections {
             attenteVidage.triggered.connect(function() {
                 dlgViderCorbeilles.open()
                 dlgViderCorbeilles.accept()
-                console.log("scenario: vidage demandé |", messageEtat.texte)
+                console.log("scenario: vidage demandé |", messageEtat.dernier)
             })
             attenteVidage.start()
             return
@@ -358,8 +361,10 @@ Connections {
 
     // Désabonnement en un clic (0.6.30) : la réponse du serveur de la liste.
     function onDesabonnementFait(ok, hote, message) {
-        messageEtat.texte = ok ? qsTr("Demande de désabonnement acceptée par %1.").arg(hote)
-                               : qsTr("Désabonnement impossible auprès de %1 : %2").arg(hote).arg(message)
+        if (ok)
+            messageEtat.texte = qsTr("Demande de désabonnement acceptée par %1.").arg(hote)
+        else
+            messageEtat.erreur = qsTr("Désabonnement impossible auprès de %1 : %2").arg(hote).arg(message)
         if (fenetre.essai && fenetre.essai.scenario === "desabonnement")
             fenetre.essai.desabonnement = { ok: ok, hote: hote, message: message }
     }
@@ -483,7 +488,9 @@ Connections {
         var texte = nombre > 0 ? qsTr("Envoi différé : %1.").arg(fenetre.accord(nombre, qsTr("message parti"), qsTr("messages partis"))) : ""
         if (erreurs.length > 0)
             texte += (texte.length > 0 ? " " : "") + qsTr("Échec : %1").arg(erreurs)
-        if (texte.length > 0)
+        if (erreurs.length > 0)
+            messageEtat.erreur = texte
+        else if (texte.length > 0)
             messageEtat.texte = texte
         fenetre.rafraichirListe()
     }
@@ -579,7 +586,7 @@ Connections {
         if (r)
             r.echouer(message)
         else
-            messageEtat.texte = message
+            messageEtat.erreur = message
     }
 
     // Seules les lignes marquées changent : la liste n'est pas relue.
@@ -660,7 +667,7 @@ Connections {
             if (programme.length > 0 && lanceur.lancer(programme, chemin)) {
                 messageEtat.texte = qsTr("Ouverture de %1 avec %2…").arg(chemin).arg(lanceur.nom(programme))
             } else if (!lanceur.ouvrir(chemin)) {
-                messageEtat.texte = qsTr("Aucun logiciel n'a pu ouvrir %1.").arg(chemin)
+                messageEtat.erreur = qsTr("Aucun logiciel n'a pu ouvrir %1.").arg(chemin)
             } else {
                 messageEtat.texte = programme.length > 0
                         ? qsTr("%1 n'a pas pu être lancé : ouverture de %2 avec le logiciel du système…")
@@ -701,7 +708,7 @@ Connections {
         if (fini && fenetre.essai && fenetre.essai.scenario === "recherche-lente") {
             console.log("scenario: toutes les boîtes, fin après", scenarios.secondesDepuis(fenetre.essai.depart),
                         "s | résultats", modeleMessages.count, "| inachevés", fenetre.inachevesPartout.length,
-                        "| compte", fenetre.compteParId(compte).etat, "|", messageEtat.texte)
+                        "| compte", fenetre.compteParId(compte).etat, "|", messageEtat.dernier)
             scenarios.plusTard(8000, Qt.quit)
         }
         if (fenetre.essai && fenetre.essai.scenario === "recherche-serveur") {
@@ -711,7 +718,7 @@ Connections {
                 var dossiers = {}
                 for (var i = 0; i < modeleMessages.count; ++i)
                     dossiers[modeleMessages.get(i).chemin] = true
-                console.log("scenario: fin |", messageEtat.texte, "| dossiers", Object.keys(dossiers).join(", "),
+                console.log("scenario: fin |", messageEtat.dernier, "| dossiers", Object.keys(dossiers).join(", "),
                             "| premier :", modeleMessages.count > 0 ? modeleMessages.get(0).sujet : "—")
                 Qt.quit()
             }
@@ -742,7 +749,7 @@ Connections {
             Qt.callLater(function() {
                 console.log("scenario: dossier actif, le serveur rend", uids.length > 0 ? uids.split(",").length : 0,
                             "UID après", scenarios.secondesDepuis(fenetre.essai.depart), "s | compte",
-                            fenetre.compteParId(compte).etat, "|", messageEtat.texte)
+                            fenetre.compteParId(compte).etat, "|", messageEtat.dernier)
                 // Huit secondes pour une capture de la barre d'état, puis
                 // toutes les boîtes.
                 scenarios.plusTard(8000, function() {
@@ -750,7 +757,7 @@ Connections {
                     colonneListe.porteeRecherche.currentIndex = 2
                     fenetre.lancerRecherche()
                     console.log("scenario: toutes les boîtes, dossiers à interroger", fenetre.dossiersPartout,
-                                "|", messageEtat.texte)
+                                "|", messageEtat.dernier)
                 })
             })
         }
@@ -832,9 +839,9 @@ Connections {
     function onAnnulationTerminee(nombre, absents, erreurs) {
         fenetre.rafraichirListe()
         if (erreurs.length > 0)
-            messageEtat.texte = erreurs
+            messageEtat.erreur = erreurs
         else if (nombre === 0)
-            messageEtat.texte = qsTr("Rien n'est rétabli : les messages ne sont plus là où ils avaient été mis.")
+            messageEtat.erreur = qsTr("Rien n'est rétabli : les messages ne sont plus là où ils avaient été mis.")
         else
             messageEtat.texte = fenetre.accord(nombre, qsTr("message rétabli."), qsTr("messages rétablis."))
                     + (absents > 0 ? " " + fenetre.accord(absents, qsTr("introuvable, déplacé ou effacé depuis."),
@@ -938,7 +945,7 @@ Connections {
             qsTr("message effacé des corbeilles et indésirables."),
             qsTr("messages effacés des corbeilles et indésirables."))
         if (fenetre.essai && fenetre.essai.scenario === "vidage")
-            scenarios.bilanScenarioVidage("vidées, " + nombre + " message(s) | " + messageEtat.texte)
+            scenarios.bilanScenarioVidage("vidées, " + nombre + " message(s) | " + messageEtat.dernier)
         if (fenetre.essai && fenetre.essai.scenario === "vider-dossier")
             scenarios.bilanScenarioViderDossier(nombre)
     }
@@ -1015,9 +1022,9 @@ Connections {
             // 365, Google) : il n'a pas été conservé. Rien ne le disait, et
             // « Connexion de … » restait affiché (13/11/2026, Exchange Online
             // muet pendant une panne).
-            messageEtat.texte = qsTr("Compte non ajouté : %1. Réessayez plus tard par le menu « Comptes ».").arg(message)
+            messageEtat.erreur = qsTr("Compte non ajouté : %1. Réessayez plus tard par le menu « Comptes ».").arg(message)
             if (fenetre.essai && fenetre.essai.scenario)
-                console.log("scenario: compte non ajouté |", messageEtat.texte)
+                console.log("scenario: compte non ajouté |", messageEtat.dernier)
         } else if (etape === "message") {
             fenetre.afficherTexte("")
         }

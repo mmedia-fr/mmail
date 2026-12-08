@@ -276,7 +276,10 @@ ApplicationWindow {
         onAccepted: {
             var ok = impression.enregistrerPdf(vueCorps.textDocument, fenetreMessage.enteteImpression(),
                                                fenetreMessage.sujet, selectedFile.toString())
-            messageEtat.texte = ok ? qsTr("Message enregistré en PDF.") : qsTr("Le PDF n'a pas pu être écrit.")
+            if (ok)
+                messageEtat.texte = qsTr("Message enregistré en PDF.")
+            else
+                messageEtat.erreur = qsTr("Le PDF n'a pas pu être écrit.")
         }
     }
 

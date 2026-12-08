@@ -43,7 +43,7 @@ Dialog {
     function ouvrirNouveau(fiche) {
         carnets = JSON.parse(boite.carnetsModifiables())
         if (carnets.length === 0) {
-            messageEtat.texte = qsTr("Aucun carnet d'adresses modifiable : il en faut un sur le serveur d'une boîte connectée (le webmail, pour les boîtes de MMEDIA).")
+            messageEtat.erreur = qsTr("Aucun carnet d'adresses modifiable : il en faut un sur le serveur d'une boîte connectée (le webmail, pour les boîtes de MMEDIA).")
             return
         }
         var defaut = 0

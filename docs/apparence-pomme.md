@@ -1,5 +1,11 @@
 # Apparence « Pomme » : matériau et mouvement
 
+> **L'apparence « Pomme » est retirée de MMail depuis la revue de l'interface
+> du 08/12/2026**, avec Classique, Moderne et Outlook. Les mécanismes décrits
+> ici (survol, mouvement, matériau) restent dans le code, lus par
+> `valeurOu()` avec leur valeur par défaut : aucune des apparences restantes
+> (MMEDIA, Nuit, Système) ne les demande. Ce document en garde l'histoire.
+
 Ce document a servi de plan, puis de compte rendu. **Tout ce qu'il décrit est
 écrit et fabriqué** sur la branche `theme-pomme` ; ce qui n'a pas été fait est
 dit tel quel, à la fin.

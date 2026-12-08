@@ -600,6 +600,15 @@ ApplicationWindow {
     // Celle de l'organisation (0.8.6), si elle en fournit une : par défaut
     // pour un profil neuf, sinon MMEDIA ; un choix déjà fait reste.
     property string apparence: personnalisation.apparence ? "organisation" : "mmedia"
+    // Apparences retirées à la revue de l'interface du 08/12/2026 : Classique,
+    // Moderne (M-Media), Pomme et Outlook. Un poste réglé sur l'une d'elles —
+    // profil, sauvegarde restaurée — passe à MMEDIA sans message (le
+    // mainteneur, 08/12) ; le profil retient MMEDIA. Une apparence
+    // personnelle ou d'organisation bâtie sur l'une d'elles garde ses
+    // couleurs, sur la base MMEDIA (cf. fusionnerApparence).
+    readonly property var apparencesRetirees: ["classique", "moderne", "pomme", "outlook"]
+    function apparenceRetenue(nom) { return apparencesRetirees.indexOf(nom) >= 0 ? "mmedia" : nom }
+    onApparenceChanged: if (apparenceRetenue(apparence) !== apparence) apparence = apparenceRetenue(apparence)
     // Personnalisation (0.8.6, cf. cpp/personnalisation.h) : {nom,
     // logiciel, apparence, imposer, logo, icone, dossier, origine}, vide sans
     // dossier de personnalisation. Celle du poste, sinon celle importée dans
@@ -648,20 +657,6 @@ ApplicationWindow {
     readonly property var jeuxApparence: avecApparenceOrganisation(avecApparencePerso(jeuxDeBase, reglagesApparence.perso),
                                                                    personnalisation)
     readonly property var jeuxDeBase: ({
-        "classique": {
-            libelle: qsTr("Classique (Windows 9x)"),
-            fond: "#d4d0c8", texte: "#000000", base: "#ffffff",
-            bouton: "#d4d0c8", surbrillance: "#000080", texteSurbrillance: "#ffffff",
-            police: ["MS Shell Dlg 2", "Tahoma", "Microsoft Sans Serif", "Arial"], taille: 9,
-            mono: ["Courier New", "Liberation Mono", "DejaVu Sans Mono"]
-        },
-        "moderne": {
-            libelle: qsTr("Moderne (M-Media)"),
-            fond: "#f6f7f8", texte: "#231f20", base: "#ffffff",
-            bouton: "#ffffff", surbrillance: "#21abe3", texteSurbrillance: "#ffffff",
-            police: ["Segoe UI", "Noto Sans", "DejaVu Sans", "Arial"], taille: 10,
-            mono: ["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Courier New"]
-        },
         "systeme": { libelle: qsTr("Système (aspect natif)") },
         // Charte du site mmedia.fr : sélection en cyan pâle, texte nuit dessus.
         // Le texte qui prenait la couleur de sélection (objets non lus, jour
@@ -680,36 +675,6 @@ ApplicationWindow {
             bandeau: "#0b0d2e", texteBandeau: "#ffffff", accent: "#21abe3",
             texteAccent: "#0e6f9e", rubrique: "#276e8b", alerte: "#e61e29",
             titres: ["Saira Condensed", "Segoe UI", "Noto Sans", "DejaVu Sans", "Arial"]
-        },
-        // Apparence « Pomme », reprise de la charte d'un site client : fonds
-        // gris très clairs, surfaces blanches, bleu système pour la sélection
-        // et les repères, bandeau d'en-tête anthracite.
-        // Les rubriques prennent un gris de texte secondaire, ce qui garde la
-        // distinction des objets : bleu pour un message non lu, gris pour un
-        // message lu. Le rouge d'importance descend à #d70015, le #ff3b30 des
-        // palettes système n'atteignant que 3:1 sur blanc, trop peu pour du
-        // texte.
-        // Aucune police n'est fournie : absentes, la liste retombe sur Inter,
-        // puis sur Segoe UI. Seules les couleurs portent alors l'apparence,
-        // et elles suffisent.
-        "pomme": {
-            libelle: qsTr("Pomme"),
-            fond: "#f5f5f7", texte: "#1d1d1f", base: "#ffffff",
-            bouton: "#ffffff", surbrillance: "#0071e3", texteSurbrillance: "#ffffff",
-            police: ["SF Pro Text", "SF Pro Display", "Inter",
-                     "Segoe UI Variable Text", "Segoe UI", "Noto Sans",
-                     "DejaVu Sans", "Arial"], taille: 10,
-            mono: ["SF Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Courier New"],
-            bandeau: "#161617", texteBandeau: "#f5f5f7", accent: "#0071e3",
-            texteAccent: "#0071e3", rubrique: "#6e6e73", alerte: "#d70015",
-            titres: ["SF Pro Display", "SF Pro Text", "Inter Display", "Inter",
-                     "Segoe UI Variable Display", "Segoe UI", "Noto Sans",
-                     "DejaVu Sans", "Arial"],
-            // Clés facultatives, lues par valeurOu() : aucune des quatre
-            // autres apparences ne les porte, donc aucune ne bouge.
-            survolBandeau: 0.18, survolBande: 0.14, filetBandeau: 1,
-            survolLigne: 0.07, encreAccent: "#ffffff",
-            mouvement: true, materiau: "mica", opaciteBandeau: 0.8
         },
         // Apparence « Nuit » (0.6.37) : fonds sombres, texte clair, repères de
         // la charte MMEDIA éclaircis pour rester lisibles (4,5:1 au moins sur
@@ -732,29 +697,10 @@ ApplicationWindow {
             texteIndication: "#8b919c", lien: "#5cc6f2", clair: "#3a3f49",
             moyen: "#4a505b", sombreRole: "#111317", ombre: "#0a0b0d",
             sombre: true
-        },
-        // Apparence « Outlook » (0.6.38) : l'affichage d'Outlook, d'après la
-        // palette publiée de Fluent 2 (Microsoft, licence MIT), celle d'Outlook
-        // depuis sa refonte de 2023 : bandeau au bleu de marque #0f6cbd,
-        // texte #242424, panneaux #f5f5f5, sélection bleu pâle, objets non lus
-        // au bleu de marque, Segoe UI en 9 points comme les listes d'Outlook,
-        // titres en semi-gras, pas de filet sous l'en-tête.
-        "outlook": {
-            libelle: qsTr("Outlook"),
-            fond: "#f5f5f5", texte: "#242424", base: "#ffffff",
-            bouton: "#ffffff", surbrillance: "#cfe4fa", texteSurbrillance: "#242424",
-            police: ["Segoe UI", "Selawik", "Noto Sans", "DejaVu Sans", "Arial"], taille: 9,
-            mono: ["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Courier New"],
-            bandeau: "#0f6cbd", texteBandeau: "#ffffff", accent: "#0f6cbd",
-            texteAccent: "#0f6cbd", rubrique: "#616161", alerte: "#c50f1f",
-            titres: ["Segoe UI Semibold", "Segoe UI", "Selawik", "Noto Sans", "DejaVu Sans", "Arial"],
-            encreAccent: "#ffffff", survolBandeau: 0.12, survolBande: 0.08, filetBandeau: 0,
-            survolLigne: 0.05, baseAlternee: "#fafafa", bulle: "#ffffff", texteBulle: "#242424",
-            texteIndication: "#707070", lien: "#0f6cbd", moyen: "#d1d1d1"
         }
     })
     readonly property var nomsApparence: apparenceImposee ? ["organisation"]
-        : ["classique", "moderne", "systeme", "mmedia", "pomme", "outlook", "nuit"]
+        : ["systeme", "mmedia", "nuit"]
           .concat(jeuxApparence["organisation"] ? ["organisation"] : [])
           .concat(jeuxApparence["perso"] ? ["perso"] : [])
 
@@ -804,11 +750,13 @@ ApplicationWindow {
     }
 
     /// `jeux`, plus l'apparence `cle` : celle de base `p.base`, ses couleurs
-    /// remplacées par celles de `p`. Sans base connue, `jeux` tel quel.
+    /// remplacées par celles de `p`. Une base retirée vaut MMEDIA ; sans base
+    /// connue, `jeux` tel quel.
     function fusionnerApparence(jeux, p, cle, libelle) {
-        if (!p || !jeux[p.base] || p.base === "systeme" || p.base === "perso" || p.base === "organisation")
+        var base = p ? apparenceRetenue(p.base) : ""
+        if (!p || !jeux[base] || base === "systeme" || base === "perso" || base === "organisation")
             return jeux
-        var j = Object.assign({}, jeux[p.base])
+        var j = Object.assign({}, jeux[base])
         // Un bandeau suppose les repères de marque : ceux de MMEDIA à défaut.
         if (p.bandeau && !j.bandeau) {
             var m = jeux["mmedia"]
@@ -888,8 +836,9 @@ ApplicationWindow {
     readonly property color couleurBandeau: marque ? marque.bandeau : "transparent"
     // Encre posée SUR l'accent : pastille d'un bouton choisi, bouton
     // principal. MMEDIA y met son bleu nuit, lisible sur son cyan. Sous
-    // Pomme, #161617 sur #0071e3 ne fait que 3,85:1, et 3,06:1 à l'appui,
-    // sous le seuil AA : l'apparence demande du blanc, qui donne 4,70:1.
+    // Pomme (retirée le 08/12/2026), #161617 sur #0071e3 ne faisait que
+    // 3,85:1, sous le seuil AA : une apparence peut demander une autre encre
+    // (« encreAccent »), comme Nuit.
     readonly property color encreSurAccent: marque === null ? palette.highlightedText
                                           : valeurOu("encreAccent", marque.bandeau)
     readonly property color fondBandeau: marque === null ? "transparent"
@@ -913,8 +862,9 @@ ApplicationWindow {
     readonly property int dureeFilet: anime ? 220 : 0
     // Glissement du bouton d'un interrupteur (0.6.22, le mainteneur, 27/10) : 120 ms
     // sous les apparences qui ne portent pas la clé « mouvement », comme
-    // jusqu'à la 0.6.20 ; sous celles qui la portent (« Pomme »), la règle du
-    // mouvement, garde et réglage du poste compris.
+    // jusqu'à la 0.6.20 ; sous celles qui la portent (« Pomme » jusqu'au
+    // 08/12/2026, aucune depuis), la règle du mouvement, garde et réglage du
+    // poste compris.
     readonly property int dureeInterrupteur: valeurOu("mouvement", false) === true ? dureeTeinte : 120
 
     // Matériau demandé par l'apparence, lu par cpp/main.cpp au démarrage :
@@ -7825,12 +7775,6 @@ ApplicationWindow {
         // Apparences : la palette suit le choix, et « systeme » la rend.
         var fondSysteme = palette.window.toString()
         var apparenceAvant = apparence
-        choisirApparence("classique")
-        if (palette.window.toString() !== "#d4d0c8")
-            return "apparence classique non appliquée : " + palette.window
-        choisirApparence("moderne")
-        if (palette.window.toString() !== "#f6f7f8")
-            return "apparence moderne non appliquée : " + palette.window
         choisirApparence("mmedia")
         if (palette.window.toString() !== "#f1f2f2" || palette.highlight.toString() !== "#d6eefa")
             return "apparence MMEDIA non appliquée : " + palette.window
@@ -7857,7 +7801,7 @@ ApplicationWindow {
         // « blanc à 14 % » tombe sur la 0.6.20. Ce qu'un patch d'apparence
         // ne doit JAMAIS changer, lui, vaut avant comme après : le survol
         // reste l'encre du bandeau, donc une teinte NEUTRE, à 14 %. Une
-        // fuite des clés de Pomme se verrait quand même : 0,18 au lieu de
+        // fuite de clés facultatives se verrait quand même : 0,18 au lieu de
         // 0,14 sur le bandeau, l'accent cyan au lieu du gris sur la bande.
         var sv = survolEntete(true)
         if (sv.a.toFixed(2) !== "0.14" || sv.r !== sv.g || sv.g !== sv.b)
@@ -7880,44 +7824,31 @@ ApplicationWindow {
             return "matériau demandé par MMEDIA : " + materiauVoulu
         if (fondBandeau.a !== 1.0)
             return "bandeau MMEDIA rendu translucide : " + fondBandeau.a
-        choisirApparence("pomme")
-        if (palette.window.toString() !== "#f5f5f7" || palette.highlight.toString() !== "#0071e3")
-            return "apparence Pomme non appliquée : " + palette.window
-        if (marque === null || texteAccent.toString() !== "#0071e3"
-                || couleurRubrique.toString() !== "#6e6e73")
-            return "repères de l'apparence Pomme non appliqués"
-        if (survolEntete(true).toString() !== Qt.rgba(1, 1, 1, 0.18).toString()
-                || survolEntete(false).toString() !== Qt.rgba(accent.r, accent.g,
-                                                              accent.b, 0.14).toString())
-            return "survol de l'apparence Pomme non appliqué : " +
-                   survolEntete(true) + " / " + survolEntete(false)
-        if (filetEntete.height !== 1 || fondBandeau.a.toFixed(1) !== "0.8")
-            return "bandeau de l'apparence Pomme non appliqué : " +
-                   filetEntete.height + " / " + fondBandeau.a
-        // L'encre sur l'accent : #161617 n'y fait que 3,85:1, sous le seuil AA
-        // (mesuré par Fable, 26/10) ; l'apparence demande du blanc.
-        if (encreSurAccent.toString() !== "#ffffff")
-            return "encre sur l'accent non appliquée : " + encreSurAccent
-        // Premier et TROISIÈME états du garde de mouvement. Le troisième est
-        // celui qu'on oublie : le poste refuse les animations, et alors
-        // l'apparence ne passe pas outre. MMAIL_ANIMATIONS=0 le joue.
-        if (anime !== (animationsSysteme === true))
-            return "garde de mouvement incohérent : anime=" + anime +
-                   " système=" + animationsSysteme
-        // Sous Pomme, l'interrupteur suit le garde : 140 ms, ou rien si le
-        // poste refuse les animations.
-        if (dureeInterrupteur !== (anime ? 140 : 0))
-            return "glissement de l'interrupteur Pomme hors du garde : " + dureeInterrupteur
-        if (materiauVoulu !== "mica")
-            return "matériau de l'apparence Pomme non lu : " + materiauVoulu
+        choisirApparence("nuit")
+        if (palette.window.toString() !== "#1b1d22" || palette.highlight.toString() !== "#1f4f6e")
+            return "apparence Nuit non appliquée : " + palette.window
+        if (marque === null || texteAccent.toString() !== "#5cc6f2"
+                || encreSurAccent.toString() !== "#0b0d14")
+            return "repères de l'apparence Nuit non appliqués"
+        // Apparences retirées le 08/12/2026 (Classique, Moderne, Pomme,
+        // Outlook) : le réglage revient à MMEDIA ; une apparence personnelle
+        // bâtie sur l'une d'elles garde ses couleurs, sur la base MMEDIA.
+        apparence = "pomme"
+        if (apparence !== "mmedia")
+            return "apparence retirée non ramenée à MMEDIA : " + apparence
+        var essaiPerso = avecApparencePerso(jeuxDeBase, JSON.stringify({ base: "outlook", accent: "#aa0000" }))
+        if (!essaiPerso["perso"] || essaiPerso["perso"].fond !== jeuxDeBase["mmedia"].fond
+                || Qt.color(essaiPerso["perso"].accent).toString() !== "#aa0000")
+            return "apparence personnelle sur une base retirée non reprise sur MMEDIA"
+        if (nomsApparence.indexOf("pomme") >= 0 || nomsApparence.indexOf("systeme") < 0)
+            return "apparences proposées : " + nomsApparence.join(", ")
         // … et rendus en la quittant : fond du style, couleur de sélection.
-        choisirApparence("moderne")
+        choisirApparence("systeme")
         if (marque !== null || !entete.background.visible
                 || accent.toString() !== palette.highlight.toString())
-            return "repères de l'apparence MMEDIA non rendus"
+            return "repères de marque non rendus sous « Système »"
         if (dureeInterrupteur !== 120)
-            return "glissement de l'interrupteur « moderne » : " + dureeInterrupteur + " ms au lieu de 120"
-        choisirApparence("systeme")
+            return "glissement de l'interrupteur « Système » : " + dureeInterrupteur + " ms au lieu de 120"
         if (palette.window.toString() !== fondSysteme && apparenceAvant === "systeme")
             return "apparence système non rendue"
         choisirApparence(apparenceAvant)

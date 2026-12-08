@@ -12,7 +12,8 @@ Chaque fichier est facultatif :
 
 `apparence` :
 
-- `base` : l'apparence de départ, parmi `mmedia`, `pomme`, `outlook`, `moderne`, `nuit`, `classique` ;
+- `base` : l'apparence de départ, `mmedia` ou `nuit` ; une base retirée (`pomme`, `outlook`, `moderne`,
+  `classique`) vaut `mmedia` ;
 - couleurs en `#RRGGBB` : `bandeau`, `accent`, `surbrillance`, `fond`, `lien`.
 
 MMail règle lui-même la couleur des textes posés dessus, pour qu'ils restent lisibles. Une couleur

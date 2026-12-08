@@ -6188,7 +6188,7 @@ QtObject {
                                     var l4 = lignes()
                                     bilan("non lus du dossier actif : " + resume(l4) + " | " + messageEtat.texte,
                                           l4.length > 0 && l4.every(function(r) { return !r.lu })
-                                          && messageEtat.texte.indexOf(qsTr("Non lus seulement : ")) === 0
+                                          && messageEtat.texte.indexOf("Non lus seulement : ") === 0
                                           && messageEtat.texte.indexOf("serveur") < 0)
                                     console.log("scenario: recherche-boite " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
                                     Qt.quit()

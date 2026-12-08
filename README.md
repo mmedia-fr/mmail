@@ -26,7 +26,13 @@ de projet interne.
   Objet » — cité en HTML quand il l'est, tableaux et images intégrées compris
   (ses images distantes et ses feuilles de style sont écartées) ; Cc et Cci ; pièces jointes par « Joindre… » ou glisser-déposer,
   celles d'un message transféré reprises d'office, et qu'un clic ouvre pour
-  les vérifier avant l'envoi (0.6.9 ; jamais un programme ni un script) ; une capture d'écran se
+  les vérifier avant l'envoi (0.6.9 ; jamais un programme ni un script) ;
+  **un courriel en pièce jointe**, quel qu'il soit : « Autres actions ›
+  Joindre à un nouveau message » (ou « … au message en cours ») au clic droit
+  sur un message de la liste, ou les messages glissés de la liste sur la fenêtre de rédaction
+  (Windows, Linux sous X11) — chacun joint entier, en `.eml` (message/rfc822)
+  nommé d'après son objet, comme « Transférer en tant que pièce jointe »
+  d'Outlook ; une capture d'écran se
   colle dans le corps (Ctrl+V) et une image glissée sur le corps s'y insère,
   intégrée au message à l'envoi ; envoi par la soumission
   SMTP (port 465) — celle du serveur de lecture, ou un **serveur d'envoi**
@@ -48,7 +54,10 @@ de projet interne.
   l'orthographe en tapant » le coupe ;
 - **mise en forme** à la rédaction — gras, italique, souligné, listes à
   puces ou numérotées, liens — envoyée en HTML avec sa version en texte brut ;
-  « Mise en forme » décochée, le message part en texte brut ;
+  « Mise en forme » décochée, le message part en texte brut. Le texte sans
+  police ni taille part en Arial 11 : la rédaction l'affiche ainsi, au zoom de
+  la colonne du message près, et la lecture d'un brouillon aussi, qui garde la
+  même apparence avant et après sa reprise (0.6.43) ;
 - **envoi hors connexion** (0.6.34) : un message qui n'a pas pu partir faute
   de réseau — serveur injoignable, connexion coupée avant que son texte ne
   parte — reste dans la boîte d'envoi, sa fenêtre fermée, et repart seul au
@@ -176,7 +185,9 @@ de projet interne.
 - **menu « ? »** : aide (F1), « Envoyer une suggestion… » (rédaction adressée
   à l'équipe de MMail, version et système dans l'objet ; sans compte, par la
   messagerie du poste) et « À propos » — versions de MMail, du noyau et
-  de Qt ;
+  de Qt. Sur ordinateur, le bouton « Suggestion », tout à droite de la barre
+  du haut (fenêtre d'au moins 1 024 points, ou disposition « Deux étages »),
+  fait la même chose que « Envoyer une suggestion… » ;
 - **ascenseurs toujours visibles** dès qu'une colonne a de quoi défiler ;
 - **trombone** dans la liste pour un message à pièces jointes : supposé
   d'après les en-têtes (`multipart/mixed`, ou corps entier qui n'est pas du
@@ -202,10 +213,29 @@ de projet interne.
   l'on revient au dossier de départ en sortant de la recherche (Échap). Un
   message trouvé par le serveur mais pas encore sur le poste y est rangé (les
   500 plus récents par dossier) ; la liste s'arrête aux 1 000 résultats les
-  plus récents. Les résultats se **trient** — plus
-  récents, plus anciens, expéditeur, objet (sans ses « RE : »), plus gros,
+  plus récents. La case **« Objet et expéditeur seulement »** (0.6.38, gardée
+  d'une session à l'autre) borne aussi le serveur à l'objet et à l'expéditeur :
+  ni le texte des messages, ni celui des pièces jointes, que l'index plein
+  texte d'un serveur Mailcow parcourt. Dans les **éléments envoyés et les
+  brouillons** (rôle annoncé par le serveur, ou nom usuel), où l'expéditeur
+  est partout soi-même, ce sont les destinataires (« À » et « Cc », nom ou
+  adresse) qui prennent sa place, dans l'index comme sur le serveur, et la
+  barre d'état dit « objet et destinataires seulement ». Les résultats se
+  **trient** — plus récents, plus anciens, expéditeur, objet (sans ses
+  « RE : »), plus gros,
   dossier dans toutes les boîtes — sur le poste : le tri n'est jamais demandé
-  au serveur, pour qui il coûte cher sur un gros dossier ;
+  au serveur, pour qui il coûte cher sur un gros dossier. Sur un **compte
+  Microsoft 365**, la part du serveur passe par Microsoft Graph (`$search`) et
+  non par la recherche IMAP, qu'Exchange Online applique selon ses propres
+  règles : les résultats sont ceux d'Outlook. Chaque mot doit se trouver dans
+  l'objet, l'expéditeur, le texte ou le nom d'une pièce jointe — l'objet ou
+  l'expéditeur seulement avec la case ci-dessus (l'objet, « À » ou « Cc » dans
+  les éléments envoyés et les brouillons). Un dossier se cherche en
+  lui-même, toute la boîte d'une seule requête ; chaque résultat est rattaché
+  au message de l'index par son `Message-ID`, et celui que le poste n'a pas
+  encore est relu sur le serveur IMAP puis rangé. Les boîtes partagées vues
+  par IMAP, les catégories et les non-lus seuls restent à la recherche IMAP,
+  comme tout le reste si Graph ne répond pas ;
 - **Supprimer** envoie à la corbeille de la boîte (touche Suppr) ; dans la
   corbeille et les indésirables, d'où un message n'a plus de corbeille où aller,
   il l'efface pour de bon, après confirmation (0.6.24). Dans une **boîte
@@ -235,7 +265,9 @@ de projet interne.
   sauf s'il a été marqué entre-temps — « non lu » pendant son chargement le
   laisse non lu ; « Affichage › Marquer comme lu » choisit quand, comme le volet
   de lecture d'Outlook (0.6.9) : à l'affichage, après 3 à 30 secondes — un
-  message quitté avant reste non lu —, ou jamais, à la main seulement ;
+  message quitté avant reste non lu —, ou jamais, à la main seulement. Quel
+  que soit ce réglage, répondre, répondre à tous ou transférer marque le
+  message lu (0.7.6), comme l'ouvrir dans sa fenêtre ;
 - **marges du message** (0.6.23) : « Affichage › Marges du message » écarte le
   corps du message des quatre bords (en haut et en bas aussi depuis la 0.6.27),
   dans le volet de lecture comme dans la fenêtre d'un message — « Aucune » (par
@@ -270,7 +302,10 @@ de projet interne.
   repérées : numéro et type de voie (« 12 rue… », « 3 bis avenue… », ou sans
   numéro « ZA des… », « Lieu-dit… »), puis code postal et commune sur la même
   ligne ou la suivante, boîte postale et CEDEX compris. Les liens d'appel
-  posés par l'expéditeur (`tel:`) restent cliquables ;
+  posés par l'expéditeur (`tel:`) restent cliquables. Un brouillon, ou un
+  message en attente d'envoi différé, s'affiche sans ces liens ajoutés
+  (0.6.43) : tel qu'il se reprendra et partira ; le message cité d'une
+  réponse ou d'un transfert ne les emporte pas non plus ;
 - **se désabonner** (0.6.30) : une lettre d'information ou un message de liste
   de diffusion qui offre le moyen de s'en retirer porte un bandeau « Se
   désabonner… », dans le volet de lecture comme dans la fenêtre d'un message.
@@ -295,7 +330,22 @@ de projet interne.
   MMail se propose aussi pour les liens « mailto: », dans les applications par
   défaut de Windows ;
 - **masquage local** des dossiers peu utilisés, réaffichage en un clic ;
-- affichage du **message brut** (bouton « Source ») ;
+- affichage du **message brut** (bouton « Source » ; sous Android, « … ›
+  Autres › Afficher la source », qui ramène aussi au message) ;
+- **barres d'actions compactes** : au-dessus du message affiché (bureau comme
+  téléphone), dans la barre du haut du bureau et en tête du menu d'un message,
+  des pictogrammes encadrés pour répondre, répondre à tous, transférer,
+  déplacer, classer indésirable, marquer lu ou non lu, poser un drapeau,
+  supprimer, écrire un nouveau message, actualiser ; un nom court pour ce qui
+  est propre à MMail (« Source », « BàL », « Masqués », « Autres ») ; le nom
+  complet et le raccourci en infobulle, à l'appui long au doigt. La barre du
+  message range ses boutons en quatre groupes : répondre, répondre à tous,
+  transférer ; marquer lu ou non lu, déplacer ; indésirable, supprimer ;
+  imprimer (au bureau), source. Le menu d'un message tient en sept lignes, la barre du message en
+  une, avec les pictogrammes seuls. Au bureau, « Affichage › Boutons des barres › Pictogrammes et texte »
+  met le nom à côté de chaque pictogramme, dans la barre du message (qui passe
+  alors à la ligne si le volet est étroit) et dans la barre du haut (sur une
+  seule ligne, à partir de 1 180 points de large) ;
 - **copie automatique de la sélection**, comme dans MMdedit : un texte
   sélectionné dans un message part au presse-papier, sauf ce qu'un autre
   logiciel vient d'y déposer, protégé une minute ; clic droit sur le message :
@@ -378,6 +428,16 @@ modifié ailleurs entre-temps n'est pas écrasé : l'agenda est relu et la
 modification est à refaire. Les propriétés que MMail ne gère pas (celles d'un
 autre logiciel) sont conservées.
 
+**Dates et heures** (mmail#175) : elles se tapent librement et se remettent en
+forme en sortant du champ — `1356`, `13h56`, `13,56` ou `13 56` donnent
+`13:56`, `9h` donne `09:00` ; `171126`, `17/11/26`, `17-11-2026` ou `1711`
+donnent `17/11/2026`. Sans année, c'est l'année en cours, ou la suivante si la
+date est passée de plus de six mois ; sans mois, le mois en cours. À la souris,
+la molette et les flèches haut et bas avancent ou reculent d'un quart d'heure
+(sur le quart d'heure rond) ou d'un jour ; « ▾ » propose les heures de la
+journée par quart d'heure, et le pictogramme de calendrier ouvre le petit
+calendrier. La fin suit le début, durée gardée.
+
 **Invitations** : un courriel d'invitation affiche un bandeau — objet, horaire,
 lieu, organisateur — avec « Accepter », « Provisoire », « Refuser » ; la réunion
 entre dans l'agenda (un refus l'en retire) et l'organisateur reçoit la réponse.
@@ -387,6 +447,58 @@ est invité se répond depuis sa fiche ; « Participants » fait d'un événemen
 réunion. C'est le serveur d'agenda qui envoie les courriels d'invitation, de
 mise à jour, d'annulation et de réponse (SOGo le fait ; un serveur qui ne le
 fait pas laisse ces boutons inactifs).
+
+**Déplacer et retailler** (mmail#175) : dans les vues Jour et Semaine, un
+événement se glisse à une autre heure ou un autre jour, et sa poignée du bas
+(curseur en double flèche) change l'heure de fin ; de quart d'heure en quart
+d'heure, une case fantôme montrant les nouvelles heures. À la souris, on glisse
+directement, un clic ouvrant toujours la fiche ; au doigt, un appui long
+d'abord, un glissement simple faisant défiler la grille. La grille défile
+d'elle-même quand le pointeur touche son bord. Dans une série, seule
+l'occurrence change ; une réunion qui a des participants demande confirmation,
+car ils reçoivent la nouvelle heure. Un événement non modifiable depuis MMail
+(invitation reçue, agenda en lecture seule) ou sur plusieurs jours ne bouge
+pas, et la barre d'état dit pourquoi.
+
+**Visio** (0.7.0) : pour un compte qui a un **service de visio** (« Modifier
+le compte… », ou le lien de configuration), la fiche d'un événement porte un
+bouton « Visio » à côté du lieu. Il y met le lien d'une nouvelle réunion
+(`https://visio.exemple.fr/exemple-fr-k3mz-8qhw-tp2a`) — le texte déjà saisi
+suit le lien — et ajoute « Rejoindre la visio : <lien> » en tête de la
+description, qui part avec l'invitation. Un lieu qui porte déjà un lien du
+service le garde : le lien d'une réunion envoyée ne change pas. La fiche d'un
+événement dont le lieu porte ce lien propose « Ouvrir la visio » : en
+organisateur pour la boîte qui organise la réunion (ou un événement sans
+participants), en invité sinon. Depuis la 0.7.1, l'organisateur entre
+directement en hôte, sans page de connexion ni salle d'attente : MMail
+présente l'adresse et le mot de passe de la boîte au service
+(`POST <service>/organiser/mmail`, en HTTPS, à la seule adresse du réglage du
+compte), qui les vérifie auprès du serveur de messagerie et rend le lien de la
+réunion avec un jeton de deux minutes. Si le service refuse ou ne connaît pas
+encore ce point d'entrée, c'est la page de connexion du service qui s'ouvre,
+comme avant ; pour un compte à jetons (Microsoft, Google), aussi. Dans la
+fenêtre de l'événement, « Rejoindre maintenant » enregistre l'événement puis
+ouvre la réunion. Sous Windows, la réunion s'ouvre dans une fenêtre
+d'application d'Edge (`--app`), sans onglets ni barre d'adresse ; sous Linux,
+dans celle de Chromium ou de Chrome s'ils sont installés ; sinon, et sous
+Android, dans le navigateur par défaut. Après « Visio », un rappel invite à
+remplir « Participants ». Une visio ajoutée sans participant n'est pas
+enregistrée au premier clic : MMail avertit que personne ne recevra
+l'invitation et place le curseur dans « Participants » ; un second clic
+enregistre quand même (mmail#175). Un événement passé qui a des participants
+est signalé, car le serveur n'envoie pas d'invitation pour un événement passé.
+Le nom de la réunion commence par le domaine du compte, points changés en
+tirets, suivi de trois groupes de quatre signes tirés au hasard (sans `l`, `o`,
+`0` ni `1`) : le service n'accepte en organisateur que la boîte de ce domaine.
+Une boîte hébergée par MMEDIA a d'office le service de MMEDIA,
+`https://visio.mmedia.fr`. Elle se reconnaît à son serveur : `mail.mmedia.fr`,
+ou un nom qui a une adresse IP en commun avec lui, comme `mail.<domaine du
+client>`. La vérification se fait une fois par compte et par lancement, avec la
+synchronisation des agendas ; hors connexion, la boîte n'est pas reconnue. Pour un compte sans service — autre
+hébergeur, ou agenda Microsoft 365 —, « Visio » explique que la visio est
+comprise dans les boîtes hébergées par MMEDIA et propose « Faire la demande à
+MMEDIA » : un message depuis ce compte, adressé à `contact@mmedia.fr`, que la
+personne relit et envoie elle-même.
 
 **Rappels** : ceux des agendas affichés, posés depuis MMail ou ailleurs,
 s'affichent à l'heure dite tant que MMail est ouvert, avec « Ignorer » et
@@ -432,8 +544,10 @@ de la configuration.
 
 « Comptes › Modifier un compte », ou « Modifier ce compte… » au clic droit sur
 le compte, rouvre la fenêtre de l'ajout pour un compte présent : serveur de
-lecture, serveur d'envoi, mot de passe (laissé vide, il ne change pas), et de
-là « Nom et signature… ». L'adresse ne change pas : c'est elle qui désigne le
+lecture, serveur d'envoi, mot de passe (laissé vide, il ne change pas),
+service de visio (une adresse `https://` ; vide, celui de MMEDIA pour une boîte
+MMEDIA, aucun sinon ; cf. « L'agenda »),
+et de là « Nom et signature… ». L'adresse ne change pas : c'est elle qui désigne le
 compte, son index et ses réglages. Un nouveau serveur de lecture reprend le
 mot de passe mémorisé, qui change de clé dans le coffre avec lui ; s'il est
 injoignable, la fenêtre revient avec le motif.
@@ -581,12 +695,16 @@ Ce que MMail attend du serveur qui sert le lien :
   "mmail": 1,
   "comptes": [
     { "adresse": "nom@exemple.fr", "hote": "mail.exemple.fr", "motDePasse": "…" },
-    { "adresse": "nom@orange.fr", "hote": "imap.orange.fr", "hoteEnvoi": "smtp.orange.fr", "motDePasse": "…" }
+    { "adresse": "nom@orange.fr", "hote": "imap.orange.fr", "hoteEnvoi": "smtp.orange.fr", "motDePasse": "…" },
+    { "adresse": "nom@exemple.fr", "hote": "mail.exemple.fr", "visio": "https://visio.exemple.fr", "motDePasse": "…" }
   ]
 }
 ```
 
-`port`, facultatif, ne peut valoir que 993. `hoteEnvoi`, facultatif, désigne le
+`visio`, facultatif, est le service de visio du compte (0.7.0) : une adresse
+`https://` sans paramètres ; absent, celui d'un compte déjà présent est
+conservé ; vide, il est retiré. Une adresse refusée est signalée, le compte
+est tout de même ajouté. `port`, facultatif, ne peut valoir que 993. `hoteEnvoi`, facultatif, désigne le
 serveur d'envoi (port 465) ; absent, celui d'un compte déjà présent est
 conservé, celui d'un compte nouveau est le serveur de lecture. Un compte incomplet est écarté, et
 signalé ; les autres sont ajoutés. Comme pour une saisie à la main, un mot de
@@ -642,11 +760,28 @@ pièce jointe le plus souvent, reste sur le serveur.
 La boîte de réception et chaque dossier ouvert se préchargent en arrière-plan ;
 au-delà de la fenêtre, un message est relu sur le serveur.
 
+Le préchargement passe après ce que l'on demande : un message cliqué ou un
+dossier ouvert l'interrompt entre deux messages, et il reprend ensuite. Un
+message relu sur le serveur, et de plus de 512 Kio, s'affiche **sans ses
+grosses pièces jointes** : MMail lit sa structure, puis ses en-têtes, ses
+textes et ses images intégrées. La liste des pièces jointes est complète, avec
+leur taille ; ouvrir ou enregistrer une pièce, répondre ou transférer relisent
+le message entier. Sur Microsoft 365, qui transmet un message bien plus
+lentement qu'un serveur Dovecot, l'affichage ne dépend plus de la taille des
+pièces jointes (#179).
+
 Un message en cours de rédaction est gardé sur le poste toutes les 10 secondes
 et à la fermeture de MMail, et enregistré en brouillon sur le serveur 30
 secondes après la première frappe, puis chaque minute tant qu'il change : le
 brouillon paraît dans son dossier pendant la rédaction. Si MMail se ferme avant son envoi (mise à
 jour, arrêt du poste), il est proposé à la reprise au démarrage suivant.
+Pendant un enregistrement, un indicateur tourne à côté de « Enregistrement du
+brouillon… ». « Envoyer » reste cliquable : le bouton passe à « Envoi en
+attente… », et le message part dès la fin de l'enregistrement, même s'il
+échoue. Le brouillon compte pour enregistré dès son dépôt sur le serveur ; le
+retrait de sa version précédente vient ensuite, sans retenir la rédaction.
+Les images du corps d'un brouillon repris, y compris celles d'un brouillon
+préparé par un autre logiciel, repartent intégrées au message.
 
 | | Windows | Linux |
 |---|---|---|
@@ -728,9 +863,13 @@ reproposées.
   d'Excel ou de Word, dont les cellules sont bordées, reçoit une bordure de
   tableau d'un pixel, de la couleur des leurs, et ses colonnes se règlent sur
   leur texte plutôt que sur leurs largeurs fixes, qui coupaient les mots en
-  deux (0.6.37).
-- Sous Android, les pièces jointes s'ouvrent mais ne s'enregistrent pas
-  ailleurs ; leur ouverture n'a pas été éprouvée sur un téléphone.
+  deux (0.6.37) ; ses cellules gardent leurs retraits intérieurs, que Qt ne lit
+  qu'en pixels, sauf sous un fond de case ou de ligne, que Qt Quick ne peint que
+  sous le texte (0.7.3).
+- Sous Android, une pièce jointe s'enregistre par la fenêtre d'enregistrement
+  du système (Téléchargements, stockage du téléphone…) depuis la 0.7.5 ; un
+  programme (APK) ne s'ouvre pas depuis MMail : il s'enregistre, puis s'installe
+  depuis l'application Fichiers.
 - Hors connexion, un message ouvert reste non lu sur le serveur ; pas de
   filtres.
 - Agenda : une écriture exige la connexion ; les rappels
@@ -795,6 +934,14 @@ cargo test --manifest-path core/Cargo.toml -- --ignored --test-threads=1
 L'intégration continue les passe sous Linux contre un Dovecot monté pour
 l'occasion — deux comptes jetables, certificat signé par une autorité d'essai
 posée dans le magasin du système —, hors envoi SMTP, agenda et carnet d’adresses.
+
+Épreuves de l'interface : des composants de `core/qml` éprouvés seuls, sans
+serveur ni noyau (`core/essais-qml/tst_*.qml` ; les noms qu'ils empruntent à
+`Main.qml` y sont posés). L'intégration continue les passe sous Linux :
+
+```sh
+QT_QPA_PLATFORM=offscreen qmltestrunner -input core/essais-qml -import core/essais-qml/modules
+```
 
 ## Licence
 

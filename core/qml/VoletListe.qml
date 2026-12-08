@@ -22,6 +22,7 @@ ColumnLayout {
     property alias panneauHistorique: panneauHistorique
     property alias porteeRecherche: porteeRecherche
     property alias nonLusRecherche: nonLusRecherche
+    property alias objetSeulRecherche: objetSeulRecherche
     property alias vueMessages: vueMessages
     property alias molette: molette
     property alias menuGroupes: menuGroupes
@@ -39,7 +40,7 @@ ColumnLayout {
     // temps de la session : { cleVue: { intitulé: true } }.
     property var replis: ({})
     readonly property string cleVue: (fenetre.listeMulti ? "multi" : boite.compteCourant + "|" + boite.dossierCourant)
-                                     + (fenetre.recherche.length > 0 ? "|recherche" : "")
+                                     + (fenetre.enRecherche ? "|recherche" : "")
     readonly property var replisVue: replis[cleVue] || ({})
     readonly property bool replisActifs: fenetre.groupesVisibles && Object.keys(replisVue).length > 0
     onReplisActifsChanged: appliquerReplis(0)
@@ -247,10 +248,18 @@ ColumnLayout {
     ColumnLayout {
         id: blocRecherche
         objectName: "blocRecherche"
-        // Largeur d'une seule ligne : 150 points au champ, plus la case et
+        // Largeur d'une seule ligne : 150 points au champ, plus les cases et
         // la portée à leur largeur.
-        readonly property real seuil: 150 + nonLusRecherche.implicitWidth + porteeRecherche.implicitWidth + 24
+        readonly property real seuil: 150 + nonLusRecherche.implicitWidth + objetSeulRecherche.implicitWidth
+                                      + porteeRecherche.implicitWidth + 28
         readonly property bool deuxLignes: fenetre.tactile || colonneListe.width < seuil
+        // Sous le champ : les deux cases et la portée côte à côte tant que la
+        // portée garde 120 points ; sinon la portée dessous ; dans une colonne
+        // plus étroite encore, une option par ligne (0.6.38).
+        readonly property real largeurOptions: colonneListe.width - 8
+        readonly property int colonnesOptions: !deuxLignes ? 3
+            : largeurOptions >= nonLusRecherche.implicitWidth + objetSeulRecherche.implicitWidth + 128 ? 3
+            : largeurOptions >= nonLusRecherche.implicitWidth + objetSeulRecherche.implicitWidth + 4 ? 2 : 1
         visible: !fenetre.tactile || colonneListe.rechercheOuverte || champRecherche.text.length > 0
         Layout.fillWidth: true
         Layout.margins: 4
@@ -266,7 +275,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 placeholderText: fenetre.tactile ? qsTr("Rechercher") : qsTr("Rechercher (Ctrl+E)")
                 selectByMouse: true
-                // Mis en valeur (demande de Manu, 08/10) : une loupe, un
+                // Mis en valeur (demande du mainteneur, 08/10) : une loupe, un
                 // cadre de la couleur d'accent sur un fond teinté ; le cadre
                 // s'épaissit quand le champ a la main.
                 leftPadding: loupe.width + 13
@@ -292,7 +301,7 @@ ColumnLayout {
                 }
                 // La frappe ne cherche plus : elle propose les dernières
                 // recherches, que l'on choisit ; Entrée lance la recherche
-                // (demande de Manu, 09/10).
+                // (demande du mainteneur, 09/10).
                 onActiveFocusChanged: {
                     if (activeFocus)
                         fenetre.proposerHistorique()
@@ -300,10 +309,11 @@ ColumnLayout {
                         colonneListe.rechercheOuverte = false
                 }
                 // Le mot effacé au clavier, la liste de départ revient, comme par
-                // ✕ (0.6.12, demande de Fabienne : elle restait filtrée).
+                // ✕ (0.6.12, demande d'une utilisatrice : elle restait filtrée) — ou
+                // les non-lus seuls, si « Non lus » est cochée.
                 onTextEdited: {
                     if (text.length === 0 && fenetre.recherche.length > 0)
-                        fenetre.quitterRecherche()
+                        fenetre.lancerRecherche()
                     else
                         fenetre.proposerHistorique()
                 }
@@ -362,30 +372,59 @@ ColumnLayout {
             }
             ToolButton {
                 text: "✕"
-                visible: champRecherche.text.length > 0 || fenetre.recherche.length > 0
+                visible: champRecherche.text.length > 0 || fenetre.enRecherche
                 onClicked: fenetre.quitterRecherche()
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Effacer la recherche (Échap)")
             }
         }
-        // « Non lus » et la portée : sous le champ, ou au bout de sa ligne
-        // quand elle a la place — la rangée entière change de parent, et
-        // garde son ordre.
-        RowLayout {
+        // « Non lus », « Objet et expéditeur seulement » et la portée : sous
+        // le champ, ou au bout de sa ligne quand elle a la place — la grille
+        // entière change de parent, et garde son ordre.
+        GridLayout {
             id: ligneOptionsRecherche
             objectName: "ligneOptionsRecherche"
             parent: blocRecherche.deuxLignes ? blocRecherche : ligneRecherche
             Layout.fillWidth: blocRecherche.deuxLignes
-            spacing: 4
+            columns: blocRecherche.colonnesOptions
+            columnSpacing: 4
+            rowSpacing: 2
             // Non lus seulement (0.8.2), dans la portée choisie.
             CheckBox {
                 id: nonLusRecherche
                 objectName: "nonLusRecherche"
                 text: qsTr("Non lus")
-                onToggled: if (champRecherche.text.trim().length > 0) fenetre.lancerRecherche()
+                // Champ vide : la liste ne garde que les non-lus, ou revient
+                // entière quand on décoche.
+                onToggled: if (checked || champRecherche.text.trim().length > 0 || fenetre.enRecherche)
+                               fenetre.lancerRecherche()
                 ToolTip.visible: hovered
                 ToolTip.delay: 600
                 ToolTip.text: qsTr("Ne garder que les messages non lus")
+            }
+            // Objet et expéditeur seulement (0.6.38) : le serveur ne cherche
+            // plus dans le texte des messages ni dans celui de leurs pièces
+            // jointes — un mot présent dans tous les bons de commande joints
+            // trouvait des centaines de messages. L'index du poste ne porte
+            // déjà que l'objet et l'expéditeur. La case reste cochée d'une
+            // session à l'autre. Dans les éléments envoyés et les brouillons,
+            // où l'expéditeur est partout soi-même, ce sont l'objet et les
+            // destinataires (« À », « Cc »).
+            CheckBox {
+                id: objetSeulRecherche
+                objectName: "objetSeulRecherche"
+                text: qsTr("Objet et expéditeur seulement")
+                checked: reglages.rechercheObjetSeul
+                onToggled: {
+                    reglages.rechercheObjetSeul = checked
+                    if (champRecherche.text.trim().length > 0)
+                        fenetre.lancerRecherche()
+                }
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: qsTr("Chercher les mots dans l'objet et l'expéditeur des messages "
+                                   + "(l'objet et les destinataires dans les éléments envoyés et les brouillons), "
+                                   + "pas dans leur texte ni dans leurs pièces jointes")
             }
             ComboBox {
                 id: porteeRecherche
@@ -402,7 +441,10 @@ ColumnLayout {
                 // abréger son libellé.
                 Layout.minimumWidth: blocRecherche.deuxLignes ? 0 : Math.max(implicitWidth, 150)
                 Layout.fillWidth: blocRecherche.deuxLignes
-                onActivated: if (champRecherche.text.trim().length > 0) fenetre.lancerRecherche()
+                // Seule sur sa ligne, sous les deux cases : toute la largeur.
+                Layout.columnSpan: blocRecherche.colonnesOptions === 2 ? 2 : 1
+                onActivated: if (champRecherche.text.trim().length > 0 || fenetre.rechercheNonLusSeuls)
+                                 fenetre.lancerRecherche()
             }
         }
     }
@@ -413,7 +455,7 @@ ColumnLayout {
         Layout.rightMargin: 4
         Layout.bottomMargin: 4
         spacing: 6
-        visible: fenetre.recherche.length > 0
+        visible: fenetre.enRecherche
         Label { text: qsTr("Trier par") }
         ComboBox {
             id: choixTri

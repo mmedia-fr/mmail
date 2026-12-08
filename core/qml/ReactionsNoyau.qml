@@ -34,6 +34,36 @@ Connections {
             messageEtat.texte = qsTr("Connexion à Microsoft : %1").arg(message)
     }
 
+    // Autorisation des réglages de la boîte (catégories reliées à Outlook,
+    // DialogueCategories.qml).
+    // Règles d'Outlook accordées aux filtres (DialogueFiltres.qml).
+    function onReglesOutlook(compte, message, aAutoriser) {
+        if (message.length > 0)
+            messageEtat.texte = qsTr("Filtres : %1").arg(message)
+        if (dlgFiltres.visible)
+            dlgFiltres.reglesRecues(compte, message, aAutoriser)
+    }
+
+    function onCouleursOutlook(compte, message) {
+        messageEtat.texte = message.length > 0
+            ? qsTr("Catégories d'Outlook : %1").arg(message)
+            : qsTr("Autorisation reçue : MMail reprend les couleurs d'Outlook, et la liste d'Outlook suivra vos changements.")
+    }
+
+    // Agendas Microsoft 365 (0.9.0) : la lecture suit d'elle-même.
+    function onAgendasMicrosoftAutorises(compte, message) {
+        messageEtat.texte = message.length > 0
+            ? qsTr("Agendas Microsoft 365 : %1").arg(message)
+            : qsTr("Autorisation reçue : MMail lit les agendas Microsoft 365 de ce compte.")
+    }
+
+    // Contacts Microsoft 365 (0.9.0) : la lecture suit d'elle-même.
+    function onContactsMicrosoftAutorises(compte, message) {
+        messageEtat.texte = message.length > 0
+            ? qsTr("Contacts Microsoft 365 : %1").arg(message)
+            : qsTr("Autorisation reçue : MMail lit les contacts Microsoft 365 de ce compte.")
+    }
+
     function onGoogleConnecte(adresse, hote, jeton) {
         // Comme un compte Microsoft : le jeton va au coffre une fois la
         // connexion acceptée.
@@ -281,6 +311,8 @@ Connections {
         }
         if (fenetre.essai && fenetre.essai.scenario)
             scenarios.etapeScenario()
+        if (fenetre.essai && fenetre.essai.scenario === "brouillon-police")
+            scenarios.etapeScenarioBrouillonPolice()
         if (fenetre.essai && fenetre.essai.scenario === "glisser")
             scenarios.etapeScenarioGlisser()
         if (fenetre.essai && fenetre.essai.scenario === "corbeille-ligne")
@@ -583,6 +615,13 @@ Connections {
     }
 
     function onPieceAJoindre(url) {
+        // Copiée ou glissée (0.6.45) : rien à ouvrir.
+        if (fenetre.pieceCible === "copier" || fenetre.pieceCible === "glisser") {
+            fenetre.pieceDisponible(url)
+            if (fenetre.essai && fenetre.essai.scenario === "copier-piece")
+                console.log("scenario: piece prete", url)
+            return
+        }
         var r = fenetre.redactions[fenetre.pieceCible]
         if (!r) {
             r = fenetre.ouvrirRedaction(boite.compteCourant > 0 ? boite.compteCourant
@@ -604,6 +643,26 @@ Connections {
         messageEtat.texte = qsTr("Pièce jointe ajoutée au message « %1 ».").arg(r.objetActuel())
     }
 
+    // Courriels joints en .eml (cf. Main.joindreMessages) : la rédaction est
+    // déjà ouverte ; fermée entre-temps, rien ne se fait.
+    function onMessagesAJoindre(jeton, urls, erreurs) {
+        var r = fenetre.redactions[jeton]
+        if (!r)
+            return
+        var liste = []
+        try { liste = JSON.parse(urls) } catch (e) { liste = [] }
+        if (liste.length > 0)
+            r.ajouterFichiers(liste)
+        if (erreurs.length > 0)
+            r.signaler(liste.length > 0 ? qsTr("Certains messages n'ont pas pu être joints : %1").arg(erreurs)
+                                        : qsTr("Message non joint : %1").arg(erreurs), true)
+        else
+            r.signaler(liste.length > 1 ? qsTr("%1 messages joints.").arg(liste.length) : qsTr("Message joint."), false)
+        if (fenetre.essai && fenetre.essai.scenario === "joindre-message")
+            console.log("scenario: messages joints :", JSON.stringify(r.pieces.map(function(p) { return p.nom })),
+                        "| erreurs :", erreurs)
+    }
+
     function onPieceEcrite(url, chemin, ouvrir) {
         if (ouvrir) {
             // Le logiciel d'« Ouvrir avec… », ou celui retenu pour
@@ -615,7 +674,7 @@ Connections {
                           : Qt.platform.os === "android" ? "" : fenetre.logicielPour(nom)
             if (programme.length > 0 && lanceur.lancer(programme, chemin)) {
                 messageEtat.texte = qsTr("Ouverture de %1 avec %2…").arg(chemin).arg(lanceur.nom(programme))
-            } else if (!Qt.openUrlExternally(url)) {
+            } else if (!lanceur.ouvrir(chemin)) {
                 messageEtat.texte = qsTr("Aucun logiciel n'a pu ouvrir %1.").arg(chemin)
             } else {
                 messageEtat.texte = programme.length > 0
@@ -624,7 +683,15 @@ Connections {
                         : qsTr("Ouverture de %1…").arg(chemin)
             }
         } else {
-            messageEtat.texte = qsTr("Pièce jointe enregistrée : %1").arg(chemin)
+            // Sous Android, la pièce attend dans un fichier de travail d'être
+            // recopiée dans le document choisi (0.7.5).
+            var relais = lanceur.terminerEnregistrement(chemin)
+            if (!relais.relaye)
+                messageEtat.texte = qsTr("Pièce jointe enregistrée : %1").arg(chemin)
+            else if (relais.erreur.length === 0)
+                messageEtat.texte = qsTr("Pièce jointe enregistrée : %1").arg(relais.nom)
+            else
+                fenetre.annoncer(qsTr("Pièce jointe non enregistrée : %1").arg(relais.erreur), true)
         }
         if (fenetre.essai && fenetre.essai.scenario === "pieces")
             console.log("scenario: piece ecrite", chemin, ouvrir)
@@ -676,9 +743,13 @@ Connections {
             return
         fenetre.uidsServeur = uids.length > 0 ? uids.split(",").map(Number) : []
         fenetre.poserResultats()
-        messageEtat.texte = qsTr("Recherche « %1 » : %2%3.").arg(texte)
-                .arg(fenetre.accord(modeleMessages.count, qsTr("résultat"), qsTr("résultats")))
-                .arg(boite.rechercheApprochee() ? qsTr(", fautes de frappe tolérées sur le poste") : "")
+        if (fenetre.rechercheNonLusSeuls)
+            messageEtat.texte = qsTr("Non lus seulement : %1.")
+                    .arg(fenetre.accord(modeleMessages.count, qsTr("message"), qsTr("messages")))
+        else
+            messageEtat.texte = qsTr("Recherche « %1 » : %2%3.").arg(texte)
+                    .arg(fenetre.accord(modeleMessages.count, qsTr("résultat"), qsTr("résultats")))
+                    .arg(boite.rechercheApprochee() ? qsTr(", fautes de frappe tolérées sur le poste") : "")
         if (fenetre.essai && fenetre.essai.scenario === "recherche-lente" && !fenetre.essai.partout) {
             // `rechercheInachevee`, s'il vient, suit ce signal : le bilan
             // attend qu'il soit passé.
@@ -954,6 +1025,14 @@ Connections {
             // Premier essai d'un compte nouveau : il n'a pas été conservé,
             // on rouvre le dialogue tel qu'il était.
             fenetre.demanderCompte(fenetre.dernierDemande, message)
+        } else if (etape === "connexion" && !fenetre.compteParId(compte)) {
+            // Premier essai d'un compte sans fenêtre à rouvrir (Microsoft
+            // 365, Google) : il n'a pas été conservé. Rien ne le disait, et
+            // « Connexion de … » restait affiché (13/11/2026, Exchange Online
+            // muet pendant une panne).
+            messageEtat.texte = qsTr("Compte non ajouté : %1. Réessayez plus tard par le menu « Comptes ».").arg(message)
+            if (fenetre.essai && fenetre.essai.scenario)
+                console.log("scenario: compte non ajouté |", messageEtat.texte)
         } else if (etape === "message") {
             fenetre.afficherTexte("")
         }

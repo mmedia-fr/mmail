@@ -49,7 +49,7 @@ Dialog {
     function reprendreCouleurs() {
         var url = boite.autoriserCouleursOutlook(compte)
         if (url.length === 0) {
-            messageEtat.texte = qsTr("Catégories d'Outlook : %1").arg(boite.erreur)
+            messageEtat.erreur = qsTr("Catégories d'Outlook : %1").arg(boite.erreur)
             return
         }
         Qt.openUrlExternally(url)
@@ -63,7 +63,7 @@ Dialog {
         }
         aRetirer = ""
         if (!boite.retirerCategorie(compte, chemin, c.motCle)) {
-            messageEtat.texte = boite.erreur
+            messageEtat.erreur = boite.erreur
             return
         }
         messageEtat.texte = c.origine ? qsTr("Catégorie « %1 » rétablie.").arg(c.nom)

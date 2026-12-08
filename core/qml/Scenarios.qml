@@ -205,7 +205,7 @@ QtObject {
             suite(2, function() { return motif().indexOf("identifiants") === 0 })
         } else if (etape === 2) {
             console.log("scenario: refus automatique | fenêtre", dlgCompte.visible, "|", decrire(),
-                        "| barre « " + messageEtat.texte + " »")
+                        "| barre « " + messageEtat.dernier + " »")
             var l = ligne()
             fenetre.ouvrirErreurCompte(c.id, l ? l.motif : "")
             console.log("scenario: appui sur « erreur » | fenêtre", dlgCompte.visible,
@@ -861,13 +861,13 @@ QtObject {
         colonneListe.nonLusRecherche.checked = false
         bilanEssai(s, "case décochée au départ, réglage faux", !cas.checked && !reglages.rechercheObjetSeul)
         fenetre.lancerRecherche("chantier")
-        bilanEssai(s, "barre d'état : " + messageEtat.texte, messageEtat.texte.indexOf("dans le texte des messages") >= 0)
+        bilanEssai(s, "barre d'état : " + messageEtat.dernier, messageEtat.dernier.indexOf("dans le texte des messages") >= 0)
         plusTard(5000, function() {
             bilanEssai(s, "dossier actif, texte : " + sujetsDeLaListe(), reunion() === 1)
             cliquer()
             // La barre au moment du clic : le serveur du banc répond assez vite
             // pour la remplacer avant la prochaine étape.
-            var barre = messageEtat.texte
+            var barre = messageEtat.dernier
             plusTard(300, function() {
                 bilanEssai(s, "case cochée à la souris : réglage " + reglages.rechercheObjetSeul + ", recherche « "
                            + fenetre.recherche + " » relancée", cas.checked && reglages.rechercheObjetSeul
@@ -909,7 +909,7 @@ QtObject {
         var debut = Date.now()
         var t = Qt.createQmlObject("import QtQuick; Timer { interval: 1000; repeat: true }", fenetre)
         t.triggered.connect(function() {
-            var texte = messageEtat.texte
+            var texte = messageEtat.dernier
             var ecoule = Math.round((Date.now() - debut) / 1000)
             var dit = texte.indexOf(qsTr("Compte non ajouté")) === 0
             if (!dit && ecoule < 90)
@@ -1051,10 +1051,15 @@ QtObject {
     /// profil (banc neuf), passe la main à la messagerie du poste.
     function etapeScenarioSuggestion() {
         var bouton = objetNomme(fenetre.menuBar, "boutonSuggestion")
-        // Au bureau, à partir de 1 024 points sur une seule ligne.
-        var attendu = !tactile && !compact && (deuxEtages || fenetre.width >= 1024)
-        console.log("scenario: bouton « Suggestion »", attendu ? "dans la barre du haut" : "absent",
-                    "| largeur", fenetre.width, !!bouton && bouton.visible === attendu ? "OK" : "ECHEC")
+        // Au bureau, dès que la barre a la place de le montrer entier (revue du
+        // 08/12) : toujours à partir de 1 280 points, jamais au doigt ni en vue
+        // compacte, et jamais coupé par le bord de la fenêtre.
+        var present = !!bouton && bouton.visible
+        var bord = present ? Math.round(bouton.mapToItem(null, 0, 0).x + bouton.width) : -1
+        var conforme = !!bouton && (tactile || compact ? !present
+                                    : (present ? bord <= fenetre.width : fenetre.width < 1280))
+        console.log("scenario: bouton « Suggestion »", present ? "dans la barre du haut" : "absent",
+                    "| largeur", fenetre.width, conforme ? "OK" : "ECHEC")
         var sansCompte = comptesConnus.length === 0
         var avant = redactionActive
         var r = null
@@ -1404,11 +1409,11 @@ QtObject {
         ouvrirPiece(de("pdf"))
         var suite = Qt.createQmlObject('import QtQuick; Timer { interval: 2500 }', fenetre)
         suite.triggered.connect(function() {
-            console.log("scenario: après le PDF :", messageEtat.texte)
+            console.log("scenario: après le PDF :", messageEtat.dernier)
             ouvrirPiece(de("xlsx"), programme)
             var fin = Qt.createQmlObject('import QtQuick; Timer { interval: 2500 }', fenetre)
             fin.triggered.connect(function() {
-                console.log("scenario: après le tableur :", messageEtat.texte)
+                console.log("scenario: après le tableur :", messageEtat.dernier)
                 retenirLogiciel("pdf", "")
                 console.log("scenario: retenus après retrait :", JSON.stringify(logicielsPieces()))
                 Qt.quit()
@@ -1605,14 +1610,17 @@ QtObject {
             console.log("scenario: image", prefixe + nom, "| vue", vue, "| largeur", fenetre.width)
         }
         // Au bureau, « Suggestion » (0.6.45) entier dans la fenêtre, avec ou
-        // sans les noms (13/11 : il en sortait avec les noms, à 1 280 points).
+        // sans les noms (13/11 : il en sortait avec les noms, à 1 280 points ;
+        // 08/12 : à 1 024). Absent seulement faute de place, jamais à partir
+        // de 1 280 points.
         var suggestionDansLaFenetre = function(quand) {
-            if (tactile || fenetre.width < 1024)
+            if (tactile || compact)
                 return
             var sg = objetNomme(entete, "boutonSuggestion")
-            var bord = sg ? Math.round(sg.mapToItem(null, 0, 0).x + sg.width) : -1
+            var present = !!sg && sg.visible
+            var bord = present ? Math.round(sg.mapToItem(null, 0, 0).x + sg.width) : -1
             bilan("« Suggestion » dans la fenêtre, " + quand + " (bord droit " + bord + " / " + fenetre.width + ")",
-                  !!sg && sg.visible && bord <= fenetre.width)
+                  !!sg && (present ? bord <= fenetre.width : fenetre.width < 1280))
         }
         var lignesDuMenu = function() {
             var n = 0
@@ -1912,7 +1920,7 @@ QtObject {
                     var ecoule = Date.now() - t0
                     bilan("parti après " + ecoule + " ms", ecoule >= 4500)
                     attendre(function() { return deplacementsEnVol === 0 }, function() {
-                        bilan("déplacement fait : « " + messageEtat.texte + " »", !present(sujet))
+                        bilan("déplacement fait : « " + messageEtat.dernier + " »", !present(sujet))
                         finir()
                     })
                 })
@@ -1961,7 +1969,7 @@ QtObject {
     function bilanScenarioViderDossier(nombre) {
         console.log("scenario: vidé,", nombre, "message(s) | liste :", modeleMessages.count,
                     modeleMessages.count === 0 ? "OK vide" : "ECHEC messages encore listés",
-                    "| état :", messageEtat.texte)
+                    "| état :", messageEtat.dernier)
         Qt.quit()
     }
 
@@ -2023,7 +2031,7 @@ QtObject {
         var efface = essai.etape === 3 ? essai.sujets[0] : essai.sujets[1]
         console.log("scenario: effacés", nombre, erreur.length > 0 ? "| erreur : " + erreur : "",
                     "| encore listé :", rangDuSujet(efface) >= 0 ? "ECHEC oui" : "OK non",
-                    "| état :", messageEtat.texte)
+                    "| état :", messageEtat.dernier)
         if (essai.etape === 3) {
             essai.etape = 4
             dlgViderPartiellement.ouvrir(a.id, essai.corbeille, essai.corbeille)
@@ -2911,8 +2919,8 @@ QtObject {
         tic.triggered.connect(function() {
             suivi.n += 1
             var ecoule = suivi.n - suivi.depuis
-            if (messageEtat.texte !== suivi.etat) {
-                suivi.etat = messageEtat.texte
+            if (messageEtat.dernier !== suivi.etat) {
+                suivi.etat = messageEtat.dernier
                 console.log("scenario: barre d'état « " + suivi.etat + " »")
             }
             var c = compte()
@@ -4060,9 +4068,9 @@ QtObject {
             supprimerSelection()
         } else if (genre === "deplacement" && s.etape === 1) {
             bilan("suppression : " + nombre + " message, annulable " + detail + ", « " + boite.annulation
-                  + " », Ctrl+Z actif " + raccourciAnnuler.enabled + ", barre d'état « " + messageEtat.texte + " »",
+                  + " », Ctrl+Z actif " + raccourciAnnuler.enabled + ", barre d'état « " + messageEtat.dernier + " »",
                   nombre === 1 && detail === true && boite.annulation === "Annuler la suppression"
-                  && raccourciAnnuler.enabled && messageEtat.texte.indexOf("Ctrl+Z") >= 0)
+                  && raccourciAnnuler.enabled && messageEtat.dernier.indexOf("Ctrl+Z") >= 0)
             s.etape = 2
             // Comme au clavier : ce que fait le raccourci.
             raccourciAnnuler.activated()
@@ -6177,7 +6185,7 @@ QtObject {
                             bilan("non lus, cette boîte, " + fenetre.dossiersPartout + " dossier(s) au serveur : " + resume(l3),
                                   fenetre.dossiersPartout > 0 && l3.length > 0 && !l3.some(partage)
                                   && l3.every(function(r) { return !r.lu }) && Object.keys(chemins).length >= 2)
-                            bilan("état : " + messageEtat.texte, messageEtat.texte.indexOf("Non lus") === 0)
+                            bilan("état : " + messageEtat.dernier, messageEtat.dernier.indexOf("Non lus") === 0)
                             fenetre.quitterRecherche()
                             plusTard(2000, function() {
                                 // Le dossier actif : l'index, puis le serveur.
@@ -6186,10 +6194,10 @@ QtObject {
                                 fenetre.lancerRecherche("")
                                 plusTard(6000, function() {
                                     var l4 = lignes()
-                                    bilan("non lus du dossier actif : " + resume(l4) + " | " + messageEtat.texte,
+                                    bilan("non lus du dossier actif : " + resume(l4) + " | " + messageEtat.dernier,
                                           l4.length > 0 && l4.every(function(r) { return !r.lu })
-                                          && messageEtat.texte.indexOf("Non lus seulement : ") === 0
-                                          && messageEtat.texte.indexOf("serveur") < 0)
+                                          && messageEtat.dernier.indexOf("Non lus seulement : ") === 0
+                                          && messageEtat.dernier.indexOf("serveur") < 0)
                                     console.log("scenario: recherche-boite " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))
                                     Qt.quit()
                                 })
@@ -6678,10 +6686,10 @@ QtObject {
                 lancerRecherche()
             } else if (suivi.n === 28) {
                 bilan("recherche « reunoin chantier » : « " + (modeleMessages.count > 0 ? modeleMessages.get(0).sujet : "")
-                      + " », " + infoDossier + " / " + messageEtat.texte,
+                      + " », " + infoDossier + " / " + messageEtat.dernier,
                       modeleMessages.count === 1 && modeleMessages.get(0).sujet === "Réunion de chantier"
                       && boite.rechercheApprochee() && infoDossier.indexOf("fautes de frappe tolérées") >= 0
-                      && messageEtat.texte.indexOf("fautes de frappe") >= 0)
+                      && messageEtat.dernier.indexOf("fautes de frappe") >= 0)
                 colonneListe.champRecherche.text = "chantier"
                 lancerRecherche()
             } else if (suivi.n === 30) {
@@ -6879,8 +6887,8 @@ QtObject {
             fenetre.copierPiece(piece)
             attendre(function() { return pressePapier.fichiers().length > 0 }, function(copie) {
                 var f = pressePapier.fichiers()
-                bilan("presse-papier : " + f.join(", ") + " | " + messageEtat.texte,
-                      copie && f.length === 1 && /devis\.pdf$/.test(f[0]) && messageEtat.texte.indexOf("copiée") >= 0)
+                bilan("presse-papier : " + f.join(", ") + " | " + messageEtat.dernier,
+                      copie && f.length === 1 && /devis\.pdf$/.test(f[0]) && messageEtat.dernier.indexOf("copiée") >= 0)
                 var r = fenetre.ouvrirRedaction(boite.compteCourant)
                 r.pret()
                 plusTard(1500, function() {
@@ -6899,7 +6907,7 @@ QtObject {
                         var avant = Object.keys(fenetre.redactions).length
                         fenetre.preparerGlisser(piece)
                         attendre(function() { return (fenetre.piecesPretes[fenetre.clePiece(piece)] || "").length > 0 }, function(prete) {
-                            bilan("prête à glisser : " + (fenetre.piecesPretes[fenetre.clePiece(piece)] || "—") + " | " + messageEtat.texte,
+                            bilan("prête à glisser : " + (fenetre.piecesPretes[fenetre.clePiece(piece)] || "—") + " | " + messageEtat.dernier,
                                   prete && Object.keys(fenetre.redactions).length === avant && fenetre.pieceCible === "")
                             fin()
                         })

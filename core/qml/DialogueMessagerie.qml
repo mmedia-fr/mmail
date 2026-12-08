@@ -80,7 +80,7 @@ Dialog {
             Layout.fillWidth: true
             visible: !dlgMessagerie.mmailInscrit
             wrapMode: Text.Wrap
-            color: "#b00020"
+            color: fenetre.couleurAlerte
             text: qsTr("MMail n'est pas déclaré comme messagerie sur cet ordinateur : il doit être installé pour tous les utilisateurs, avec les droits d'administrateur.")
         }
         Label {

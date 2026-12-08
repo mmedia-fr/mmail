@@ -134,7 +134,7 @@ Dialog {
             Layout.fillWidth: true
             visible: dlgCategorie.motif.length > 0
             wrapMode: Text.Wrap
-            color: "#b00020"
+            color: fenetre.couleurAlerte
             text: dlgCategorie.motif
         }
     }

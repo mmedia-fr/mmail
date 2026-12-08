@@ -284,7 +284,7 @@ ItemDelegate {
             visible: model.genre === "compte" && model.etat !== "pret"
             text: model.etat === "connexion" ? qsTr("connexion…")
                 : model.etat === "erreur" ? qsTr("erreur") : qsTr("hors ligne")
-            color: model.etat === "erreur" ? "#b00020" : fenetre.palette.windowText
+            color: model.etat === "erreur" ? fenetre.couleurAlerte : fenetre.palette.windowText
             opacity: 0.7
             font.pointSize: fenetre.tailleArborescence * 0.85
             // « erreur » se clique (cf. surErreur) : souligné comme un lien.

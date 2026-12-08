@@ -42,7 +42,7 @@ Dialog {
     function executer() {
         if (d.methode === "un-clic") {
             if (!boite.desabonner(d.url)) {
-                messageEtat.texte = boite.erreur
+                messageEtat.erreur = boite.erreur
                 return false
             }
             messageEtat.texte = qsTr("Demande de désabonnement envoyée à %1…").arg(d.hote)

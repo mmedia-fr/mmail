@@ -1119,10 +1119,21 @@ ApplicationWindow {
         model: [
             { propriete: "palette.window", clef: "fond" },
             { propriete: "palette.base", clef: "base" },
-            { propriete: "palette.text", clef: "texte" },
-            { propriete: "palette.windowText", clef: "texte" },
+            // Le texte, état par état. Posé sur la palette entière, il valait
+            // aussi pour l'état désactivé : une entrée de menu ou un bouton
+            // désactivés avaient l'air actifs (revue du 08/12, « Renommer… »
+            // sur la boîte de réception). Désactivé : le texte fondu dans le
+            // fond, cf. texteGrise.
+            { propriete: "palette.active.text", clef: "texte" },
+            { propriete: "palette.inactive.text", clef: "texte" },
+            { propriete: "palette.disabled.text", clef: "texte", grise: true },
+            { propriete: "palette.active.windowText", clef: "texte" },
+            { propriete: "palette.inactive.windowText", clef: "texte" },
+            { propriete: "palette.disabled.windowText", clef: "texte", grise: true },
             { propriete: "palette.button", clef: "bouton" },
-            { propriete: "palette.buttonText", clef: "texte" },
+            { propriete: "palette.active.buttonText", clef: "texte" },
+            { propriete: "palette.inactive.buttonText", clef: "texte" },
+            { propriete: "palette.disabled.buttonText", clef: "texte", grise: true },
             { propriete: "palette.highlight", clef: "surbrillance" },
             { propriete: "palette.highlightedText", clef: "texteSurbrillance" },
             { propriete: "font.family", clef: "police" },
@@ -1144,7 +1155,7 @@ ApplicationWindow {
             required property var modelData
             target: fenetre
             property: modelData.propriete
-            value: fenetre.jeu ? fenetre.valeurJeu(modelData.clef) : ""
+            value: !fenetre.jeu ? "" : modelData.grise ? fenetre.texteGrise : fenetre.valeurJeu(modelData.clef)
             when: fenetre.jeu !== null && fenetre.jeu[modelData.clef] !== undefined
             restoreMode: Binding.RestoreBindingOrValue
         }
@@ -1214,6 +1225,13 @@ ApplicationWindow {
                 return liste[i]
         return liste.length > 0 ? liste[liste.length - 1] : ""
     }
+
+    // Texte d'un contrôle désactivé : celui de l'apparence, à 45 % sur son
+    // fond, ou sa clé « texteGrise » si elle en porte une.
+    readonly property color texteJeu: jeu && jeu.texte !== undefined ? jeu.texte : "transparent"
+    readonly property color fondJeu: jeu && jeu.fond !== undefined ? jeu.fond : "transparent"
+    readonly property color texteGrise: jeu && jeu.texteGrise !== undefined ? jeu.texteGrise
+        : Qt.tint(texteJeu, Qt.rgba(fondJeu.r, fondJeu.g, fondJeu.b, 0.55))
 
     function valeurJeu(clef) {
         var v = jeu[clef]
@@ -1435,7 +1453,8 @@ ApplicationWindow {
             visible: !fenetre.tactile
             anchors.fill: parent
             anchors.leftMargin: 6
-            anchors.rightMargin: 6
+            // La place de « Suggestion », quand elle est dans la barre.
+            anchors.rightMargin: boutonSuggestion.visible ? boutonSuggestion.width + 10 : 6
             spacing: 6
 
             // Le signe et le nom du logiciel, en tête du bandeau.
@@ -1545,19 +1564,25 @@ ApplicationWindow {
                 text: fenetre.compact ? "?" : qsTr("Aide")
                 menu: menuAide
             }
-            // « Suggestion » en vue, au bureau (demande du mainteneur du 12/11 :
-            // dans « Aide », personne ne la trouvait). Sur une seule ligne, à
-            // partir de 1 024 points : à 900, il débordait (vu au banc). Au
-            // doigt ou plus étroit, elle reste dans le menu « Aide ».
-            BoutonOutil {
-                objectName: "boutonSuggestion"
-                visible: !fenetre.tactile && !fenetre.compact && (fenetre.deuxEtages || fenetre.width >= 1024)
-                text: qsTr("Suggestion")
-                infobulle: qsTr("Envoyer une suggestion à MMEDIA : une idée, un défaut, une remarque")
-                onClicked: fenetre.envoyerSuggestion()
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 4
-            }
+        }
+        // « Suggestion » en vue, au bureau (demande du mainteneur du 12/11 :
+        // dans « Aide », personne ne la trouvait), si la barre a la place de la
+        // montrer entière ; sinon, elle reste dans le menu « Aide ». Un seuil
+        // fixe ne suffisait pas : la largeur de la barre dépend de l'apparence
+        // et des noms des boutons, et à 1 024 points le bouton sortait de la
+        // fenêtre (revue du 08/12). Hors de la rangée, pour que sa présence
+        // ne change pas la largeur mesurée.
+        BoutonOutil {
+            id: boutonSuggestion
+            objectName: "boutonSuggestion"
+            anchors.right: parent.right
+            anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !fenetre.tactile && !fenetre.compact
+                     && barreBureau.implicitWidth + implicitWidth + 16 <= parent.width
+            text: qsTr("Suggestion")
+            infobulle: qsTr("Envoyer une suggestion à MMEDIA : une idée, un défaut, une remarque")
+            onClicked: fenetre.envoyerSuggestion()
         }
     }
 
@@ -1956,13 +1981,29 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 120
             }
+            // Coupé, le message se lit en entier au survol, et ne s'efface pas
+            // tant que le pointeur est dessus (revue du 08/12).
             Label {
+                id: etiquettePassager
+                objectName: "messagePassager"
                 visible: text.length > 0
                 text: fenetre.passager
-                color: fenetre.passagerErreur ? "#b00020" : palette.windowText
+                color: fenetre.passagerErreur ? fenetre.couleurAlerte : palette.windowText
                 elide: Text.ElideRight
                 maximumLineCount: 1
                 Layout.maximumWidth: fenetre.width * 0.4
+                HoverHandler {
+                    id: survolPassager
+                    onHoveredChanged: {
+                        if (hovered)
+                            minuteurPassager.stop()
+                        else if (fenetre.passager.length > 0)
+                            minuteurPassager.restart()
+                    }
+                }
+                ToolTip.visible: survolPassager.hovered && etiquettePassager.truncated
+                ToolTip.delay: 400
+                ToolTip.text: fenetre.passager
             }
             Label {
                 visible: reglePresse.restant > 0
@@ -2129,7 +2170,11 @@ ApplicationWindow {
         passager = texte
         passagerErreur = erreur
         minuteurPassager.interval = erreur ? 12000 : 6000
-        minuteurPassager.restart()
+        // Sous le pointeur, il attend que celui-ci s'en aille.
+        if (survolPassager.hovered)
+            minuteurPassager.stop()
+        else
+            minuteurPassager.restart()
     }
 
     Connections {
@@ -2303,11 +2348,30 @@ ApplicationWindow {
             copierTexte(modeleMessages.get(i)[champ], "message")
     }
 
-    // Les messages de l'application passent par la barre d'information.
+    // Les messages de l'application passent par la barre d'information :
+    // « texte » pour une information, « erreur » pour un échec, en rouge et
+    // plus longtemps. Chacun est vidé sitôt annoncé, pour qu'un message
+    // identique au précédent s'annonce encore ; « dernier » garde le dernier
+    // annoncé, pour les épreuves (revue du 08/12 : des erreurs passaient
+    // pour des informations, et une erreur répétée ne se voyait plus).
     QtObject {
         id: messageEtat
         property string texte: ""
-        onTexteChanged: fenetre.annoncer(texte, false)
+        property string erreur: ""
+        property string dernier: ""
+        onTexteChanged: annoncerPuisVider(false)
+        onErreurChanged: annoncerPuisVider(true)
+        function annoncerPuisVider(enErreur) {
+            var t = enErreur ? erreur : texte
+            if (t.length === 0)
+                return
+            dernier = t
+            fenetre.annoncer(t, enErreur)
+            if (enErreur)
+                erreur = ""
+            else
+                texte = ""
+        }
     }
 
     // ------------------------------------------------------------- rédaction
@@ -2756,7 +2820,10 @@ ApplicationWindow {
         onAccepted: {
             var ok = impression.enregistrerPdf(colonneLecture.vueCorps.textDocument, fenetre.enteteImpression(),
                                                fenetre.sujetCourant(), selectedFile.toString())
-            messageEtat.texte = ok ? qsTr("Message enregistré en PDF.") : qsTr("Le PDF n'a pas pu être écrit.")
+            if (ok)
+                messageEtat.texte = qsTr("Message enregistré en PDF.")
+            else
+                messageEtat.erreur = qsTr("Le PDF n'a pas pu être écrit.")
         }
     }
     function enregistrerPdf() {
@@ -2776,6 +2843,15 @@ ApplicationWindow {
         sequences: [StandardKey.Delete]
         enabled: fenetre.courrierActif && !fenetre.dialogueOuvert() && Object.keys(fenetre.selection).length > 0
         onActivated: fenetre.supprimerSelection()
+    }
+    // Maj+Suppr, comme Outlook : effacer définitivement, sans passer par la
+    // corbeille, après confirmation (revue du 08/12). Pas dans la liste de
+    // toutes les boîtes, dont les messages viennent de plusieurs dossiers.
+    Shortcut {
+        sequence: "Shift+Del"
+        enabled: fenetre.courrierActif && !fenetre.dialogueOuvert() && !fenetre.listeMulti
+                 && Object.keys(fenetre.selection).length > 0
+        onActivated: fenetre.effacerSelection()
     }
     // Ctrl+Z, comme dans Outlook : défait la dernière suppression ou le
     // dernier déplacement (demande d'un utilisateur, 03/11/2026). Le champ de
@@ -2803,9 +2879,12 @@ ApplicationWindow {
         enabled: fenetre.courrierActif && !fenetre.dialogueOuvert()
         onActivated: fenetre.marquerSelection(false)
     }
+    // F5 seul, comme Outlook : le raccourci « Actualiser » du système vaut
+    // aussi Ctrl+R sous GNOME (Zorin, Ubuntu), où il rendait Ctrl+R ambigu et
+    // « Répondre » muet (revue du 08/12). Dans l'agenda, comme le bouton.
     Shortcut {
-        sequences: [StandardKey.Refresh]
-        onActivated: boite.actualiser()
+        sequence: "F5"
+        onActivated: fenetre.module === "agenda" ? boite.synchroniserAgendas(true) : boite.actualiser()
     }
     // Courrier indésirable, comme dans Outlook.
     Shortcut {
@@ -2825,10 +2904,17 @@ ApplicationWindow {
     }
 
     // Raccourcis d'Outlook pour la rédaction.
+    // Dans l'agenda, un nouvel événement, comme Outlook (revue du 08/12) ;
+    // sans agenda modifiable, un nouveau message.
     Shortcut {
         sequences: [StandardKey.New]
         enabled: !fenetre.dialogueOuvert()
-        onActivated: fenetre.rediger("nouveau")
+        onActivated: {
+            if (fenetre.module === "agenda" && vueAgenda.agendasModifiables().length > 0)
+                vueAgenda.nouvelEvenement(vueAgenda.iso(vueAgenda.jour), -1, false)
+            else
+                fenetre.rediger("nouveau")
+        }
     }
     Shortcut {
         sequence: "Ctrl+R"
@@ -2854,8 +2940,9 @@ ApplicationWindow {
         sequence: "Ctrl+2"
         onActivated: fenetre.module = "agenda"
     }
+    // Ctrl+E ou F3, comme Outlook.
     Shortcut {
-        sequence: "Ctrl+E"
+        sequences: ["Ctrl+E", "F3"]
         enabled: fenetre.courrierActif && !fenetre.dialogueOuvert()
         onActivated: {
             colonneListe.champRecherche.forceActiveFocus()
@@ -2920,7 +3007,7 @@ ApplicationWindow {
         }
         function onRetour(url) {
             if (!boite.terminerMicrosoft(url))
-                messageEtat.texte = qsTr("Retour de connexion inattendu : relancez « Ajouter un compte Microsoft… ».")
+                messageEtat.erreur = qsTr("Retour de connexion inattendu : relancez « Ajouter un compte Microsoft… ».")
         }
         function onAbandon() {
             messageEtat.texte = qsTr("Connexion à Microsoft abandonnée.")
@@ -3086,7 +3173,7 @@ ApplicationWindow {
             // la mention l'ouvre.
             if (fenetre.gesteEnCours(compte.adresse)) {
                 if (erreur.length > 0)
-                    messageEtat.texte = qsTr("Coffre du système indisponible : %1").arg(erreur)
+                    messageEtat.erreur = qsTr("Coffre du système indisponible : %1").arg(erreur)
                 fenetre.finGeste(compte.adresse)
                 fenetre.demanderCompte(compte, "")
                 return
@@ -3099,16 +3186,17 @@ ApplicationWindow {
         }
         onEcrit: function(cle, ok, erreur) {
             if (!ok)
-                messageEtat.texte = qsTr("Le coffre du système a refusé le mot de passe : %1").arg(erreur)
+                messageEtat.erreur = qsTr("Le coffre du système a refusé le mot de passe : %1").arg(erreur)
         }
         onEfface: function(cle, ok, erreur) {
             if (fenetre.effacementsDiscrets[cle]) {
                 delete fenetre.effacementsDiscrets[cle]
                 return
             }
-            messageEtat.texte = ok
-                    ? qsTr("Mot de passe retiré du coffre du système.")
-                    : qsTr("Retrait du coffre impossible : %1").arg(erreur)
+            if (ok)
+                messageEtat.texte = qsTr("Mot de passe retiré du coffre du système.")
+            else
+                messageEtat.erreur = qsTr("Retrait du coffre impossible : %1").arg(erreur)
         }
     }
 
@@ -3156,7 +3244,7 @@ ApplicationWindow {
     /// Connexion automatique en échec : le motif dans la barre d'état, et
     /// ce que la personne peut y faire.
     function signalerErreurCompte(adresse, motif) {
-        messageEtat.texte = qsTr("%1 : %2. Cliquez sur « erreur » à côté du compte pour vous reconnecter.")
+        messageEtat.erreur = qsTr("%1 : %2. Cliquez sur « erreur » à côté du compte pour vous reconnecter.")
                 .arg(adresse).arg(motif)
         if (essai)
             console.log("scenario: erreur signalée |", adresse, "|", motif)
@@ -3489,7 +3577,7 @@ ApplicationWindow {
             return
         }
         if (!boite.supprimerDans(compte, chemin, String(uid))) {
-            messageEtat.texte = boite.erreur
+            messageEtat.erreur = boite.erreur
             return
         }
         retirerLigne(cle, uid, qsTr("Message mis à la corbeille."))
@@ -3541,7 +3629,7 @@ ApplicationWindow {
             return
         }
         if (!boite.marquerSuiviDans(compte, chemin, String(uid), suivi)) {
-            messageEtat.texte = boite.erreur
+            messageEtat.erreur = boite.erreur
             return
         }
         if (rang >= 0 && rang < modeleMessages.count && modeleMessages.get(rang).uid === uid)
@@ -3689,11 +3777,11 @@ ApplicationWindow {
         if (listeMulti) {
             var m = modeleMessages.get(rangs[0])
             if (!boite.marquerCategorieDans(m.compte, m.chemin, String(m.uid), motCle, poser) && boite.erreur.length > 0)
-                messageEtat.texte = boite.erreur
+                messageEtat.erreur = boite.erreur
         } else {
             var uids = rangs.map(function(i) { return modeleMessages.get(i).uid })
             if (!boite.marquerCategorie(uids.join(","), motCle, poser) && boite.erreur.length > 0)
-                messageEtat.texte = boite.erreur
+                messageEtat.erreur = boite.erreur
         }
         for (var i = 0; i < rangs.length; ++i)
             modeleMessages.setProperty(rangs[i], "motsCles",
@@ -3978,7 +4066,7 @@ ApplicationWindow {
     /// événements de ses agendas y crée les réunions.
     function appliquerVisio(adresse, visio) {
         if (!boite.poserVisio(adresse, visio))
-            messageEtat.texte = qsTr("Service de visio refusé : %1").arg(boite.erreur)
+            messageEtat.erreur = qsTr("Service de visio refusé : %1").arg(boite.erreur)
         else
             messageEtat.texte = visio.length > 0
                     ? qsTr("Réunions de %1 sur %2.").arg(adresse).arg(visio)
@@ -4000,7 +4088,7 @@ ApplicationWindow {
                     : qsTr("%1 n'envoie plus que de sa propre adresse.").arg(adresse)
         }
         if (lues.invalides.length > 0)
-            messageEtat.texte = qsTr("Adresse d'envoi écartée, invalide : %1.").arg(lues.invalides.join(", "))
+            messageEtat.erreur = qsTr("Adresse d'envoi écartée, invalide : %1.").arg(lues.invalides.join(", "))
     }
 
     /// « Modifier le compte… ». Le compte se reconnaît à son adresse : le
@@ -4015,7 +4103,7 @@ ApplicationWindow {
         }
         if (hoteEnvoi !== ancienEnvoi) {
             if (!boite.poserServeurEnvoi(adresse, hoteEnvoi)) {
-                messageEtat.texte = qsTr("Serveur d'envoi refusé : %1").arg(boite.erreur)
+                messageEtat.erreur = qsTr("Serveur d'envoi refusé : %1").arg(boite.erreur)
                 return
             }
             messageEtat.texte = hoteEnvoi.length > 0
@@ -4220,7 +4308,7 @@ ApplicationWindow {
         var connectes = comptes.filter(function(c) { return c.etat === "pret" })
         var choisi = connectes.filter(function(c) { return c.id === boite.compteCourant })[0] || connectes[0]
         if (!choisi) {
-            messageEtat.texte = qsTr("Aucun compte connecté : la sauvegarde se retrouve par le mot de passe d'un compte.")
+            messageEtat.erreur = qsTr("Aucun compte connecté : la sauvegarde se retrouve par le mot de passe d'un compte.")
             return
         }
         rechercheSauvegarde = true
@@ -4236,7 +4324,7 @@ ApplicationWindow {
         if (erreur.length > 0) {
             // Recherche du premier compte : elle se refera à la prochaine
             // connexion.
-            messageEtat.texte = qsTr("Sauvegardes inaccessibles : %1").arg(erreur)
+            messageEtat.erreur = qsTr("Sauvegardes inaccessibles : %1").arg(erreur)
             return
         }
         var liste = []
@@ -4272,7 +4360,7 @@ ApplicationWindow {
     function restaurerConfiguration(s) {
         var texte = boite.restaurerConfiguration(s.poste)
         if (texte.length === 0) {
-            messageEtat.texte = qsTr("Restauration impossible : %1").arg(boite.erreur)
+            messageEtat.erreur = qsTr("Restauration impossible : %1").arg(boite.erreur)
             return
         }
         var r = JSON.parse(texte)
@@ -4340,7 +4428,7 @@ ApplicationWindow {
     /// Google ne s'ouvre qu'après `dlgAvantGoogle`.
     function connecterGoogle(indice) {
         if (!boite.googleDisponible()) {
-            messageEtat.texte = qsTr("Comptes Google indisponibles dans cette version de MMail.")
+            messageEtat.erreur = qsTr("Comptes Google indisponibles dans cette version de MMail.")
             return
         }
         dlgAvantGoogle.indice = indice
@@ -4399,7 +4487,7 @@ ApplicationWindow {
         marquerGeste(indice)
         var url = boite.connecterGoogle(indice)
         if (url.length === 0) {
-            messageEtat.texte = qsTr("Connexion à Google impossible : %1").arg(boite.erreur)
+            messageEtat.erreur = qsTr("Connexion à Google impossible : %1").arg(boite.erreur)
             return
         }
         Qt.openUrlExternally(url)
@@ -4455,13 +4543,13 @@ ApplicationWindow {
     /// `microsoftRefuse`. `indice` : l'adresse d'un compte à reconnecter.
     function connecterMicrosoft(indice) {
         if (!boite.microsoftDisponible()) {
-            messageEtat.texte = qsTr("Comptes Microsoft indisponibles dans cette version de MMail.")
+            messageEtat.erreur = qsTr("Comptes Microsoft indisponibles dans cette version de MMail.")
             return
         }
         marquerGeste(indice)
         var url = boite.connecterMicrosoft(indice)
         if (url.length === 0) {
-            messageEtat.texte = qsTr("Connexion à Microsoft impossible : %1").arg(boite.erreur)
+            messageEtat.erreur = qsTr("Connexion à Microsoft impossible : %1").arg(boite.erreur)
             return
         }
         // Sous Android, dans la page intégrée : le navigateur du système
@@ -6163,6 +6251,13 @@ ApplicationWindow {
         messageEtat.texte = qsTr("Déplacement de %1…").arg(accord(uids.length, qsTr("message"), qsTr("messages")))
     }
 
+    function effacerSelection() {
+        var uids = uidsChoisis()
+        if (uids.length === 0)
+            return
+        dlgEffacer.ouvrir(boite.compteCourant, boite.dossierCourant, uids, function() { retirerDeLaListe(uids) })
+    }
+
     function supprimerSelection() {
         var uids = uidsChoisis()
         if (uids.length === 0)
@@ -6187,7 +6282,7 @@ ApplicationWindow {
         // Un dossier mis à la corbeille (0.8.5) revient avec ses sous-dossiers.
         var dossier = boite.annulation === qsTr("Annuler la suppression du dossier")
         if (!boite.annuler()) {
-            messageEtat.texte = boite.erreur
+            messageEtat.erreur = boite.erreur
             return false
         }
         messageEtat.texte = dossier ? qsTr("Annulation : le dossier revient à sa place…")
@@ -6276,7 +6371,7 @@ ApplicationWindow {
             enDeplacement = retires
             deplacementsEnVol += 1
         } else {
-            messageEtat.texte = boite.erreur
+            messageEtat.erreur = boite.erreur
             rafraichirListe(true)
         }
     }
@@ -6410,7 +6505,7 @@ ApplicationWindow {
             return
         pieceCible = cible
         if (!boite.joindrePiece(uidCourant, piece.indice))
-            messageEtat.texte = boite.erreur
+            messageEtat.erreur = boite.erreur
     }
 
     /// Une pièce jointe du message affiché vers une rédaction, sans
@@ -6444,7 +6539,7 @@ ApplicationWindow {
         messageEtat.texte = qsTr("Préparation de %1…").arg(piece.nom)
         if (!boite.joindrePiece(uidCourant, piece.indice)) {
             pieceCible = ""
-            messageEtat.texte = boite.erreur
+            messageEtat.erreur = boite.erreur
         }
     }
     /// Pièce prête : notée, et copiée si c'était demandé.
@@ -6461,9 +6556,10 @@ ApplicationWindow {
         piecePreparee = ""
     }
     function deposerPiece(url, nom) {
-        messageEtat.texte = pressePapier.deposerFichiers([url.toString()])
-                ? qsTr("%1 copiée : collez-la (Ctrl+V) dans le message en cours de rédaction.").arg(nom)
-                : qsTr("%1 n'a pas pu être copiée.").arg(nom)
+        if (pressePapier.deposerFichiers([url.toString()]))
+            messageEtat.texte = qsTr("%1 copiée : collez-la (Ctrl+V) dans le message en cours de rédaction.").arg(nom)
+        else
+            messageEtat.erreur = qsTr("%1 n'a pas pu être copiée.").arg(nom)
     }
 
     /// Un courriel en pièce jointe (demande d'une utilisatrice, 10/11 : « joindre
@@ -7101,10 +7197,10 @@ ApplicationWindow {
                         console.log("scenario: fenêtre", dlgCompte.visible, dlgCompte.title, "| serveur", dlgCompte.champHote.text,
                                     "| adresse modifiable", dlgCompte.champAdresse.enabled, "| serveur modifiable", dlgCompte.champHote.enabled)
                         valider(suivi.hote, "smtp.essai.invalid", "")
-                        console.log("scenario: envoi posé", present().hoteEnvoi, "| état", messageEtat.texte)
+                        console.log("scenario: envoi posé", present().hoteEnvoi, "| état", messageEtat.dernier)
                         modifierCompte(suivi.id)
                         valider(suivi.hote, "", "")
-                        console.log("scenario: envoi retiré", JSON.stringify(present().hoteEnvoi), "| état", messageEtat.texte)
+                        console.log("scenario: envoi retiré", JSON.stringify(present().hoteEnvoi), "| état", messageEtat.dernier)
                         modifierCompte(suivi.id)
                         valider("hors-ligne.invalid", "", identifiantsEssai.motDePasse)
                         console.log("scenario: lecture vers hors-ligne.invalid | index", present().hote)
@@ -7115,7 +7211,7 @@ ApplicationWindow {
                     } else if (suivi.n === 30) {
                         tic.stop()
                         console.log("scenario: retour | index", present().hote, "| état", present().etat,
-                                    "| fenêtre", dlgCompte.visible, "|", messageEtat.texte)
+                                    "| fenêtre", dlgCompte.visible, "|", messageEtat.dernier)
                         Qt.quit()
                     }
                 })

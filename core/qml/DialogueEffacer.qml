@@ -46,7 +46,7 @@ Dialog {
     }
     onAccepted: {
         if (!boite.effacerDans(compte, chemin, uids.join(","))) {
-            messageEtat.texte = boite.erreur
+            messageEtat.erreur = boite.erreur
             if (annule)
                 annule()
             return

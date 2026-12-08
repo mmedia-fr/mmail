@@ -19,6 +19,13 @@ Page {
     // fenêtre principale : l'apparence choisie les lui transmet.
     palette: fenetre.palette
     font: fenetre.font
+    // Échap ferme la rédaction, comme Outlook (revue du 08/12) : modifié, le
+    // message demande d'abord s'il faut l'enregistrer. Une liste d'adresses,
+    // un menu ou un dialogue ouverts reçoivent Échap avant elle.
+    Keys.onEscapePressed: function(ev) {
+        ev.accepted = true
+        redac.demanderFermeture()
+    }
 
     property string jeton: ""
     property var conteneur: null
@@ -1000,7 +1007,7 @@ Page {
             Label {
                 objectName: "noteRedaction"
                 text: redac.note
-                color: redac.noteErreur ? "#b00020" : fenetre.palette.windowText
+                color: redac.noteErreur ? fenetre.couleurAlerte : fenetre.palette.windowText
                 opacity: redac.noteErreur || redac.enregistrementEnCours ? 1 : 0.75
                 elide: Text.ElideRight
                 Layout.fillWidth: true
@@ -1167,7 +1174,7 @@ Page {
                     focusPolicy: Qt.NoFocus
                     onClicked: mef.basculerGras()
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Gras (Ctrl+B)")
+                    ToolTip.text: qsTr("Gras (Ctrl+G)")
                 }
                 ToolButton {
                     visible: redac.miseEnForme && !fenetre.tactile
@@ -2032,8 +2039,10 @@ Page {
         }
     }
 
+    // Ctrl+G, comme Office en français, que le bouton « G » laisse attendre ;
+    // Ctrl+B reste (revue du 08/12).
     Shortcut {
-        sequences: [StandardKey.Bold]
+        sequences: [StandardKey.Bold, "Ctrl+G"]
         enabled: redac.miseEnForme
         onActivated: mef.basculerGras()
     }

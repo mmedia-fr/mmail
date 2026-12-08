@@ -666,6 +666,24 @@ ApplicationWindow {
     Menu {
         id: menuAutresFenetre
         onAboutToShow: width = fenetre.largeurMenu(menuAutresFenetre)
+        // Dans l'ordre du sous-menu « Autres » de la fenêtre principale
+        // (MenuMessage.qml), à l'envers jusqu'à la revue du 08/12.
+        EntreeMenu {
+            text: qsTr("Créer un filtre…")
+            enabled: fenetreMessage.adresse.length > 0
+            onTriggered: fenetre.creerFiltrePour(fenetreMessage.cible, fenetreMessage.expediteur, fenetreMessage.adresse)
+        }
+        MenuSeparator {}
+        EntreeMenu {
+            text: qsTr("Copier l'adresse de l'expéditeur")
+            enabled: fenetreMessage.adresse.length > 0
+            onTriggered: fenetre.copierTexte(fenetreMessage.adresse, "message")
+        }
+        EntreeMenu {
+            text: qsTr("Copier l'objet")
+            onTriggered: fenetre.copierTexte(fenetreMessage.sujet, "message")
+        }
+        MenuSeparator {}
         EntreeMenu {
             text: qsTr("Imprimer…")
             raccourci: "Ctrl+P"
@@ -680,22 +698,6 @@ ApplicationWindow {
         EntreeMenu {
             text: fenetreMessage.source ? qsTr("Afficher le message") : qsTr("Afficher la source")
             onTriggered: fenetreMessage.basculerSource()
-        }
-        MenuSeparator {}
-        EntreeMenu {
-            text: qsTr("Copier l'adresse de l'expéditeur")
-            enabled: fenetreMessage.adresse.length > 0
-            onTriggered: fenetre.copierTexte(fenetreMessage.adresse, "message")
-        }
-        EntreeMenu {
-            text: qsTr("Copier l'objet")
-            onTriggered: fenetre.copierTexte(fenetreMessage.sujet, "message")
-        }
-        MenuSeparator {}
-        EntreeMenu {
-            text: qsTr("Créer un filtre…")
-            enabled: fenetreMessage.adresse.length > 0
-            onTriggered: fenetre.creerFiltrePour(fenetreMessage.cible, fenetreMessage.expediteur, fenetreMessage.adresse)
         }
     }
 }

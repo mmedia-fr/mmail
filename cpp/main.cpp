@@ -30,6 +30,11 @@
 #include <QtWidgets/QApplication>
 #endif
 #include <QtGui/QIcon>
+#if QT_CONFIG(opengl)
+#  include <QtGui/QOffscreenSurface>
+#  include <QtGui/QOpenGLContext>
+#  include <QtGui/QSurfaceFormat>
+#endif
 #if QT_CONFIG(sessionmanager)
 #  include <QtGui/QSessionManager>
 #endif
@@ -228,8 +233,17 @@ static bool sansCarteGraphique()
 /// logiciel de Qt Quick, mesuré sur un serveur RDS les 19 et 20/10/2026. MMail
 /// prend alors ce dernier. « Rendu » (« logiciel » ou « materiel ») impose le
 /// choix pour la machine ; QT_QUICK_BACKEND, s'il est posé, l'emporte sur tout.
-/// Vrai si le rendu est logiciel.
-static bool choisirRendu()
+///
+/// Carte graphique en panne : sur un bureau Linux, Qt Quick prend
+/// OpenGL, et si la carte le refuse, il ferme MMail sans un mot (« Failed to
+/// initialize graphics backend for OpenGL »). MMail l'essaie donc avant la
+/// première fenêtre (cf. openGlEnPanne) ; en cas de refus, il passe au moteur
+/// logiciel, même sous « Rendu » à « materiel » — sans quoi il ne démarrerait
+/// pas —, et `secours` reçoit le motif que l'interface affiche (cf.
+/// motifSecours). Vrai si le rendu est logiciel.
+static bool openGlEnPanne();
+static QVariantMap motifSecours();
+static bool choisirRendu(QVariantMap* secours)
 {
   const QByteArray impose = qgetenv("QT_QUICK_BACKEND");
   if (!impose.isEmpty())
@@ -237,9 +251,101 @@ static bool choisirRendu()
   const QString reglage = reglageMachine("MMAIL_RENDU", QStringLiteral("Rendu")).toLower();
   const bool materiel = reglage == QStringLiteral("materiel") || reglage == QStringLiteral("matériel");
   const bool logiciel = reglage == QStringLiteral("logiciel") || (!materiel && sansCarteGraphique());
-  if (logiciel)
+  if (logiciel) {
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
-  return logiciel;
+    return true;
+  }
+  // MMAIL_RENDU_SECOURS=1 (essais) : comme si la carte refusait OpenGL, pour
+  // voir le bandeau sans carte en panne.
+  if (qgetenv("MMAIL_RENDU_SECOURS") != "1" && !openGlEnPanne())
+    return false;
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+  *secours = motifSecours();
+  qWarning("rendu : la carte graphique refuse OpenGL, MMail passe au moteur logiciel (motif : %s)",
+           qUtf8Printable(secours->value(QStringLiteral("motif")).toString()));
+  return true;
+}
+
+/// Vrai si la carte graphique refuse OpenGL. L'essai est celui que fait Qt
+/// Quick avant d'afficher sa première fenêtre (QRhiGles2) : un contexte créé
+/// au format par défaut, puis rendu courant sur une surface hors écran. Fait
+/// seulement sur un bureau réel (xcb, wayland), quand Qt Quick prendra
+/// OpenGL : les contrôles de fabrication et les captures tournent sur la
+/// plateforme hors écran, que ce garde ne doit pas changer ; Windows prend
+/// Direct3D. Quelques millisecondes au démarrage.
+static bool openGlEnPanne()
+{
+#if QT_CONFIG(opengl) && !defined(Q_OS_ANDROID)
+  const QString plateforme = QGuiApplication::platformName();
+  if (plateforme != QStringLiteral("xcb") && !plateforme.startsWith(QStringLiteral("wayland")))
+    return false;
+  if (QQuickWindow::graphicsApi() != QSGRendererInterface::OpenGL)
+    return false;
+  QOffscreenSurface surface;
+  surface.setFormat(QSurfaceFormat::defaultFormat());
+  surface.create();
+  QOpenGLContext contexte;
+  contexte.setFormat(QSurfaceFormat::defaultFormat());
+  if (!contexte.create() || !contexte.makeCurrent(&surface))
+    return true;
+  contexte.doneCurrent();
+#endif
+  return false;
+}
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+/// Pilote NVIDIA sous Linux : version du module chargé dans le noyau
+/// (/proc/driver/nvidia/version : « … Kernel Module  580.178.04  … », ou
+/// « … Open Kernel Module for x86_64  580.95.05  … ») et version de la
+/// bibliothèque OpenGL installée, que porte le fichier pointé par
+/// libGLX_nvidia.so.0. Elles doivent être identiques : après une mise à jour
+/// du pilote, l'ancien module reste chargé jusqu'au redémarrage, et le noyau
+/// refuse toute nouvelle application graphique (« NVRM: API mismatch »).
+/// Vides si le pilote n'est pas là.
+static void versionsNvidia(QString* chargee, QString* installee)
+{
+  QFile module(QStringLiteral("/proc/driver/nvidia/version"));
+  if (module.open(QIODevice::ReadOnly)) {
+    static const QRegularExpression version(QStringLiteral(R"(Module.*?\s(\d+\.\d+(?:\.\d+)?)\s)"));
+    // readAll et non readLine : un fichier de /proc annonce une taille nulle.
+    const auto trouve = version.match(QString::fromLatin1(module.readAll()));
+    if (trouve.hasMatch())
+      *chargee = trouve.captured(1);
+  }
+  const QString prefixe = QStringLiteral("libGLX_nvidia.so.");
+  for (const char* dossier : {"/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib"}) {
+    const QString cible =
+      QFileInfo(QString::fromLatin1(dossier) + QStringLiteral("/libGLX_nvidia.so.0")).canonicalFilePath();
+    const QString nom = QFileInfo(cible).fileName();
+    if (nom.startsWith(prefixe) && nom != prefixe + QLatin1Char('0')) {
+      *installee = nom.mid(prefixe.size());
+      return;
+    }
+  }
+}
+#endif
+
+/// Pourquoi la carte graphique refuse OpenGL, pour le bandeau de l'interface :
+/// « pilote » (pilote NVIDIA mis à jour, l'ancien encore chargé ; versions
+/// dans « installee » et « chargee »), « redemarrage » (une mise à jour du
+/// système attend le redémarrage, /run/reboot-required de Debian et Ubuntu),
+/// sinon « carte ».
+static QVariantMap motifSecours()
+{
+  QVariantMap motif{{QStringLiteral("motif"), QStringLiteral("carte")}};
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+  QString chargee, installee;
+  versionsNvidia(&chargee, &installee);
+  if (!chargee.isEmpty() && !installee.isEmpty() && chargee != installee) {
+    motif.insert(QStringLiteral("motif"), QStringLiteral("pilote"));
+    motif.insert(QStringLiteral("chargee"), chargee);
+    motif.insert(QStringLiteral("installee"), installee);
+  } else if (QFile::exists(QStringLiteral("/run/reboot-required"))
+             || QFile::exists(QStringLiteral("/var/run/reboot-required"))) {
+    motif.insert(QStringLiteral("motif"), QStringLiteral("redemarrage"));
+  }
+#endif
+  return motif;
 }
 
 /// Moteur de polices sous Windows. Qt 6.8 lit les polices du système par
@@ -491,7 +597,8 @@ int main(int argc, char* argv[])
   if (!tailleCache.isEmpty())
     qputenv("MMAIL_TAILLE_CACHE", tailleCache.toUtf8());
   // Avant la première fenêtre : le moteur de rendu ne change plus ensuite.
-  const bool renduLogiciel = choisirRendu();
+  QVariantMap renduSecours;
+  const bool renduLogiciel = choisirRendu(&renduSecours);
 
   // Système du poste et sa version, que le noyau donne au serveur IMAP en se
   // présentant (commande ID) : Qt les nomme sur toutes les cibles, Rust non.
@@ -608,6 +715,9 @@ int main(int argc, char* argv[])
                                            QString::fromLatin1(qVersion()));
   // De même pour le moteur de rendu choisi (cf. choisirRendu).
   engine.rootContext()->setContextProperty(QStringLiteral("renduLogiciel"), renduLogiciel);
+  // Carte graphique en panne : le motif, que le bandeau du rendu explique
+  // (vide sinon, cf. choisirRendu).
+  engine.rootContext()->setContextProperty(QStringLiteral("renduSecours"), renduSecours);
   // Commodité de développement : des variables d'environnement ouvrent une ou
   // deux sessions au démarrage, ce qui permet de saisir l'interface en image
   // sans personne devant l'écran. Rien n'est lu si elles sont absentes.

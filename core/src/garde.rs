@@ -51,6 +51,16 @@ impl Garde {
                         std::fs::create_dir_all(parent).map_err(|e| format!("{} : {e}", parent.display()))?;
                     }
                     std::fs::copy(&chemin, &copie).map_err(|e| format!("{} : {e}", chemin.display()))?;
+                    // Une pièce ouverte est en lecture seule (0.7.10) : sa copie
+                    // ne l'est pas, pour s'effacer avec la rédaction.
+                    if let Ok(meta) = std::fs::metadata(&copie) {
+                        let mut permissions = meta.permissions();
+                        if permissions.readonly() {
+                            #[allow(clippy::permissions_set_readonly_false)]
+                            permissions.set_readonly(false);
+                            let _ = std::fs::set_permissions(&copie, permissions);
+                        }
+                    }
                 }
                 *piece = Value::String(copie.to_string_lossy().into_owned());
             }

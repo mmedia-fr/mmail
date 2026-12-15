@@ -37,8 +37,9 @@ const NOM_REGISTRE: &str = "pieces-ouvertes.json";
 /// sous ce verrou.
 static REGISTRE: Mutex<()> = Mutex::new(());
 
-/// Écart toléré entre création et modification d'une copie écrite par une
-/// version d'avant le registre : elle est écrite d'un trait.
+/// Écart toléré entre la création du dossier d'une copie écrite par une
+/// version d'avant le registre et la date de modification de la copie :
+/// MMail crée le dossier et y écrit la pièce d'un trait.
 const ECART_COPIE: Duration = Duration::from_secs(2);
 
 /// Ce que MMail garde d'une copie qu'il a écrite.
@@ -244,12 +245,15 @@ fn fichiers_de(dossier: &Path, liste: &mut Vec<PathBuf>) {
 }
 
 /// Copie écrite par une version d'avant le registre, que rien n'a touchée :
-/// créée et modifiée dans le même instant.
-fn copie_ancienne_intacte(fichier: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(fichier) else {
-        return false;
-    };
-    match (meta.created(), meta.modified()) {
+/// datée de la création de son dossier, que MMail crée juste avant de l'y
+/// écrire. La date de création du fichier ne dit rien : un tableur qui
+/// enregistre en remplaçant le fichier (fichier temporaire renommé) lui en
+/// donne une neuve, égale à sa date de modification — constaté au banc.
+fn copie_ancienne_intacte(dossier: &Path, fichier: &Path) -> bool {
+    match (
+        std::fs::metadata(dossier).and_then(|m| m.created()),
+        std::fs::metadata(fichier).and_then(|m| m.modified()),
+    ) {
         (Ok(cree), Ok(modifie)) => {
             let ecart = modifie.duration_since(cree).or_else(|e| Ok::<_, ()>(e.duration())).unwrap_or_default();
             ecart <= ECART_COPIE
@@ -308,13 +312,13 @@ fn trier(racine: &Path, registre: &Registre) -> Tri {
         }
         let inscrits: Vec<&PathBuf> =
             fichiers.iter().filter(|f| relatif(racine, f).is_some_and(|c| registre.contains_key(&c))).collect();
-        // Dossier écrit avant le registre : la copie de MMail est le premier
-        // fichier créé ; tout autre fichier y a été ajouté depuis.
+        // Dossier écrit avant le registre : la copie de MMail est le fichier
+        // daté le plus tôt ; tout autre fichier y a été ajouté depuis.
         let premier = if inscrits.is_empty() {
             fichiers
                 .iter()
                 .filter(|f| !fichier_office(&f.file_name().unwrap_or_default().to_string_lossy()))
-                .min_by_key(|f| std::fs::metadata(f).and_then(|m| m.created()).unwrap_or(SystemTime::now()))
+                .min_by_key(|f| std::fs::metadata(f).and_then(|m| m.modified()).unwrap_or(SystemTime::now()))
                 .cloned()
         } else {
             None
@@ -326,7 +330,7 @@ fn trier(racine: &Path, registre: &Registre) -> Tri {
             } else if let Some(attendu) = relatif(racine, &f).and_then(|c| registre.get(&c)) {
                 empreinte(&f).as_ref() == Some(attendu)
             } else {
-                premier.as_ref() == Some(&f) && copie_ancienne_intacte(&f)
+                premier.as_ref() == Some(&f) && copie_ancienne_intacte(&chemin, &f)
             };
             if intacte {
                 tri.effacer.push(f);
@@ -698,18 +702,28 @@ mod tests {
         std::fs::write(racine.join("1-5-2/devis.xlsx"), b"vierge").unwrap();
         std::thread::sleep(Duration::from_millis(50));
         std::fs::write(racine.join("1-5-2/devis rempli.xlsx"), b"saisie").unwrap();
+        // Copie remplacée par le tableur à l'enregistrement : fichier neuf,
+        // dont la date de création suit la date de modification.
+        std::fs::create_dir_all(racine.join("1-5-3")).unwrap();
+        std::fs::write(racine.join("1-5-3/tableau.xlsx"), b"vierge").unwrap();
+        std::fs::remove_file(racine.join("1-5-3/tableau.xlsx")).unwrap();
+        modifier(&racine.join("1-5-3/tableau.xlsx"), b"saisie");
         let gardees = menage(&racine);
         let mut noms: Vec<String> =
             gardees.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
         noms.sort();
         // Où la date de création manque, tout reste : on ne juge que si on sait.
-        if std::fs::metadata(racine.join("1-5-2/devis.xlsx")).is_ok_and(|m| m.created().is_ok()) {
-            assert_eq!(noms, vec!["devis rempli.xlsx".to_string(), "releve.xlsx".to_string()]);
+        if std::fs::metadata(racine.join("1-5-2")).is_ok_and(|m| m.created().is_ok()) {
+            assert_eq!(
+                noms,
+                vec!["devis rempli.xlsx".to_string(), "releve.xlsx".to_string(), "tableau.xlsx".to_string()]
+            );
             assert!(!racine.join("1-5-0").exists());
             assert!(!racine.join("1-5-2/devis.xlsx").exists());
         } else {
             assert!(noms.contains(&"releve.xlsx".to_string()));
             assert!(noms.contains(&"devis rempli.xlsx".to_string()));
+            assert!(noms.contains(&"tableau.xlsx".to_string()));
         }
         nettoyer(&racine);
     }

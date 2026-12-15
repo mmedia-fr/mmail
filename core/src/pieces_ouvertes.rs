@@ -126,11 +126,8 @@ pub fn proteger(racine: &Path, fichier: &Path) -> Result<(), String> {
 /// écrit ses copies. Sans effet hors de Windows : les droits d'un dossier
 /// Unix ne distinguent pas fichiers et sous-dossiers.
 pub fn fermer_racine(racine: &Path) -> Result<(), String> {
-    // Une racine restée là garde ses fichiers modifiés, et déjà son refus si
-    // cette version l'a créée : un second refus ne ferait que s'ajouter.
-    if racine.exists() {
-        return Ok(());
-    }
+    // Une racine déjà là, écrite par une version d'avant, reçoit aussi son
+    // refus ; posé de nouveau, il se fond dans le premier (SetEntriesInAclW).
     std::fs::create_dir_all(racine).map_err(|e| format!("{} : {e}", racine.display()))?;
     if cfg!(windows) {
         fermer_dossier(racine, false)
@@ -632,6 +629,21 @@ mod tests {
         let fichier = copie(&racine, "1-7-2", "releve.xlsx", b"vierge");
         assert!(fichier.exists());
         assert!(menage(&racine).is_empty());
+        nettoyer(&racine);
+    }
+
+    /// Chaque démarrage referme la racine : le refus ne s'empile pas.
+    #[test]
+    #[cfg(windows)]
+    fn racine_refermee_sans_empiler_les_refus() {
+        let racine = racine_d_essai("refus");
+        fermer_racine(&racine).unwrap();
+        fermer_racine(&racine).unwrap();
+        fermer_racine(&racine).unwrap();
+        let sortie = std::process::Command::new("icacls").arg(&racine).output().unwrap();
+        let texte = String::from_utf8_lossy(&sortie.stdout);
+        let refus = texte.lines().filter(|l| l.contains("(DENY)")).count();
+        assert_eq!(refus, 1, "{texte}");
         nettoyer(&racine);
     }
 

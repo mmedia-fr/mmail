@@ -9689,8 +9689,15 @@ fn ecrire_piece_de(
             if pour_ouvrir && crate::index::ouverture_risquee(&nom) {
                 return Err(format!("{nom} est un programme ou un script : enregistrez-le plutôt que de l'ouvrir"));
             }
-            // Une copie ouverte n'est jamais réécrite : rouverte, la pièce
-            // prend un dossier neuf (0.7.10).
+            // Une copie ouverte n'est jamais réécrite (0.7.10) : rouverte, la
+            // pièce reprend sa copie restée intacte, que le logiciel qui
+            // l'affiche déjà ramène au premier plan, sinon prend un dossier
+            // neuf.
+            if pour_ouvrir {
+                if let Some(copie) = crate::pieces_ouvertes::copie_intacte(dossier, &nom, &contenu) {
+                    return Ok(copie);
+                }
+            }
             let dossier =
                 if pour_ouvrir { crate::pieces_ouvertes::dossier_libre(dossier) } else { dossier.to_path_buf() };
             std::fs::create_dir_all(&dossier).map_err(|x| format!("{} : {x}", dossier.display()))?;
@@ -12274,10 +12281,11 @@ mod tests {
         assert_eq!(duree_lisible(Duration::from_secs(330)), "5 min 30 s");
     }
 
-    /// Une pièce ouverte (0.7.10) : écrite en lecture seule, dans un dossier
-    /// neuf à chaque ouverture — une copie déjà là a pu être modifiée et n'est
-    /// jamais réécrite — ; une pièce à joindre reste modifiable ; le ménage du
-    /// démarrage efface les copies intactes et garde la copie modifiée.
+    /// Une pièce ouverte (0.7.10) : écrite en lecture seule ; rouverte, elle
+    /// reprend sa copie restée intacte, et prend un dossier neuf si celle-ci a
+    /// été modifiée — une copie déjà là n'est jamais réécrite — ; une pièce à
+    /// joindre reste modifiable ; le ménage du démarrage efface les copies
+    /// intactes et garde la copie modifiée.
     #[test]
     fn piece_ouverte_protegee_puis_menage() {
         let brut: &[u8] = b"From: a@exemple.fr\r\nSubject: Releve\r\nMIME-Version: 1.0\r\n\
@@ -12291,28 +12299,31 @@ Content-Disposition: attachment; filename=\"releve.xlsx\"\r\nContent-Transfer-En
         let indice = crate::index::pieces_jointes(brut)[0].indice;
         let travail = dossier_travail_piece(&index, 1, 7, indice, false);
         let premiere = ecrire_piece_de(brut, indice, None, &travail, true).unwrap();
-        let seconde = ecrire_piece_de(brut, indice, None, &travail, true).unwrap();
         assert_eq!(premiere.parent().unwrap(), travail);
-        assert_ne!(premiere.parent(), seconde.parent());
-        for f in [&premiere, &seconde] {
-            assert!(std::fs::metadata(f).unwrap().permissions().readonly(), "{f:?}");
-            assert_eq!(std::fs::read(f).unwrap(), b"PK\x03\x04\x14");
-        }
+        assert!(std::fs::metadata(&premiere).unwrap().permissions().readonly());
+        assert_eq!(std::fs::read(&premiere).unwrap(), b"PK\x03\x04\x14");
+        // Rouverte intacte : la même copie.
+        assert_eq!(ecrire_piece_de(brut, indice, None, &travail, true).unwrap(), premiere);
         let jointe = ecrire_piece_de(brut, indice, None, &dossier_travail_piece(&index, 1, 7, indice, true), false).unwrap();
         assert!(!std::fs::metadata(&jointe).unwrap().permissions().readonly());
-        // Le tableur passe outre la lecture seule et enregistre la seconde copie.
-        let mut permissions = std::fs::metadata(&seconde).unwrap().permissions();
+        // Le tableur passe outre la lecture seule et enregistre la copie ;
+        // rouverte, la pièce prend un dossier neuf.
+        let mut permissions = std::fs::metadata(&premiere).unwrap().permissions();
         #[allow(clippy::permissions_set_readonly_false)]
         permissions.set_readonly(false);
-        std::fs::set_permissions(&seconde, permissions).unwrap();
-        std::fs::write(&seconde, b"saisie").unwrap();
+        std::fs::set_permissions(&premiere, permissions).unwrap();
+        std::fs::write(&premiere, b"saisie").unwrap();
+        let seconde = ecrire_piece_de(brut, indice, None, &travail, true).unwrap();
+        assert_ne!(premiere.parent(), seconde.parent());
+        assert!(std::fs::metadata(&seconde).unwrap().permissions().readonly());
+        assert_eq!(std::fs::read(&seconde).unwrap(), b"PK\x03\x04\x14");
         let racine = dossier_pieces(&index);
         let gardees = crate::pieces_ouvertes::menage(&racine);
-        assert_eq!(gardees, vec![seconde.clone()]);
-        assert!(!premiere.exists());
+        assert_eq!(gardees, vec![premiere.clone()]);
+        assert!(!seconde.exists());
         assert!(!jointe.exists());
-        assert_eq!(std::fs::read(&seconde).unwrap(), b"saisie");
-        let _ = crate::pieces_ouvertes::abandonner(&racine, &seconde);
+        assert_eq!(std::fs::read(&premiere).unwrap(), b"saisie");
+        let _ = crate::pieces_ouvertes::abandonner(&racine, &premiere);
         let _ = std::fs::remove_dir_all(&profil);
     }
 

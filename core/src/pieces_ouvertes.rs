@@ -84,7 +84,8 @@ fn empreinte(fichier: &Path) -> Option<(u64, u128)> {
 
 /// Dossier d'une copie à ouvrir : `base` s'il n'existe pas encore, sinon
 /// `base-2`, `base-3`… Une copie déjà écrite n'est jamais réécrite : elle a pu
-/// être modifiée, et le ménage du démarrage en décidera.
+/// être modifiée, et le ménage du démarrage en décidera. Restée intacte, elle
+/// sert de nouveau (`copie_intacte`).
 pub fn dossier_libre(base: &Path) -> PathBuf {
     if !base.exists() {
         return base.to_path_buf();
@@ -94,6 +95,32 @@ pub fn dossier_libre(base: &Path) -> PathBuf {
         .map(|n| base.with_file_name(format!("{nom}-{n}")))
         .find(|candidat| !candidat.exists())
         .expect("un nom libre")
+}
+
+/// Copie déjà écrite d'une pièce qu'on rouvre, sous `base`, `base-2`,
+/// `base-3`…, si elle est restée telle que MMail l'a écrite : inscrite au
+/// registre, inchangée depuis, du même nom et du même contenu. La rouvrir
+/// telle quelle ramène au premier plan le logiciel qui l'affiche déjà ; une
+/// seconde copie du même nom, Excel refuse de l'ouvrir à côté de la première.
+pub fn copie_intacte(base: &Path, nom: &str, contenu: &[u8]) -> Option<PathBuf> {
+    let racine = base.parent()?;
+    let prefixe = base.file_name()?.to_string_lossy().into_owned();
+    let registre = {
+        let _verrou = REGISTRE.lock().unwrap_or_else(|e| e.into_inner());
+        lire_registre(racine)
+    };
+    registre.iter().find_map(|(cle, marque)| {
+        let (dossier, fichier) = cle.split_once('/')?;
+        let suffixe = dossier.strip_prefix(prefixe.as_str())?;
+        let meme_piece = suffixe.is_empty()
+            || suffixe.strip_prefix('-').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        if !meme_piece || fichier != nom || marque.0 != contenu.len() as u64 {
+            return None;
+        }
+        let chemin = racine.join(dossier).join(fichier);
+        let intacte = empreinte(&chemin) == Some(*marque) && std::fs::read(&chemin).ok().as_deref() == Some(contenu);
+        intacte.then_some(chemin)
+    })
 }
 
 /// Après l'écriture d'une copie à ouvrir, sous `racine` : l'inscrit au
@@ -577,7 +604,7 @@ mod tests {
 
     #[test]
     fn noms_des_dossiers() {
-        assert!(dossier_ouverture("1-17890-2"));
+        assert!(dossier_ouverture("1-4521-2"));
         assert!(dossier_ouverture("12-7-0-3"));
         assert!(!dossier_ouverture("joindre-1-7-0"));
         assert!(!dossier_ouverture("1-7"));
@@ -586,7 +613,29 @@ mod tests {
         assert!(dossier_interne("collees"));
         assert!(dossier_interne("redaction-1-17903-1797253799"));
         assert!(dossier_interne("message-1-3-12"));
-        assert!(!dossier_interne("1-17890-2"));
+        assert!(!dossier_interne("1-4521-2"));
+    }
+
+    #[test]
+    fn piece_rouverte_reprend_sa_copie_intacte() {
+        let racine = racine_d_essai("reprise");
+        let base = racine.join("1-7-2");
+        assert_eq!(copie_intacte(&base, "releve.xlsx", b"vierge"), None);
+        let a = copie(&racine, "1-7-2", "releve.xlsx", b"vierge");
+        // La pièce voisine 1-7-20 porte le même nom et le même contenu.
+        let voisine = copie(&racine, "1-7-20", "releve.xlsx", b"vierge");
+        assert_eq!(copie_intacte(&base, "releve.xlsx", b"vierge"), Some(a.clone()));
+        assert_eq!(copie_intacte(&racine.join("1-7-20"), "releve.xlsx", b"vierge"), Some(voisine));
+        assert_eq!(copie_intacte(&base, "releve.xlsx", b"autre!"), None);
+        assert_eq!(copie_intacte(&base, "autre.xlsx", b"vierge"), None);
+        // Modifiée, elle ne sert plus : la pièce prend un dossier neuf, qui
+        // sert à son tour.
+        modifier(&a, b"saisie");
+        assert_eq!(copie_intacte(&base, "releve.xlsx", b"vierge"), None);
+        let b = copie(&racine, "1-7-2", "releve.xlsx", b"vierge");
+        assert_eq!(b.parent().unwrap().file_name().unwrap(), "1-7-2-2");
+        assert_eq!(copie_intacte(&base, "releve.xlsx", b"vierge"), Some(b));
+        nettoyer(&racine);
     }
 
     #[test]

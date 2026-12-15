@@ -1558,7 +1558,7 @@ QtObject {
                       ["dlgRestauration", dlgRestauration], ["dlgAPropos", dlgAPropos], ["dlgCompte", dlgCompte],
                       ["dlgNouveauDossier", dlgNouveauDossier], ["dlgRenommerDossier", dlgRenommerDossier],
                       ["dlgConsentement", dlgConsentement],
-                      ["dlgOuvrirAvec", dlgOuvrirAvec], ["dlgLogiciels", dlgLogiciels], ["dlgExpediteursConfiance", dlgExpediteursConfiance], ["dlgReprise", dlgReprise],
+                      ["dlgOuvrirAvec", dlgOuvrirAvec], ["dlgLogiciels", dlgLogiciels], ["dlgExpediteursConfiance", dlgExpediteursConfiance], ["dlgReprise", dlgReprise], ["dlgPiecesModifiees", dlgPiecesModifiees],
                       ["dlgLien", dlgLien], ["dlgViderDossier", dlgViderDossier], ["popupRappels", popupRappels],
                       ["menuComptes", menuComptes], ["menuReglages", menuReglages], ["menuAffichage", menuAffichage], ["menuPiece", menuPiece],
                       ["menuMessage", menuMessage], ["menuDossier", menuDossier], ["menuCompte", menuCompte]]

@@ -926,6 +926,26 @@ pub mod qobject {
         #[cxx_name = "redactionsGardees"]
         fn redactions_gardees(&self) -> QString;
 
+        /// Fichiers modifiés ou ajoutés dans le dossier de travail des pièces
+        /// jointes ouvertes, que le ménage du démarrage a gardés (0.7.10), en
+        /// JSON : tableau de `{chemin, nom, taille, modifie}` (secondes Unix).
+        #[qinvokable]
+        #[cxx_name = "piecesModifiees"]
+        fn pieces_modifiees(&self) -> QString;
+
+        /// Enregistre un fichier de `piecesModifiees` à l'emplacement choisi
+        /// (URL rendue par le dialogue d'enregistrement), puis le retire du
+        /// dossier de travail. Rend le motif d'un échec, vide sinon.
+        #[qinvokable]
+        #[cxx_name = "sortirPieceModifiee"]
+        fn sortir_piece_modifiee(&self, chemin: &QString, url: &QString) -> QString;
+
+        /// Efface un fichier de `piecesModifiees`, à la demande de
+        /// l'utilisateur. Rend le motif d'un échec, vide sinon.
+        #[qinvokable]
+        #[cxx_name = "abandonnerPieceModifiee"]
+        fn abandonner_piece_modifiee(&self, chemin: &QString) -> QString;
+
         /// Ce que font les comptes en ce moment (0.6.22), en une phrase pour la
         /// barre d'état — compte, dossier, avancement, durée restante —, ou
         /// une chaîne vide.
@@ -2167,8 +2187,12 @@ impl qobject::Boite {
         match Magasin::ouvrir(&chemin) {
             Ok(magasin) => {
                 // Les pièces jointes ouvertes lors d'une session précédente
-                // n'ont plus à traîner sur le disque.
-                let _ = std::fs::remove_dir_all(dossier_pieces(&chemin));
+                // n'ont plus à traîner sur le disque — sauf un fichier modifié
+                // ou ajouté dans leur dossier, que l'interface proposera
+                // d'enregistrer ailleurs (`piecesModifiees`, 0.7.10).
+                let pieces = dossier_pieces(&chemin);
+                let _ = crate::pieces_ouvertes::menage(&pieces);
+                let _ = crate::pieces_ouvertes::fermer_racine(&pieces);
                 let _ = std::fs::remove_dir_all(dossier_affichage(&chemin));
                 // Messages gardés sur le poste : ce qui est sorti de la fenêtre
                 // d'un mois, puis ce que l'index ne connaît plus. Dans un fil à
@@ -6019,6 +6043,42 @@ impl qobject::Boite {
         QString::from(&serde_json::Value::Array(liste).to_string())
     }
 
+    pub fn pieces_modifiees(&self) -> QString {
+        if self.profil.is_empty() {
+            return QString::from("[]");
+        }
+        QString::from(&crate::pieces_ouvertes::modifiees(&dossier_pieces(&self.profil)).to_string())
+    }
+
+    pub fn sortir_piece_modifiee(&self, chemin: &QString, url: &QString) -> QString {
+        if self.profil.is_empty() {
+            return QString::from("aucun profil ouvert");
+        }
+        let texte = url.to_string();
+        let destination = if texte.starts_with("file:") {
+            QUrl::from(url).to_local_file().map(|c| c.to_string()).unwrap_or_default()
+        } else {
+            texte
+        };
+        if destination.is_empty() {
+            return QString::from("emplacement non reconnu");
+        }
+        let issue = crate::pieces_ouvertes::sortir(
+            &dossier_pieces(&self.profil),
+            Path::new(&chemin.to_string()),
+            Path::new(&destination),
+        );
+        QString::from(&issue.err().unwrap_or_default())
+    }
+
+    pub fn abandonner_piece_modifiee(&self, chemin: &QString) -> QString {
+        if self.profil.is_empty() {
+            return QString::from("aucun profil ouvert");
+        }
+        let issue = crate::pieces_ouvertes::abandonner(&dossier_pieces(&self.profil), Path::new(&chemin.to_string()));
+        QString::from(&issue.err().unwrap_or_default())
+    }
+
     pub fn decrire_fichier(&self, url: &QString) -> QString {
         let texte = url.to_string();
         let chemin = if texte.starts_with("file:") {
@@ -9622,18 +9682,31 @@ fn ecrire_piece_de(
 ) -> Result<PathBuf, String> {
     let (nom, contenu) =
         crate::index::extraire_piece(octets, indice).ok_or_else(|| format!("pièce jointe {indice} introuvable"))?;
+    let a_ouvrir = pour_ouvrir && destination.is_none();
     let fichier = match destination {
         Some(destination) => destination,
         None => {
             if pour_ouvrir && crate::index::ouverture_risquee(&nom) {
                 return Err(format!("{nom} est un programme ou un script : enregistrez-le plutôt que de l'ouvrir"));
             }
-            std::fs::create_dir_all(dossier).map_err(|x| format!("{} : {x}", dossier.display()))?;
+            // Une copie ouverte n'est jamais réécrite : rouverte, la pièce
+            // prend un dossier neuf (0.7.10).
+            let dossier =
+                if pour_ouvrir { crate::pieces_ouvertes::dossier_libre(dossier) } else { dossier.to_path_buf() };
+            std::fs::create_dir_all(&dossier).map_err(|x| format!("{} : {x}", dossier.display()))?;
             dossier.join(&nom)
         }
     };
     std::fs::write(&fichier, &contenu).map_err(|x| format!("{} : {x}", fichier.display()))?;
     marquer_provenance(&fichier);
+    if a_ouvrir {
+        // Lecture seule, dans un dossier qui refuse les nouveaux fichiers :
+        // « Enregistrer » oblige à choisir un emplacement à soi (0.7.10).
+        // Sans protection, la pièce s'ouvre quand même.
+        if let Some(racine) = dossier.parent() {
+            let _ = crate::pieces_ouvertes::proteger(racine, &fichier);
+        }
+    }
     Ok(fichier)
 }
 
@@ -12199,6 +12272,48 @@ mod tests {
         assert_eq!(duree_lisible(Duration::from_secs(45)), "45 s");
         assert_eq!(duree_lisible(Duration::from_secs(300)), "5 min");
         assert_eq!(duree_lisible(Duration::from_secs(330)), "5 min 30 s");
+    }
+
+    /// Une pièce ouverte (0.7.10) : écrite en lecture seule, dans un dossier
+    /// neuf à chaque ouverture — une copie déjà là a pu être modifiée et n'est
+    /// jamais réécrite — ; une pièce à joindre reste modifiable ; le ménage du
+    /// démarrage efface les copies intactes et garde la copie modifiée.
+    #[test]
+    fn piece_ouverte_protegee_puis_menage() {
+        let brut: &[u8] = b"From: a@exemple.fr\r\nSubject: Releve\r\nMIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"XX\"\r\n\r\n--XX\r\nContent-Type: text/plain\r\n\r\nVoir le releve.\r\n\
+--XX\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name=\"releve.xlsx\"\r\n\
+Content-Disposition: attachment; filename=\"releve.xlsx\"\r\nContent-Transfer-Encoding: base64\r\n\r\nUEsDBBQ=\r\n--XX--\r\n";
+        let profil = std::env::temp_dir().join(format!("mmail-piece-ouverte-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&profil);
+        std::fs::create_dir_all(&profil).unwrap();
+        let index = profil.join("index.sqlite").to_string_lossy().into_owned();
+        let indice = crate::index::pieces_jointes(brut)[0].indice;
+        let travail = dossier_travail_piece(&index, 1, 7, indice, false);
+        let premiere = ecrire_piece_de(brut, indice, None, &travail, true).unwrap();
+        let seconde = ecrire_piece_de(brut, indice, None, &travail, true).unwrap();
+        assert_eq!(premiere.parent().unwrap(), travail);
+        assert_ne!(premiere.parent(), seconde.parent());
+        for f in [&premiere, &seconde] {
+            assert!(std::fs::metadata(f).unwrap().permissions().readonly(), "{f:?}");
+            assert_eq!(std::fs::read(f).unwrap(), b"PK\x03\x04\x14");
+        }
+        let jointe = ecrire_piece_de(brut, indice, None, &dossier_travail_piece(&index, 1, 7, indice, true), false).unwrap();
+        assert!(!std::fs::metadata(&jointe).unwrap().permissions().readonly());
+        // Le tableur passe outre la lecture seule et enregistre la seconde copie.
+        let mut permissions = std::fs::metadata(&seconde).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&seconde, permissions).unwrap();
+        std::fs::write(&seconde, b"saisie").unwrap();
+        let racine = dossier_pieces(&index);
+        let gardees = crate::pieces_ouvertes::menage(&racine);
+        assert_eq!(gardees, vec![seconde.clone()]);
+        assert!(!premiere.exists());
+        assert!(!jointe.exists());
+        assert_eq!(std::fs::read(&seconde).unwrap(), b"saisie");
+        let _ = crate::pieces_ouvertes::abandonner(&racine, &seconde);
+        let _ = std::fs::remove_dir_all(&profil);
     }
 
     /// « Joindre à un nouveau message » : chaque message, absent du poste, est

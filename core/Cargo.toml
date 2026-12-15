@@ -84,5 +84,11 @@ rustls-platform-verifier = "0.6"
 [target.'cfg(target_os = "android")'.dependencies]
 webpki-roots = "1"
 
+# Pièces jointes ouvertes (0.7.10) : le dossier de la copie refuse les
+# nouveaux fichiers à l'utilisateur, par une entrée de ses droits NTFS. Déjà
+# tirée par les dépendances, même version.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem"] }
+
 [build-dependencies]
 cxx-qt-build = "0.10"

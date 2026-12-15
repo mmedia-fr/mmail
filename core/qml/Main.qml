@@ -2917,6 +2917,7 @@ ApplicationWindow {
     DialogueIdentite { id: dlgIdentite }
 
     DialogueReprise { id: dlgReprise }
+    DialoguePiecesModifiees { id: dlgPiecesModifiees }
 
     DialogueRestauration { id: dlgRestauration }
 
@@ -5770,6 +5771,23 @@ ApplicationWindow {
         dlgReprise.open()
     }
 
+    /// Fichiers modifiés ou enregistrés dans le dossier de travail des pièces
+    /// jointes, que le démarrage n'a pas effacés (0.7.10) : MMail demande où
+    /// les enregistrer, après la reprise des rédactions si elle est proposée.
+    function proposerPiecesModifiees() {
+        if (Qt.platform.os === "android" || dlgPiecesModifiees.relire() === 0)
+            return
+        if (dlgReprise.visible) {
+            var suite = function() {
+                dlgReprise.closed.disconnect(suite)
+                dlgPiecesModifiees.open()
+            }
+            dlgReprise.closed.connect(suite)
+            return
+        }
+        dlgPiecesModifiees.open()
+    }
+
     /// Un message gardé en attente du réseau par la session précédente : sa
     /// rédaction, cachée, rejoint la boîte d'envoi (0.6.34).
     function remettreEnAttente(g) {
@@ -6845,6 +6863,7 @@ ApplicationWindow {
             return
         rafraichirArborescence()
         Qt.callLater(proposerReprise)
+        Qt.callLater(proposerPiecesModifiees)
         if (releve.disponible && !(typeof identifiantsEssai !== "undefined" && identifiantsEssai && identifiantsEssai.hote))
             releve.programmer(cheminProfil)
         // Session ouverte d'emblée quand l'environnement porte des identifiants

@@ -892,7 +892,9 @@ poste »).
 
 ## Limites connues
 
-- Connexion en **IMAPS (port 993)** seulement ; pas de STARTTLS ni d'OAuth2.
+- Connexion en **IMAPS (port 993)** et envoi en **SMTP sur TLS (port 465)**
+  seulement ; pas de STARTTLS. OAuth2 pour les seuls comptes Microsoft et
+  Google (cf. plus haut) ; les autres comptes se connectent par mot de passe.
 - Le rendu HTML est celui du texte riche de Qt : pas de mise en page par
   feuille de style élaborée. Les tableaux de mise en page à une colonne des
   lettres d'information sont ramenés à des blocs, et une image plus large que

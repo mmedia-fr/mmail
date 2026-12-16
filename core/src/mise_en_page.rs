@@ -175,9 +175,12 @@ fn texte_visible(noeuds: &[Noeud]) -> usize {
         .sum()
 }
 
+/// Élément en cours de lecture : nom, attributs, enfants déjà lus.
+type ElementOuvert = (String, Vec<(String, String)>, Vec<Noeud>);
+
 /// Arbre du HTML, ou `None` s'il n'est pas bien formé.
 fn analyser(html: &str) -> Option<Vec<Noeud>> {
-    let mut pile: Vec<(String, Vec<(String, String)>, Vec<Noeud>)> = vec![(String::new(), Vec::new(), Vec::new())];
+    let mut pile: Vec<ElementOuvert> = vec![(String::new(), Vec::new(), Vec::new())];
     let mut reste = html;
     while let Some(debut) = reste.find('<') {
         if debut > 0 {
@@ -325,9 +328,7 @@ fn transformer(noeud: Noeud, fond: Option<&str>) -> Vec<Noeud> {
 /// sur toute sa hauteur. Une cellule muette garde sa place, vidée.
 fn garder(noeud: Noeud) -> Vec<Noeud> {
     match noeud {
-        Noeud::Element { nom, attributs, enfants }
-            if matches!(nom.as_str(), "tbody" | "thead" | "tfoot" | "tr") =>
-        {
+        Noeud::Element { nom, attributs, enfants } if matches!(nom.as_str(), "tbody" | "thead" | "tfoot" | "tr") => {
             vec![Noeud::Element { nom, attributs, enfants: enfants.into_iter().flat_map(garder).collect() }]
         }
         Noeud::Element { nom, attributs, enfants } if matches!(nom.as_str(), "td" | "th" | "caption") => {
@@ -748,10 +749,7 @@ fn declarations(style: &str) -> impl Iterator<Item = (String, &str)> {
 fn nul(valeur: &str) -> bool {
     let valeur = valeur.trim();
     let valeur = valeur.strip_suffix("!important").unwrap_or(valeur).trim();
-    valeur
-        .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%')
-        .parse::<f32>()
-        .is_ok_and(|v| v == 0.0)
+    valeur.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%').parse::<f32>().is_ok_and(|v| v == 0.0)
 }
 
 /// Cellule sans autre contenu que des blancs, d'au plus `ESPACEUR_MAX` pixels
@@ -767,9 +765,7 @@ fn espaceur(attributs: &[(String, String)], enfants: &[Noeud]) -> bool {
     let basse = valeur("height")
         .into_iter()
         .chain(
-            declarations(valeur("style").unwrap_or(""))
-                .filter(|(propriete, _)| propriete == "height")
-                .map(|(_, v)| v),
+            declarations(valeur("style").unwrap_or("")).filter(|(propriete, _)| propriete == "height").map(|(_, v)| v),
         )
         .any(|hauteur| pixels(hauteur).is_some_and(|h| h <= ESPACEUR_MAX));
     vide && (basse || police_nulle(attributs))
@@ -808,10 +804,9 @@ fn lignes(enfants: &[Noeud]) -> Vec<&Noeud> {
 
 fn cellules(ligne: &Noeud) -> Vec<&Noeud> {
     match ligne {
-        Noeud::Element { enfants, .. } => enfants
-            .iter()
-            .filter(|n| matches!(n, Noeud::Element { nom, .. } if nom == "td" || nom == "th"))
-            .collect(),
+        Noeud::Element { enfants, .. } => {
+            enfants.iter().filter(|n| matches!(n, Noeud::Element { nom, .. } if nom == "td" || nom == "th")).collect()
+        }
         Noeud::Texte(_) => Vec::new(),
     }
 }
@@ -980,10 +975,7 @@ mod tests {
         // L'intérieur s'aplatit, l'extérieur reste.
         let html = "<table><tbody><tr><td><table><tbody><tr><td>x</td></tr></tbody></table></td>\
                     <td>y</td></tr></tbody></table>";
-        assert_eq!(
-            aplatir(html),
-            "<table><tbody><tr><td><div><div>x</div></div></td><td>y</td></tr></tbody></table>"
-        );
+        assert_eq!(aplatir(html), "<table><tbody><tr><td><div><div>x</div></div></td><td>y</td></tr></tbody></table>");
     }
 
     #[test]
@@ -1205,7 +1197,9 @@ mod tests {
         // pas une grille.
         let bleu = "<table><tbody><tr><td style=\"border:1px solid #4472C4\">a</td>\
                     <td style=\"border-top:1px solid #4472C4\">b</td></tr></tbody></table>";
-        assert!(aplatir(bleu).contains("border=\"1\" cellspacing=\"0\" style=\"border-collapse:collapse;border-style:solid;border-color:#4472C4\""));
+        assert!(aplatir(bleu).contains(
+            "border=\"1\" cellspacing=\"0\" style=\"border-collapse:collapse;border-style:solid;border-color:#4472C4\""
+        ));
         // Une liste dont les lignes sont soulignées d'un filet (avis de
         // Microsoft) non plus : il y faut des traits dans les deux sens.
         for sans in [
@@ -1235,8 +1229,14 @@ mod tests {
     /// sélection à la souris d'une référence presque impossible.
     #[test]
     fn retraits_des_cellules_en_pixels() {
-        assert_eq!(retraits_en_pixels("padding:0cm 5.4pt 0cm 5.4pt;height:1.0cm"), "padding:0px 7px 0px 7px;height:1.0cm");
-        assert_eq!(retraits_en_pixels("padding-left: 3.5pt;padding-right:0.1in"), "padding-left:5px;padding-right:10px");
+        assert_eq!(
+            retraits_en_pixels("padding:0cm 5.4pt 0cm 5.4pt;height:1.0cm"),
+            "padding:0px 7px 0px 7px;height:1.0cm"
+        );
+        assert_eq!(
+            retraits_en_pixels("padding-left: 3.5pt;padding-right:0.1in"),
+            "padding-left:5px;padding-right:10px"
+        );
         assert_eq!(retraits_en_pixels("padding:0 2mm"), "padding:0px 8px");
         assert_eq!(retraits_en_pixels("PADDING:1pc !important"), "PADDING:16px !important");
         assert_eq!(retraits_en_pixels("padding:4px 8px"), "padding:4px 8px");

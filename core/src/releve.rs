@@ -151,25 +151,35 @@ pub fn relever(index: &str, secrets: &HashMap<String, String>, etat: &Etat, vu: 
             Some(r) => Some((r.uidvalidity, r.uid)),
             None => magasin.reception(compte.id).unwrap_or(None),
         };
-        let issue = Client::connecter(&compte.hote, compte.port)
-            .and_then(|mut client| {
-                authentifier(&mut client, compte, secret)?;
-                let r = relever_boite(&mut client, reception, repere);
-                client.fermer();
-                r
-            });
+        let issue = Client::connecter(&compte.hote, compte.port).and_then(|mut client| {
+            authentifier(&mut client, compte, secret)?;
+            let r = relever_boite(&mut client, reception, repere);
+            client.fermer();
+            r
+        });
         match issue {
             Ok((nombre, messages, neuf)) => {
                 bilan.etat.insert(cle.clone(), neuf);
                 if nombre > 0 {
-                    bilan.comptes.push(Arrivees { cle, adresse: compte.adresse.clone(), nombre, messages, echec: String::new() });
+                    bilan.comptes.push(Arrivees {
+                        cle,
+                        adresse: compte.adresse.clone(),
+                        nombre,
+                        messages,
+                        echec: String::new(),
+                    });
                 }
             }
             Err(e) => {
                 if let Some(r) = repere {
                     bilan.etat.insert(cle.clone(), r);
                 }
-                bilan.comptes.push(Arrivees { cle, adresse: compte.adresse.clone(), echec: e.to_string(), ..Default::default() });
+                bilan.comptes.push(Arrivees {
+                    cle,
+                    adresse: compte.adresse.clone(),
+                    echec: e.to_string(),
+                    ..Default::default()
+                });
             }
         }
     }
@@ -204,7 +214,11 @@ pub fn seuil(uidvalidity: u32, reception: Option<(u32, u32)>, repere: Option<Rep
 /// et le repère suivant. Nombre nul quand rien n'est arrivé depuis la relève
 /// précédente (ou seulement des messages déjà lus ailleurs) : la
 /// notification en place reste telle quelle.
-fn relever_boite(client: &mut Client, reception: Option<(u32, u32)>, repere: Option<Repere>) -> Result<(usize, Vec<Nouveau>, Repere), Erreur> {
+fn relever_boite(
+    client: &mut Client,
+    reception: Option<(u32, u32)>,
+    repere: Option<Repere>,
+) -> Result<(usize, Vec<Nouveau>, Repere), Erreur> {
     let etat = client.examiner("INBOX")?;
     let haut = etat.uid_next.saturating_sub(1);
     let Some(seuil) = seuil(etat.uid_validity, reception, repere) else {
@@ -219,11 +233,8 @@ fn relever_boite(client: &mut Client, reception: Option<(u32, u32)>, repere: Opt
     // Depuis ce que MMail a montré, ou à défaut le dernier signalé.
     let montre = reception.filter(|&(v, uid)| v == etat.uid_validity && uid > 0).map(|(_, uid)| uid);
     let depuis = montre.unwrap_or(seuil).min(seuil);
-    let mut non_lus: Vec<u32> = client
-        .chercher_non_lus(depuis.saturating_add(1))?
-        .into_iter()
-        .filter(|&uid| uid > depuis)
-        .collect();
+    let mut non_lus: Vec<u32> =
+        client.chercher_non_lus(depuis.saturating_add(1))?.into_iter().filter(|&uid| uid > depuis).collect();
     neuf.uid = if etat.uid_next != 0 { haut.max(seuil) } else { non_lus.iter().copied().fold(seuil, u32::max) };
     if !non_lus.iter().any(|&uid| uid > seuil) {
         return Ok((0, Vec::new(), neuf));
@@ -232,7 +243,7 @@ fn relever_boite(client: &mut Client, reception: Option<(u32, u32)>, repere: Opt
     let detail: Vec<String> = non_lus.iter().take(PLAFOND).map(u32::to_string).collect();
     let mut entetes = client.entetes(&detail.join(","))?;
     entetes.retain(|e| non_lus.contains(&e.uid));
-    entetes.sort_by(|a, b| b.uid.cmp(&a.uid));
+    entetes.sort_by_key(|a| std::cmp::Reverse(a.uid));
     let messages = entetes
         .iter()
         .map(|e| {
@@ -294,7 +305,12 @@ mod interface {
     /// première fois), `vu` le dernier noté par MMail (`{}` sans). Rend le
     /// bilan, ou `{"erreur": …}`.
     #[no_mangle]
-    pub extern "C" fn mmail_releve(index: *const c_char, secrets: *const c_char, etat: *const c_char, vu: *const c_char) -> *mut c_char {
+    pub extern "C" fn mmail_releve(
+        index: *const c_char,
+        secrets: *const c_char,
+        etat: *const c_char,
+        vu: *const c_char,
+    ) -> *mut c_char {
         let (index, secrets, etat, vu) = (texte(index), texte(secrets), texte(etat), texte(vu));
         let r = std::panic::catch_unwind(|| {
             let secrets: HashMap<String, String> = serde_json::from_str(&secrets).unwrap_or_default();
@@ -354,7 +370,11 @@ mod tests {
     fn premiere_releve_pose_le_seuil() {
         let (mut client, journal) = session(
             "IMAP4rev1",
-            vec![echange("EXAMINE \"INBOX\"", "* 12 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 44] x\r\n", "OK [READ-ONLY] fait")],
+            vec![echange(
+                "EXAMINE \"INBOX\"",
+                "* 12 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 44] x\r\n",
+                "OK [READ-ONLY] fait",
+            )],
         );
         let (nombre, messages, neuf) = relever_boite(&mut client, None, None).unwrap();
         assert_eq!((nombre, messages.len()), (0, 0));
@@ -366,7 +386,11 @@ mod tests {
     fn rien_de_neuf_sans_fetch() {
         let (mut client, journal) = session(
             "IMAP4rev1",
-            vec![echange("EXAMINE \"INBOX\"", "* 12 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 44] x\r\n", "OK fait")],
+            vec![echange(
+                "EXAMINE \"INBOX\"",
+                "* 12 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 44] x\r\n",
+                "OK fait",
+            )],
         );
         let (nombre, _, neuf) = relever_boite(&mut client, Some((7, 43)), None).unwrap();
         assert_eq!(nombre, 0);
@@ -379,7 +403,11 @@ mod tests {
         let (mut client, journal) = session(
             "IMAP4rev1",
             vec![
-                echange("EXAMINE \"INBOX\"", "* 2 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 44] x\r\n", "OK fait"),
+                echange(
+                    "EXAMINE \"INBOX\"",
+                    "* 2 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 44] x\r\n",
+                    "OK fait",
+                ),
                 // 43 est lu (sur un autre appareil) : le serveur ne rend que 42.
                 echange("UID SEARCH UNSEEN UID 42:*", "* SEARCH 42\r\n", "OK fait"),
                 echange("UID FETCH 42 ", &fetch(1, 42, "", "Jean Dupont <jean@exemple.fr>", "Devis"), "OK fait"),
@@ -400,16 +428,26 @@ mod tests {
         let (mut client, journal) = session(
             "IMAP4rev1",
             vec![
-                echange("EXAMINE \"INBOX\"", "* 4 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 45] x\r\n", "OK fait"),
+                echange(
+                    "EXAMINE \"INBOX\"",
+                    "* 4 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 45] x\r\n",
+                    "OK fait",
+                ),
                 echange("UID SEARCH UNSEEN UID 41:*", "* SEARCH 41 43 44\r\n", "OK fait"),
                 echange(
                     "UID FETCH 44,43,41 ",
-                    &[fetch(1, 41, "", "Anne <anne@exemple.fr>", "Premier"), fetch(3, 43, "", "Paul <paul@exemple.fr>", "Deuxième"), fetch(4, 44, "", "Marie <marie@exemple.fr>", "Troisième")].concat(),
+                    &[
+                        fetch(1, 41, "", "Anne <anne@exemple.fr>", "Premier"),
+                        fetch(3, 43, "", "Paul <paul@exemple.fr>", "Deuxième"),
+                        fetch(4, 44, "", "Marie <marie@exemple.fr>", "Troisième"),
+                    ]
+                    .concat(),
                     "OK fait",
                 ),
             ],
         );
-        let (nombre, messages, neuf) = relever_boite(&mut client, Some((7, 40)), Some(Repere { uidvalidity: 7, uid: 42 })).unwrap();
+        let (nombre, messages, neuf) =
+            relever_boite(&mut client, Some((7, 40)), Some(Repere { uidvalidity: 7, uid: 42 })).unwrap();
         assert_eq!(nombre, 3);
         assert_eq!(messages.iter().map(|m| m.uid).collect::<Vec<_>>(), vec![44, 43, 41]);
         assert_eq!(neuf, Repere { uidvalidity: 7, uid: 44 });
@@ -423,11 +461,16 @@ mod tests {
         let (mut client, journal) = session(
             "IMAP4rev1",
             vec![
-                echange("EXAMINE \"INBOX\"", "* 3 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 44] x\r\n", "OK fait"),
+                echange(
+                    "EXAMINE \"INBOX\"",
+                    "* 3 EXISTS\r\n* OK [UIDVALIDITY 7] x\r\n* OK [UIDNEXT 44] x\r\n",
+                    "OK fait",
+                ),
                 echange("UID SEARCH UNSEEN UID 41:*", "* SEARCH 41\r\n", "OK fait"),
             ],
         );
-        let (nombre, messages, neuf) = relever_boite(&mut client, Some((7, 40)), Some(Repere { uidvalidity: 7, uid: 42 })).unwrap();
+        let (nombre, messages, neuf) =
+            relever_boite(&mut client, Some((7, 40)), Some(Repere { uidvalidity: 7, uid: 42 })).unwrap();
         assert_eq!((nombre, messages.len()), (0, 0));
         assert_eq!(neuf, Repere { uidvalidity: 7, uid: 43 });
         assert_eq!(journal.lock().unwrap().len(), 2, "aucun en-tête demandé");

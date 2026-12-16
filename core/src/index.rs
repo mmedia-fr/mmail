@@ -111,9 +111,7 @@ pub fn importance(message: &Message<'_>) -> i8 {
 
 /// Clef de tri : la date de réception du serveur, à défaut celle de l'en-tête.
 fn horodatage(entete: &Entete, date_entete: Option<i64>) -> i64 {
-    crate::protocole::secondes_date_interne(&entete.date_interne)
-        .or(date_entete)
-        .unwrap_or(0)
+    crate::protocole::secondes_date_interne(&entete.date_interne).or(date_entete).unwrap_or(0)
 }
 
 /// Corps lisible d'un message entier : le texte, ou le HTML réduit au texte.
@@ -209,7 +207,9 @@ fn cid_affiches(message: &Message<'_>) -> std::collections::HashSet<String> {
         let mut reste = minuscule.as_str();
         while let Some(i) = reste.find("cid:") {
             let apres = &reste[i + 4..];
-            let fin = apres.find(|c: char| c == '"' || c == '\'' || c == ')' || c == '>' || c.is_whitespace()).unwrap_or(apres.len());
+            let fin = apres
+                .find(|c: char| c == '"' || c == '\'' || c == ')' || c == '>' || c.is_whitespace())
+                .unwrap_or(apres.len());
             cids.insert(crate::rendu::normaliser_cid(&apres[..fin]));
             reste = &apres[fin..];
         }
@@ -247,10 +247,8 @@ fn type_de(partie: &mail_parser::MessagePart<'_>) -> String {
 /// (`ouverture_risquee`) et la marque « provenant d'Internet ».
 pub fn nom_sur(nom: &str, indice: usize, type_mime: &str) -> String {
     let dernier = nom.rsplit(['/', '\\']).next().unwrap_or("");
-    let propre: String = dernier
-        .chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
-        .collect();
+    let propre: String =
+        dernier.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect();
     // Windows retire les points et les espaces de fin à la création d'un
     // fichier : « facture.exe . . » s'y écrit « facture.exe ». Une seule passe
     // de nettoyage laissait « facture.exe . », d'extension vide, donc jugé
@@ -318,17 +316,14 @@ fn extension_de(type_mime: &str) -> &'static str {
 /// du fichier : « facture.exe . » est un programme (cf. `nom_sur`).
 pub fn ouverture_risquee(nom: &str) -> bool {
     const EXECUTABLES: &[&str] = &[
-        "exe", "com", "bat", "cmd", "scr", "pif", "msi", "msp", "mst", "jar", "js", "jse",
-        "vbs", "vbe", "wsf", "wsh", "wsc", "ps1", "psm1", "psd1", "hta", "cpl", "lnk", "url",
-        "reg", "inf", "dll", "sys", "msc", "application", "appref-ms", "gadget", "appx",
-        "appxbundle", "msix", "msixbundle", "iso", "img", "vhd", "vhdx", "scf", "sct",
-        "settingcontent-ms", "sh", "run", "desktop", "appimage", "apk", "py", "pl",
-        "command", "app", "pkg", "dmg",
+        "exe", "com", "bat", "cmd", "scr", "pif", "msi", "msp", "mst", "jar", "js", "jse", "vbs", "vbe", "wsf", "wsh",
+        "wsc", "ps1", "psm1", "psd1", "hta", "cpl", "lnk", "url", "reg", "inf", "dll", "sys", "msc", "application",
+        "appref-ms", "gadget", "appx", "appxbundle", "msix", "msixbundle", "iso", "img", "vhd", "vhdx", "scf", "sct",
+        "settingcontent-ms", "sh", "run", "desktop", "appimage", "apk", "py", "pl", "command", "app", "pkg", "dmg",
         // Aide compilée, compléments Office qui exécutent du code dès
         // l'ouverture, connexions de données, bases Access (0.6.4).
-        "chm", "hlp", "xll", "xla", "xlam", "ppam", "iqy", "slk", "mde", "mdb", "accde", "ade",
-        "adp", "library-ms", "searchconnector-ms", "jnlp", "xbap", "msu", "ocx", "ws", "wiz",
-        "diagcab", "mht", "mhtml",
+        "chm", "hlp", "xll", "xla", "xlam", "ppam", "iqy", "slk", "mde", "mdb", "accde", "ade", "adp", "library-ms",
+        "searchconnector-ms", "jnlp", "xbap", "msu", "ocx", "ws", "wiz", "diagcab", "mht", "mhtml",
         // Pages web : ouvertes dans le navigateur, leurs scripts s'exécutent
         // et leurs formulaires imitent la page de connexion d'un service
         // (hameçonnage). Le SVG est une image qui porte aussi des scripts.
@@ -336,8 +331,7 @@ pub fn ouverture_risquee(nom: &str) -> bool {
         // Connexion « Bureau à distance » : ouvre une session sur un serveur
         // choisi par l'expéditeur, disques et presse-papiers du poste
         // partagés avec lui.
-        "rdp",
-        // Carnets OneNote, qui embarquent des fichiers à lancer d'un clic.
+        "rdp", // Carnets OneNote, qui embarquent des fichiers à lancer d'un clic.
         "one", "onepkg",
         // Documents, modèles et diaporamas Office à macros (le « m » de
         // l'extension). Les formats ordinaires (.docx, .xlsx, .doc, .xls,
@@ -410,9 +404,10 @@ fn html_vers_texte(html: &str) -> String {
                 ignorer = Some(nom);
             }
             "br" => texte.push('\n'),
-            "p" | "div" | "tr" | "table" | "blockquote" | "ul" | "ol" | "hr" | "section"
-            | "article" | "header" | "footer" | "center" | "pre" | "address" | "h1" | "h2"
-            | "h3" | "h4" | "h5" | "h6" => a_la_ligne(&mut texte),
+            "p" | "div" | "tr" | "table" | "blockquote" | "ul" | "ol" | "hr" | "section" | "article" | "header"
+            | "footer" | "center" | "pre" | "address" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                a_la_ligne(&mut texte)
+            }
             "li" if !fermante => {
                 a_la_ligne(&mut texte);
                 texte.push_str("• ");
@@ -548,12 +543,7 @@ fn premier_contact(adresses: &Address<'_>) -> (String, String) {
     adresses
         .iter()
         .next()
-        .map(|a| {
-            (
-                a.name().unwrap_or_default().to_string(),
-                a.address().unwrap_or_default().to_string(),
-            )
-        })
+        .map(|a| (a.name().unwrap_or_default().to_string(), a.address().unwrap_or_default().to_string()))
         .unwrap_or_default()
 }
 
@@ -564,7 +554,8 @@ fn premier_contact(adresses: &Address<'_>) -> (String, String) {
 /// `{"de":…,"a":…,"cc":…,"date":…,"expediteur":…,"dmarcEchec":…}`.
 pub fn entete_affichable(brut: &[u8]) -> String {
     let Some(message) = MessageParser::default().parse(brut) else {
-        return r#"{"de":"","a":"","cc":"","date":"","expediteur":"","dmarcEchec":false,"desabonnement":null}"#.to_string();
+        return r#"{"de":"","a":"","cc":"","date":"","expediteur":"","dmarcEchec":false,"desabonnement":null}"#
+            .to_string();
     };
     let complets = |adresses: Option<&Address<'_>>| -> String {
         adresses
@@ -963,9 +954,9 @@ TVqQAA==\r\n\
     #[test]
     fn pages_web_bureau_a_distance_onenote_et_macros_reconnus() {
         for nom in [
-            "page.html", "PAGE.HTM", "a.xhtml", "a.xht", "a.shtml", "logo.svg", "logo.svgz",
-            "serveur.rdp", "carnet.one", "carnet.onepkg", "lettre.docm", "modele.dotm",
-            "compta.xlsm", "modele.xltm", "diapo.pptm", "modele.potm", "diapo.ppsm", "diapo.sldm",
+            "page.html", "PAGE.HTM", "a.xhtml", "a.xht", "a.shtml", "logo.svg", "logo.svgz", "serveur.rdp",
+            "carnet.one", "carnet.onepkg", "lettre.docm", "modele.dotm", "compta.xlsm", "modele.xltm", "diapo.pptm",
+            "modele.potm", "diapo.ppsm", "diapo.sldm",
         ] {
             assert!(ouverture_risquee(nom), "{nom}");
         }
@@ -979,7 +970,9 @@ TVqQAA==\r\n\
     fn points_et_espaces_de_fin_ne_masquent_pas_un_programme() {
         // Windows écrit « facture.exe . . » sous le nom « facture.exe » : le
         // nom sûr est celui-là, jugé exécutable.
-        for brut in ["facture.exe . .", "facture.exe. . .", "facture.exe....", "facture.exe \u{a0}. ", " .facture.exe ."] {
+        for brut in
+            ["facture.exe . .", "facture.exe. . .", "facture.exe....", "facture.exe \u{a0}. ", " .facture.exe ."]
+        {
             let nom = nom_sur(brut, 0, "application/octet-stream");
             assert_eq!(nom, "facture.exe", "{brut:?}");
             assert!(ouverture_risquee(&nom), "{brut:?}");
@@ -1052,7 +1045,8 @@ TVqQAA==\r\n\
         // une ligne vide. Et le source indenté ne doit rien ajouter.
         let outlook = "<p class=MsoNormal>Bonjour,<o:p></o:p></p>\n  <p class=MsoNormal><o:p>&nbsp;</o:p></p>\n  <p class=MsoNormal>Suite.<o:p></o:p></p>";
         assert_eq!(html_vers_texte(outlook), "Bonjour,\n\nSuite.");
-        let gmail = "<div dir=\"ltr\">\n  <div>Un</div>\n  <div>Deux</div>\n  <div><br></div>\n  <div>Trois</div>\n</div>";
+        let gmail =
+            "<div dir=\"ltr\">\n  <div>Un</div>\n  <div>Deux</div>\n  <div><br></div>\n  <div>Trois</div>\n</div>";
         assert_eq!(html_vers_texte(gmail), "Un\nDeux\n\nTrois");
     }
 

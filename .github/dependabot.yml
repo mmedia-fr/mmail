@@ -1,0 +1,34 @@
+# Mises à jour proposées par Dependabot : une PR groupée par semaine pour les
+# dépendances Rust du noyau, une pour les actions de la CI. Leurs branches
+# (dependabot/…) ne sont pas des branches socle/… : la publication du soir ne
+# les prend pas, elles attendent qu'on les relise et qu'on les reprenne.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /core
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    open-pull-requests-limit: 3
+    groups:
+      dependances-rust:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "dépendances"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Paris
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"

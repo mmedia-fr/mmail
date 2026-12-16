@@ -62,24 +62,22 @@ const IMAGES_MAX: usize = 200;
 /// Balises gardées : celles que le moteur de Qt sait mettre en forme. Les
 /// autres disparaissent, leur contenu restant.
 const BALISES: &[&str] = &[
-    "a", "abbr", "address", "b", "big", "blockquote", "br", "caption", "center", "cite", "code",
-    "col", "colgroup", "dd", "del", "dfn", "div", "dl", "dt", "em", "font", "h1", "h2", "h3", "h4",
-    "h5", "h6", "hr", "i", "img", "ins", "kbd", "li", "nobr", "ol", "p", "pre", "q", "s", "samp",
-    "small", "span", "strike", "strong", "sub", "sup", "table", "tbody", "td", "tfoot", "th",
-    "thead", "tr", "tt", "u", "ul", "var",
+    "a", "abbr", "address", "b", "big", "blockquote", "br", "caption", "center", "cite", "code", "col", "colgroup",
+    "dd", "del", "dfn", "div", "dl", "dt", "em", "font", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "img", "ins",
+    "kbd", "li", "nobr", "ol", "p", "pre", "q", "s", "samp", "small", "span", "strike", "strong", "sub", "sup",
+    "table", "tbody", "td", "tfoot", "th", "thead", "tr", "tt", "u", "ul", "var",
 ];
 
 /// Balises écartées avec leur contenu.
-const BALISES_EFFACEES: &[&str] =
-    &["script", "style", "title", "template", "head", "object", "embed", "iframe", "frame",
-      "frameset", "applet", "noembed", "noframes", "svg", "math", "form", "select", "textarea",
-      "button", "audio", "video", "canvas"];
+const BALISES_EFFACEES: &[&str] = &[
+    "script", "style", "title", "template", "head", "object", "embed", "iframe", "frame", "frameset", "applet",
+    "noembed", "noframes", "svg", "math", "form", "select", "textarea", "button", "audio", "video", "canvas",
+];
 
 /// Attributs gardés, sur toute balise gardée.
 const ATTRIBUTS: &[&str] = &[
-    "style", "class", "align", "valign", "dir", "lang", "width", "height", "bgcolor", "color",
-    "face", "size", "border", "cellpadding", "cellspacing", "colspan", "rowspan", "nowrap", "start",
-    "type", "hidden",
+    "style", "class", "align", "valign", "dir", "lang", "width", "height", "bgcolor", "color", "face", "size",
+    "border", "cellpadding", "cellspacing", "colspan", "rowspan", "nowrap", "start", "type", "hidden",
 ];
 
 /// Corps HTML d'un message entier, ou `None` s'il n'a pas de partie HTML (il
@@ -132,9 +130,7 @@ fn corps_html_lie(brut: &[u8], lier: bool) -> Option<CorpsHtml> {
             let cid = partie.content_id()?;
             let ct = partie.content_type()?;
             let type_mime = format!("{}/{}", ct.ctype(), ct.subtype().unwrap_or("")).to_ascii_lowercase();
-            type_mime
-                .starts_with("image/")
-                .then(|| (normaliser_cid(cid), (type_mime, partie.contents().to_vec())))
+            type_mime.starts_with("image/").then(|| (normaliser_cid(cid), (type_mime, partie.contents().to_vec())))
         })
         .collect();
     let mut corps = assainir(&source, move |adresse: &str| {
@@ -160,10 +156,7 @@ pub fn assainir(source: &str, resoudre: impl Fn(&str) -> Option<Image> + Send + 
             .tags(BALISES.iter().copied().collect())
             .clean_content_tags(BALISES_EFFACEES.iter().copied().collect())
             .generic_attributes(ATTRIBUTS.iter().copied().collect())
-            .tag_attributes(HashMap::from([
-                ("a", HashSet::from(["href"])),
-                ("img", HashSet::from(["src"])),
-            ]))
+            .tag_attributes(HashMap::from([("a", HashSet::from(["href"])), ("img", HashSet::from(["src"]))]))
             .url_schemes(HashSet::from(["http", "https", "mailto", "tel", "cid", "data"]))
             // Les adresses relatives passent jusqu'au filtre, qui les confie à
             // `resoudre` (une image) ou les écarte (un lien).
@@ -184,11 +177,7 @@ pub fn assainir(source: &str, resoudre: impl Fn(&str) -> Option<Image> + Send + 
 
     // Les feuilles de style de l'expéditeur, assainies, en tête.
     let styles = feuilles_de_style(source);
-    let html = if styles.trim().is_empty() {
-        html
-    } else {
-        format!("<style>{styles}</style>{html}")
-    };
+    let html = if styles.trim().is_empty() { html } else { format!("<style>{styles}</style>{html}") };
     CorpsHtml { html, images: collecte.images, distantes, largeur: None }
 }
 
@@ -251,15 +240,13 @@ fn filtrer(
                 // chiffres et « + », séparateurs retirés ; tout autre contenu
                 // l'écarte.
                 let numero = numero.replace("%20", " ");
-                let admis = numero.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '.' | '-' | '(' | ')'));
+                let admis =
+                    numero.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '.' | '-' | '(' | ')'));
                 let chiffres: String = numero.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect();
                 return (admis && chiffres.chars().filter(char::is_ascii_digit).count() >= 3)
                     .then(|| format!("tel:{chiffres}"));
             }
-            ["http:", "https:", "mailto:"]
-                .iter()
-                .any(|s| minuscule.starts_with(s))
-                .then(|| valeur.trim().to_string())
+            ["http:", "https:", "mailto:"].iter().any(|s| minuscule.starts_with(s)).then(|| valeur.trim().to_string())
         }
         ("img", "src") => Some(source_image(valeur.trim(), collecte, resoudre)),
         (_, "src") | (_, "href") => None,
@@ -270,28 +257,24 @@ fn filtrer(
 
 /// Noms de couleurs que le moteur de Qt connaît (ceux de CSS).
 const NOMS_DE_COULEURS: &[&str] = &[
-    "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black",
-    "blanchedalmond", "blue", "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse",
-    "chocolate", "coral", "cornflowerblue", "cornsilk", "crimson", "cyan", "darkblue", "darkcyan",
-    "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki", "darkmagenta",
-    "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen",
-    "darkslateblue", "darkslategray", "darkslategrey", "darkturquoise", "darkviolet", "deeppink",
-    "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite", "forestgreen",
-    "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow",
-    "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender",
-    "lavenderblush", "lawngreen", "lemonchiffon", "lightblue", "lightcoral", "lightcyan",
-    "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey", "lightpink", "lightsalmon",
-    "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue",
-    "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine",
-    "mediumblue", "mediumorchid", "mediumpurple", "mediumseagreen", "mediumslateblue",
-    "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue", "mintcream",
-    "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange",
-    "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred",
-    "papayawhip", "peachpuff", "peru", "pink", "plum", "powderblue", "purple", "red", "rosybrown",
-    "royalblue", "saddlebrown", "salmon", "sandybrown", "seagreen", "seashell", "sienna", "silver",
-    "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen", "steelblue", "tan",
-    "teal", "thistle", "tomato", "transparent", "turquoise", "violet", "wheat", "white",
-    "whitesmoke", "yellow", "yellowgreen",
+    "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond", "blue",
+    "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue", "cornsilk",
+    "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki",
+    "darkmagenta", "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen",
+    "darkslateblue", "darkslategray", "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue",
+    "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite", "forestgreen", "fuchsia", "gainsboro",
+    "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow", "grey", "honeydew", "hotpink", "indianred",
+    "indigo", "ivory", "khaki", "lavender", "lavenderblush", "lawngreen", "lemonchiffon", "lightblue", "lightcoral",
+    "lightcyan", "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey", "lightpink", "lightsalmon",
+    "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue", "lightyellow", "lime",
+    "limegreen", "linen", "magenta", "maroon", "mediumaquamarine", "mediumblue", "mediumorchid", "mediumpurple",
+    "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue",
+    "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange",
+    "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred", "papayawhip", "peachpuff",
+    "peru", "pink", "plum", "powderblue", "purple", "red", "rosybrown", "royalblue", "saddlebrown", "salmon",
+    "sandybrown", "seagreen", "seashell", "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow",
+    "springgreen", "steelblue", "tan", "teal", "thistle", "tomato", "transparent", "turquoise", "violet", "wheat",
+    "white", "whitesmoke", "yellow", "yellowgreen",
 ];
 
 /// Couleur d'un attribut `bgcolor` ou `color`, telle que le moteur de Qt la
@@ -365,11 +348,9 @@ fn source_image(valeur: &str, collecte: &Mutex<Collecte>, resoudre: &dyn Fn(&str
 /// connaît pas `display: none`, il l'afficherait.
 fn masque(style: &str) -> bool {
     let compact: String = style.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
-    compact.split(';').any(|d| {
-        d.starts_with("display:none")
-            || d.starts_with("visibility:hidden")
-            || d.starts_with("mso-hide:all")
-    })
+    compact
+        .split(';')
+        .any(|d| d.starts_with("display:none") || d.starts_with("visibility:hidden") || d.starts_with("mso-hide:all"))
 }
 
 /// Retire du HTML assaini les éléments masqués et les images écartées. Le HTML
@@ -453,7 +434,8 @@ fn feuilles_de_style(html: &str) -> String {
         css.push('\n');
         depart = contenu + g;
     }
-    let css = repli_generique(&marges_sans_auto(&css_sur(&sans_regles_at(&css.replace("<!--", "").replace("-->", "")))));
+    let css =
+        repli_generique(&marges_sans_auto(&css_sur(&sans_regles_at(&css.replace("<!--", "").replace("-->", "")))));
     // Une feuille ne doit pas pouvoir refermer l'élément qui la porte.
     css.replace('<', "")
 }
@@ -512,7 +494,10 @@ fn marges_sans_auto(css: &str) -> String {
         let (declaration, suite) = reste.split_at(fin);
         match declaration.split_once(':') {
             Some((propriete, valeur))
-                if matches!(propriete.trim().to_ascii_lowercase().as_str(), "margin" | "margin-left" | "margin-right") =>
+                if matches!(
+                    propriete.trim().to_ascii_lowercase().as_str(),
+                    "margin" | "margin-left" | "margin-right"
+                ) =>
             {
                 sortie.push_str(propriete);
                 sortie.push(':');
@@ -799,9 +784,8 @@ fn lier_texte(texte: &str) -> String {
             .is_none_or(|c| !c.is_alphanumeric() && !matches!(c, '/' | ':' | '@' | '.' | '-' | '_' | '%' | '+'));
         // Un numéro suit volontiers « Tél. : » ou « Tél: », pas un chiffre,
         // une lettre ni « + », « - », « / » (référence, plage, date).
-        let frontiere_numero = precedent.is_none_or(|c| {
-            !c.is_alphanumeric() && !matches!(c, '/' | '@' | '-' | '_' | '%' | '+' | '#' | '&')
-        });
+        let frontiere_numero = precedent
+            .is_none_or(|c| !c.is_alphanumeric() && !matches!(c, '/' | '@' | '-' | '_' | '%' | '+' | '#' | '&'));
         let trouve = if frontiere {
             adresse_web(reste).or_else(|| adresse_courriel(reste)).or_else(|| adresse_postale(reste))
         } else {
@@ -883,9 +867,8 @@ fn adresse_courriel(texte: &str) -> Option<(usize, String)> {
         return None;
     }
     let domaine = &texte[local + 1..];
-    let mut longueur = domaine
-        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
-        .unwrap_or(domaine.len());
+    let mut longueur =
+        domaine.find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-')).unwrap_or(domaine.len());
     while longueur > 0 && matches!(domaine.as_bytes()[longueur - 1], b'.' | b'-') {
         longueur -= 1;
     }
@@ -907,10 +890,7 @@ fn adresse_courriel(texte: &str) -> Option<(usize, String)> {
 /// espace, point, tiret, espace insécable (caractère ou entité). Rend sa
 /// longueur.
 fn separateur_numero(texte: &str) -> Option<usize> {
-    [" ", ".", "-", "\u{a0}", "\u{202f}", "&nbsp;", "&#160;"]
-        .iter()
-        .find(|s| texte.starts_with(**s))
-        .map(|s| s.len())
+    [" ", ".", "-", "\u{a0}", "\u{202f}", "&nbsp;", "&#160;"].iter().find(|s| texte.starts_with(**s)).map(|s| s.len())
 }
 
 /// Longueur et cible (`tel:`) d'un numéro de téléphone en tête de `texte`
@@ -962,11 +942,8 @@ fn numero_telephone(texte: &str) -> Option<(usize, String)> {
         (chiffres.len() == 10 && forme).then(|| format!("tel:{chiffres}"))?
     } else if let Some(national) = chiffres.strip_prefix("33") {
         // Le zéro national écrit après l'indicatif (« +33 05… ») tombe.
-        let national = if !zero_entre_parentheses && national.len() == 10 {
-            national.strip_prefix('0')?
-        } else {
-            national
-        };
+        let national =
+            if !zero_entre_parentheses && national.len() == 10 { national.strip_prefix('0')? } else { national };
         (national.len() == 9 && !national.starts_with('0')).then(|| format!("tel:+33{national}"))?
     } else {
         let forme = groupes.len() == 1 || groupes.iter().all(|g| g.len() <= 4);
@@ -977,28 +954,24 @@ fn numero_telephone(texte: &str) -> Option<(usize, String)> {
 
 /// Types de voie d'une adresse postale, en minuscules.
 const VOIES: &[&str] = &[
-    "rue", "avenue", "av", "av.", "boulevard", "bd", "bld", "bvd", "place", "pl.", "allée", "allee",
-    "allées", "chemin", "ch.", "impasse", "imp.", "route", "rte", "quai", "cours", "square", "passage",
-    "lieu-dit", "lieudit", "lotissement", "lot.", "résidence", "residence", "zone", "za", "zi", "zac", "zae",
-    "parc", "rond-point", "esplanade", "faubourg", "fg", "voie", "sentier", "montée", "côte", "hameau",
-    "parvis", "promenade", "cité", "cite", "villa", "domaine", "traverse", "rampe", "ruelle", "venelle",
-    "galerie", "chaussée", "quartier",
+    "rue", "avenue", "av", "av.", "boulevard", "bd", "bld", "bvd", "place", "pl.", "allée", "allee", "allées",
+    "chemin", "ch.", "impasse", "imp.", "route", "rte", "quai", "cours", "square", "passage", "lieu-dit", "lieudit",
+    "lotissement", "lot.", "résidence", "residence", "zone", "za", "zi", "zac", "zae", "parc", "rond-point",
+    "esplanade", "faubourg", "fg", "voie", "sentier", "montée", "côte", "hameau", "parvis", "promenade", "cité",
+    "cite", "villa", "domaine", "traverse", "rampe", "ruelle", "venelle", "galerie", "chaussée", "quartier",
 ];
 
 /// Mots qui ne prolongent pas le nom d'une commune : ce qui suit souvent une
 /// adresse dans une signature.
 const APRES_COMMUNE: &[&str] = &[
-    "tél", "tél.", "tel", "tel.", "téléphone", "telephone", "fax", "mobile", "mob", "portable", "port",
-    "email", "e-mail", "mail", "courriel", "site", "web", "siret", "siren", "rcs", "tva",
+    "tél", "tél.", "tel", "tel.", "téléphone", "telephone", "fax", "mobile", "mob", "portable", "port", "email",
+    "e-mail", "mail", "courriel", "site", "web", "siret", "siren", "rcs", "tva",
 ];
 
 /// Blanc entre les éléments d'une adresse postale : espace, tabulation,
 /// espaces insécables (caractère ou entité). Rend sa longueur.
 fn blanc_adresse(texte: &str) -> Option<usize> {
-    [" ", "\t", "\u{a0}", "\u{202f}", "&nbsp;", "&#160;"]
-        .iter()
-        .find(|s| texte.starts_with(**s))
-        .map(|s| s.len())
+    [" ", "\t", "\u{a0}", "\u{202f}", "&nbsp;", "&#160;"].iter().find(|s| texte.starts_with(**s)).map(|s| s.len())
 }
 
 /// Longueur des blancs en tête de `texte`.
@@ -1057,9 +1030,8 @@ fn debut_de_voie(texte: &str) -> Option<usize> {
         }
         i += n;
     }
-    let fin_mot = texte[i..]
-        .find(|c: char| !(c.is_alphabetic() || c == '-' || c == '.'))
-        .map_or(texte.len(), |k| i + k);
+    let fin_mot =
+        texte[i..].find(|c: char| !(c.is_alphabetic() || c == '-' || c == '.')).map_or(texte.len(), |k| i + k);
     let mot = &texte[i..fin_mot];
     if !VOIES.contains(&mot.to_lowercase().as_str()) {
         return None;
@@ -1080,10 +1052,7 @@ fn car_voie(c: char) -> bool {
 /// Entité admise dans le nom d'une voie : espace insécable, apostrophe,
 /// esperluette. Rend sa longueur.
 fn entite_voie(texte: &str) -> Option<usize> {
-    ["&nbsp;", "&#160;", "&#39;", "&#x27;", "&amp;"]
-        .iter()
-        .find(|s| texte.starts_with(**s))
-        .map(|s| s.len())
+    ["&nbsp;", "&#160;", "&#39;", "&#x27;", "&amp;"].iter().find(|s| texte.starts_with(**s)).map(|s| s.len())
 }
 
 /// Code postal (5 chiffres, département 01 à 98) et commune en tête de
@@ -1110,9 +1079,7 @@ fn code_postal_et_commune(texte: &str) -> Option<usize> {
     let mut mots = 0;
     loop {
         let t = &texte[i..];
-        let longueur = t
-            .find(|c: char| !(c.is_alphabetic() || matches!(c, '-' | '\'' | '’')))
-            .unwrap_or(t.len());
+        let longueur = t.find(|c: char| !(c.is_alphabetic() || matches!(c, '-' | '\'' | '’'))).unwrap_or(t.len());
         if longueur == 0 {
             break;
         }
@@ -1553,17 +1520,27 @@ mod tests {
 
     #[test]
     fn repli_sur_une_famille_generique() {
-        assert_eq!(repli_generique("font-family:Montserrat;font-size:16px"),
-                   "font-family:Montserrat, sans-serif;font-size:16px");
-        assert_eq!(repli_generique("p { font-family: 'Open Sans', Ubuntu !important }"),
-                   "p { font-family: 'Open Sans', Ubuntu, sans-serif !important }");
-        for gardee in ["font-family: Arial, sans-serif", "font-family:Georgia,serif", "font-family: inherit",
-                       "font-size:12px", "x-font-family-y: z"] {
+        assert_eq!(
+            repli_generique("font-family:Montserrat;font-size:16px"),
+            "font-family:Montserrat, sans-serif;font-size:16px"
+        );
+        assert_eq!(
+            repli_generique("p { font-family: 'Open Sans', Ubuntu !important }"),
+            "p { font-family: 'Open Sans', Ubuntu, sans-serif !important }"
+        );
+        for gardee in [
+            "font-family: Arial, sans-serif",
+            "font-family:Georgia,serif",
+            "font-family: inherit",
+            "font-size:12px",
+            "x-font-family-y: z",
+        ] {
             assert_eq!(repli_generique(gardee), gardee);
         }
         // Dans un message entier : style d'élément et feuille de style.
-        let corps = corps_html(&message("<style>body{font-family:Ubuntu}</style><p style=\"font-family:Montserrat\">x</p>"))
-            .unwrap();
+        let corps =
+            corps_html(&message("<style>body{font-family:Ubuntu}</style><p style=\"font-family:Montserrat\">x</p>"))
+                .unwrap();
         assert!(corps.html.contains("font-family:Ubuntu, sans-serif"), "{}", corps.html);
         assert!(corps.html.contains("font-family:Montserrat, sans-serif"), "{}", corps.html);
     }
@@ -1575,8 +1552,11 @@ mod tests {
                     <p>Votre facture est disponible.</p></td></tr></table></td></tr></tbody></table></div>";
         let corps = corps_html(&message(html)).unwrap();
         assert!(!corps.html.contains("<table"), "{}", corps.html);
-        assert!(corps.html.contains("<div style=\"text-align:left\"><p>Votre facture est disponible.</p></div>"),
-                "{}", corps.html);
+        assert!(
+            corps.html.contains("<div style=\"text-align:left\"><p>Votre facture est disponible.</p></div>"),
+            "{}",
+            corps.html
+        );
     }
 
     #[test]
@@ -1762,7 +1742,11 @@ mod tests {
             "{}",
             brouillon.html
         );
-        assert!(brouillon.html.contains("<p style=\"margin:0\">1 rue de l'Exemple 12345 VILLE</p>"), "{}", brouillon.html);
+        assert!(
+            brouillon.html.contains("<p style=\"margin:0\">1 rue de l'Exemple 12345 VILLE</p>"),
+            "{}",
+            brouillon.html
+        );
         // Le reste du rendu ne change pas : images, largeur de conception.
         assert_eq!(brouillon.images.len(), 2);
         assert_eq!(brouillon.images, recu.images);

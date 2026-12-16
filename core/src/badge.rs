@@ -20,8 +20,8 @@
 
 use serde::{Deserialize, Serialize};
 use tiny_skia::{
-    Color, ColorU8, FillRule, FilterQuality, IntRect, IntSize, Mask, Paint, Path, PathBuilder, Pixmap,
-    PixmapPaint, Rect, Stroke, Transform,
+    Color, ColorU8, FillRule, FilterQuality, IntRect, IntSize, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
+    Rect, Stroke, Transform,
 };
 
 /// Côté du badge, en pixels : il s'affiche à `AFFICHAGE` dans la signature,
@@ -281,14 +281,28 @@ pub fn composer(v: &Visuel, cadrage: Cadrage, forme: Forme) -> Option<Pixmap> {
         (Cadrage::Photo { zoom, dx, dy }, _) => {
             let s = (cote / l).max(cote / h) * zoom;
             let (x, y) = (m + dx - l * s / 2.0, m + dy - h * s / 2.0);
-            sortie.draw_pixmap(0, 0, source.as_ref(), &peinture, Transform::from_row(s as f32, 0.0, 0.0, s as f32, x as f32, y as f32), None);
+            sortie.draw_pixmap(
+                0,
+                0,
+                source.as_ref(),
+                &peinture,
+                Transform::from_row(s as f32, 0.0, 0.0, s as f32, x as f32, y as f32),
+                None,
+            );
         }
         (Cadrage::Logo, Forme::Rond) => {
             // Le pixel visible le plus loin atterrit à 98 % du rayon.
             let c = contenu_du_logo(v);
             let s = cote * 0.49 * 0.98 / c.rayon;
             let (x, y) = (m - c.cx * s, m - c.cy * s);
-            sortie.draw_pixmap(0, 0, source.as_ref(), &peinture, Transform::from_row(s as f32, 0.0, 0.0, s as f32, x as f32, y as f32), None);
+            sortie.draw_pixmap(
+                0,
+                0,
+                source.as_ref(),
+                &peinture,
+                Transform::from_row(s as f32, 0.0, 0.0, s as f32, x as f32, y as f32),
+                None,
+            );
         }
         (Cadrage::Logo, Forme::Carre) => {
             let c = contenu_du_logo(v);
@@ -296,7 +310,14 @@ pub fn composer(v: &Visuel, cadrage: Cadrage, forme: Forme) -> Option<Pixmap> {
             let (cl, ch) = (f64::from(c.largeur), f64::from(c.hauteur));
             let s = (cote * 0.92 / cl).min(cote * 0.92 / ch);
             let (x, y) = (m - cl * s / 2.0, m - ch * s / 2.0);
-            sortie.draw_pixmap(0, 0, rogne.as_ref(), &peinture, Transform::from_row(s as f32, 0.0, 0.0, s as f32, x as f32, y as f32), None);
+            sortie.draw_pixmap(
+                0,
+                0,
+                rogne.as_ref(),
+                &peinture,
+                Transform::from_row(s as f32, 0.0, 0.0, s as f32, x as f32, y as f32),
+                None,
+            );
         }
     }
     Some(sortie)
@@ -377,7 +398,9 @@ pub fn image(a: &Pixmap, b: &Pixmap, p: f64, forme: Forme, r: &Reglages) -> Opti
         }
         let (mx, my) = (cote / 2.0 + vc * px, cote / 2.0 + vc * py);
         let mut pb = PathBuilder::new();
-        let point = |sa: f64, sp: f64| ((mx + sa * longueur * ax + sp * demi * px) as f32, (my + sa * longueur * ay + sp * demi * py) as f32);
+        let point = |sa: f64, sp: f64| {
+            ((mx + sa * longueur * ax + sp * demi * px) as f32, (my + sa * longueur * ay + sp * demi * py) as f32)
+        };
         let (x, y) = point(-1.0, -1.0);
         pb.move_to(x, y);
         for (sa, sp) in [(1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
@@ -388,7 +411,14 @@ pub fn image(a: &Pixmap, b: &Pixmap, p: f64, forme: Forme, r: &Reglages) -> Opti
         let Some(lamelle) = pb.finish() else { continue };
         let mut decoupe = masque.clone();
         decoupe.intersect_path(&lamelle, FillRule::Winding, true, Transform::identity());
-        sortie.draw_pixmap(0, 0, contenu.as_ref(), &glisse, Transform::from_translate((d * ax) as f32, (d * ay) as f32), Some(&decoupe));
+        sortie.draw_pixmap(
+            0,
+            0,
+            contenu.as_ref(),
+            &glisse,
+            Transform::from_translate((d * ax) as f32, (d * ay) as f32),
+            Some(&decoupe),
+        );
         if gris > 0.0 {
             voile.set_color_rgba8(GRIS.0, GRIS.1, GRIS.2, (gris.clamp(0.0, 1.0) * 255.0).round() as u8);
             if let Some(tout) = Rect::from_xywh(0.0, 0.0, cote as f32, cote as f32) {
@@ -444,7 +474,11 @@ fn pixels_gif(image: &Pixmap) -> Vec<[u8; 4]> {
         .iter()
         .map(|p| {
             let c = p.demultiply();
-            if c.alpha() == 0 { [0, 0, 0, 0] } else { [c.red(), c.green(), c.blue(), 255] }
+            if c.alpha() == 0 {
+                [0, 0, 0, 0]
+            } else {
+                [c.red(), c.green(), c.blue(), 255]
+            }
         })
         .collect()
 }
@@ -482,15 +516,15 @@ pub fn assembler(images: &[(Pixmap, u16)], vitesse: i32) -> Result<Vec<u8>, Stri
     };
     let mut sortie = Vec::new();
     {
-        let mut gif = gif::Encoder::new(&mut sortie, COTE as u16, COTE as u16, &[]).map_err(|e| format!("GIF : {e}"))?;
+        let mut gif =
+            gif::Encoder::new(&mut sortie, COTE as u16, COTE as u16, &[]).map_err(|e| format!("GIF : {e}"))?;
         gif.set_repeat(gif::Repeat::Infinite).map_err(|e| format!("GIF : {e}"))?;
         // Zone effacée après l'image précédente : tout, avant la première.
         let mut efface = vec![true; cote * cote];
         for (k, cible) in cibles.iter().enumerate() {
             let avant = &cibles[(k + n - 1) % n];
-            let dessines: Vec<bool> = (0..cote * cote)
-                .map(|i| cible[i][3] != 0 && (efface[i] || (k > 0 && cible[i] != avant[i])))
-                .collect();
+            let dessines: Vec<bool> =
+                (0..cote * cote).map(|i| cible[i][3] != 0 && (efface[i] || (k > 0 && cible[i] != avant[i]))).collect();
             let suivant = a_effacer((k + 1) % n);
             let efface_apres = suivant.iter().any(|e| *e);
             let zone: Vec<bool> = dessines.iter().zip(&suivant).map(|(d, s)| *d || *s).collect();
@@ -498,8 +532,11 @@ pub fn assembler(images: &[(Pixmap, u16)], vitesse: i32) -> Result<Vec<u8>, Stri
             // Palette des seuls pixels dessinés : 255 couleurs, la 256e est la
             // transparence.
             let couleurs: Vec<u8> = (0..cote * cote).filter(|i| dessines[*i]).flat_map(|i| cible[i]).collect();
-            let distinctes: std::collections::BTreeSet<[u8; 4]> = couleurs.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
-            let (palette, indice): (Vec<u8>, Box<dyn Fn(&[u8; 4]) -> u8>) = if distinctes.len() <= 255 {
+            let distinctes: std::collections::BTreeSet<[u8; 4]> =
+                couleurs.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+            // Rang d'une couleur dans la palette.
+            type Indice = Box<dyn Fn(&[u8; 4]) -> u8>;
+            let (palette, indice): (Vec<u8>, Indice) = if distinctes.len() <= 255 {
                 let liste: Vec<[u8; 4]> = distinctes.into_iter().collect();
                 let palette = liste.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
                 (palette, Box::new(move |c: &[u8; 4]| liste.binary_search(c).map(|i| i as u8).unwrap_or(0)))
@@ -547,7 +584,11 @@ pub fn assembler(images: &[(Pixmap, u16)], vitesse: i32) -> Result<Vec<u8>, Stri
 
 /// Fabrique le badge d'une composition. `lire` décode l'image d'une adresse
 /// `file:` ; `vitesse`, cf. `assembler`.
-pub fn fabriquer(composition: &Composition, lire: impl Fn(&str) -> Result<Visuel, String>, vitesse: i32) -> Result<Badge, String> {
+pub fn fabriquer(
+    composition: &Composition,
+    lire: impl Fn(&str) -> Result<Visuel, String>,
+    vitesse: i32,
+) -> Result<Badge, String> {
     if composition.visuels.is_empty() {
         return Err("aucune image dans le badge".into());
     }
@@ -599,7 +640,13 @@ mod tests {
     fn suite_pseudo_aleatoire_du_hub() {
         // Valeurs de `jitter` calculées par node (même calcul en f64) : les
         // lamelles glissent comme dans le Hub.
-        for (i, js) in [(0, -0.34877714588947129), (1, 0.6180793925159378), (2, 0.45235397027863655), (10, 0.47423375733160356), (21, -0.34728005858232791)] {
+        for (i, js) in [
+            (0, -0.348_777_145_889_471_3),
+            (1, 0.6180793925159378),
+            (2, 0.45235397027863655),
+            (10, 0.47423375733160356),
+            (21, -0.347_280_058_582_327_9),
+        ] {
             assert!((alea(i) - js).abs() < 1e-9, "{i} : {} au lieu de {js}", alea(i));
         }
         for i in 0..22 {
@@ -638,7 +685,9 @@ mod tests {
 
     #[test]
     fn photo_couvre_le_carre() {
-        let s = composer(&uni(300, 100, [10, 20, 30, 255]), Cadrage::Photo { zoom: 1.0, dx: 0.0, dy: 0.0 }, Forme::Carre).unwrap();
+        let s =
+            composer(&uni(300, 100, [10, 20, 30, 255]), Cadrage::Photo { zoom: 1.0, dx: 0.0, dy: 0.0 }, Forme::Carre)
+                .unwrap();
         for (x, y) in [(0, 0), (COTE - 1, 0), (0, COTE - 1), (COTE - 1, COTE - 1), (COTE / 2, COTE / 2)] {
             assert_eq!(pixel(&s, x, y), [10, 20, 30, 255], "({x}, {y})");
         }
@@ -646,8 +695,10 @@ mod tests {
 
     #[test]
     fn repos_et_transition() {
-        let a = composer(&uni(10, 10, [255, 0, 0, 255]), Cadrage::Photo { zoom: 1.0, dx: 0.0, dy: 0.0 }, Forme::Rond).unwrap();
-        let b = composer(&uni(10, 10, [0, 0, 255, 255]), Cadrage::Photo { zoom: 1.0, dx: 0.0, dy: 0.0 }, Forme::Rond).unwrap();
+        let a = composer(&uni(10, 10, [255, 0, 0, 255]), Cadrage::Photo { zoom: 1.0, dx: 0.0, dy: 0.0 }, Forme::Rond)
+            .unwrap();
+        let b = composer(&uni(10, 10, [0, 0, 255, 255]), Cadrage::Photo { zoom: 1.0, dx: 0.0, dy: 0.0 }, Forme::Rond)
+            .unwrap();
         let r = Reglages::default();
         let m = COTE / 2;
         let debut = image(&a, &b, 0.0, Forme::Rond, &r).unwrap();
@@ -698,13 +749,16 @@ mod tests {
 
     #[test]
     fn reglages_bornes() {
-        let fou = Reglages { angle: f64::NAN, lamelles: 500, front: 0.0, pause: 0, etapes: 999, ..Reglages::default() }.bornes();
+        let fou = Reglages { angle: f64::NAN, lamelles: 500, front: 0.0, pause: 0, etapes: 999, ..Reglages::default() }
+            .bornes();
         assert_eq!(fou.angle, 60.0);
         assert_eq!(fou.lamelles, 22);
         assert_eq!(fou.front, 0.12);
         assert_eq!(fou.pause, 300);
         assert_eq!(fou.etapes, 30);
-        let lu: Composition = serde_json::from_str(r#"{"forme":"carre","visuels":[{"url":"file:///x.png","genre":"photo","zoom":2}]}"#).unwrap();
+        let lu: Composition =
+            serde_json::from_str(r#"{"forme":"carre","visuels":[{"url":"file:///x.png","genre":"photo","zoom":2}]}"#)
+                .unwrap();
         assert_eq!(lu.forme, Forme::Carre);
         assert_eq!(lu.reglages, Reglages::default());
         assert_eq!(lu.visuels[0].cadrage(), Cadrage::Photo { zoom: 2.0, dx: 0.0, dy: 0.0 });
@@ -748,7 +802,13 @@ mod tests {
         let composition = Composition {
             visuels: vec![
                 Choix { url: "file:///logo.png".into(), genre: "logo".into(), ..Choix::default() },
-                Choix { url: "file:///photo.jpg".into(), genre: "photo".into(), zoom: 1.3, dx: 10.0, ..Choix::default() },
+                Choix {
+                    url: "file:///photo.jpg".into(),
+                    genre: "photo".into(),
+                    zoom: 1.3,
+                    dx: 10.0,
+                    ..Choix::default()
+                },
                 Choix { url: "file:///carre.png".into(), genre: "logo".into(), ..Choix::default() },
             ],
             forme: Forme::Rond,
@@ -770,9 +830,11 @@ mod tests {
 
         // Erreurs : rien, trop, ou une image introuvable.
         assert!(fabriquer(&Composition::default(), lire, 10).is_err());
-        let trop = Composition { visuels: vec![composition.visuels[0].clone(); VISUELS_MAX + 1], ..composition.clone() };
+        let trop =
+            Composition { visuels: vec![composition.visuels[0].clone(); VISUELS_MAX + 1], ..composition.clone() };
         assert!(fabriquer(&trop, lire, 10).unwrap_err().contains("21"));
-        let absente = Composition { visuels: vec![Choix { url: "file:///nulle.png".into(), ..Choix::default() }], ..composition };
+        let absente =
+            Composition { visuels: vec![Choix { url: "file:///nulle.png".into(), ..Choix::default() }], ..composition };
         assert!(fabriquer(&absente, lire, 10).unwrap_err().contains("introuvable"));
     }
 
@@ -785,10 +847,14 @@ mod tests {
             let mut gif = gif::Encoder::new(&mut sortie, cote, cote, &[]).unwrap();
             gif.set_repeat(gif::Repeat::Infinite).unwrap();
             for (image, delai) in images {
-                let mut rgba: Vec<u8> = image.pixels().iter().flat_map(|p| {
-                    let c = p.demultiply();
-                    [c.red(), c.green(), c.blue(), c.alpha()]
-                }).collect();
+                let mut rgba: Vec<u8> = image
+                    .pixels()
+                    .iter()
+                    .flat_map(|p| {
+                        let c = p.demultiply();
+                        [c.red(), c.green(), c.blue(), c.alpha()]
+                    })
+                    .collect();
                 let mut trame = gif::Frame::from_rgba_speed(cote, cote, &mut rgba, vitesse);
                 trame.delay = *delai;
                 trame.dispose = gif::DisposalMethod::Background;
@@ -890,7 +956,11 @@ mod tests {
         let mut sources = Vec::new();
         for e in liste.split(',') {
             let p: Vec<&str> = e.split(':').collect();
-            let v = Visuel { largeur: p[1].parse().unwrap(), hauteur: p[2].parse().unwrap(), rgba: std::fs::read(p[0]).unwrap() };
+            let v = Visuel {
+                largeur: p[1].parse().unwrap(),
+                hauteur: p[2].parse().unwrap(),
+                rgba: std::fs::read(p[0]).unwrap(),
+            };
             let cadrage = if p[3] == "photo" { Cadrage::Photo { zoom: 1.0, dx: 0.0, dy: 0.0 } } else { Cadrage::Logo };
             sources.push(composer(&v, cadrage, Forme::Rond).unwrap());
         }
@@ -901,8 +971,14 @@ mod tests {
             let nouveau = assembler(&im, 10).unwrap();
             let duree = t0.elapsed();
             let plein = assembler_plein(&im, 10);
-            eprintln!("étapes {etapes:2} : {} images, avant {} o, après {} o ({:.0} %), {:?}",
-                im.len(), plein.len(), nouveau.len(), 100.0 * nouveau.len() as f64 / plein.len() as f64, duree);
+            eprintln!(
+                "étapes {etapes:2} : {} images, avant {} o, après {} o ({:.0} %), {:?}",
+                im.len(),
+                plein.len(),
+                nouveau.len(),
+                100.0 * nouveau.len() as f64 / plein.len() as f64,
+                duree
+            );
         }
     }
 

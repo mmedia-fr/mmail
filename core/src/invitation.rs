@@ -33,8 +33,10 @@ pub fn extraire(octets: &[u8]) -> Option<Extrait> {
     let mut trouves: Vec<(bool, Extrait)> = Vec::new();
     for partie in &message.parts {
         let Some(ct) = partie.content_type() else { continue };
-        let calendrier = ct.ctype().eq_ignore_ascii_case("text") && ct.subtype().is_some_and(|s| s.eq_ignore_ascii_case("calendar"));
-        let piece = (ct.ctype().eq_ignore_ascii_case("application") && ct.subtype().is_some_and(|s| s.eq_ignore_ascii_case("ics")))
+        let calendrier =
+            ct.ctype().eq_ignore_ascii_case("text") && ct.subtype().is_some_and(|s| s.eq_ignore_ascii_case("calendar"));
+        let piece = (ct.ctype().eq_ignore_ascii_case("application")
+            && ct.subtype().is_some_and(|s| s.eq_ignore_ascii_case("ics")))
             || partie.attachment_name().is_some_and(|n| n.to_ascii_lowercase().ends_with(".ics"));
         if !calendrier && !piece {
             continue;
@@ -191,7 +193,8 @@ pub fn inscrire_reponse(organisateur: &str, reponse: &str) -> Result<Option<Stri
             continue;
         };
         for p in personnes(r).1 {
-            let present = e.proprietes.iter().any(|q| q.nom == "ATTENDEE" && agenda::adresse_de(&q.valeur) == p.adresse);
+            let present =
+                e.proprietes.iter().any(|q| q.nom == "ATTENDEE" && agenda::adresse_de(&q.valeur) == p.adresse);
             if present && poser_reponse(e, &p.adresse, &p.statut) {
                 change = true;
             }

@@ -1,0 +1,8 @@
+# Présentation du code Rust (cargo fmt), contrôlée par la CI (travail
+# « qualite »). Lignes de 120 caractères et heuristiques « Max » : le style
+# déjà en usage dans le noyau, que la présentation par défaut (100 caractères)
+# aurait réécrit presque entièrement.
+edition = "2021"
+max_width = 120
+use_small_heuristics = "Max"
+short_array_element_width_threshold = 24

@@ -36,10 +36,7 @@ pub fn echange(attendu: &str, reponses: &str, fin: &str) -> Echange {
 /// jamais. Mesuré en temps et non en lectures : une pause d'une milliseconde
 /// en dure quinze sous Windows.
 pub fn lente(attendu: &str, morceaux: &[(usize, &str)], fin: &str) -> Echange {
-    Echange {
-        retenues: morceaux.iter().map(|(n, t)| (*n, t.to_string())).collect(),
-        ..echange(attendu, "", fin)
-    }
+    Echange { retenues: morceaux.iter().map(|(n, t)| (*n, t.to_string())).collect(), ..echange(attendu, "", fin) }
 }
 
 /// Une commande attendue, à laquelle le serveur commence de répondre puis
@@ -127,15 +124,8 @@ impl FluxSimule {
         };
         let etiquette = etiquette.as_str();
         self.journal.lock().unwrap().push(texte.to_string());
-        let echange = self
-            .attendus
-            .pop_front()
-            .unwrap_or_else(|| panic!("commande imprévue : {texte}"));
-        assert!(
-            texte.starts_with(&echange.attendu),
-            "commande reçue « {texte} », attendue « {}… »",
-            echange.attendu
-        );
+        let echange = self.attendus.pop_front().unwrap_or_else(|| panic!("commande imprévue : {texte}"));
+        assert!(texte.starts_with(&echange.attendu), "commande reçue « {texte} », attendue « {}… »", echange.attendu);
         if texte == "IDLE" {
             // Invite, puis ce que le serveur signale de lui-même ; la fin ne
             // vient qu'avec DONE.
@@ -224,11 +214,10 @@ pub fn session(capacites: &str, echanges: Vec<Echange>) -> (Client, Journal) {
 /// Comme `session`, le journal gardant l'ouverture ; `fin_id` : la réponse à
 /// la présentation (`ID`), si le serveur l'annonce.
 fn ouverture(capacites: &str, fin_id: &str, echanges: Vec<Echange>) -> (Client, Journal) {
-    let mut attendus = VecDeque::from(vec![echange(
-        "LOGIN",
-        "",
-        "OK connecté",
-    ), echange("CAPABILITY", &format!("* CAPABILITY IMAP4rev1 {capacites}\r\n"), "OK")]);
+    let mut attendus = VecDeque::from(vec![
+        echange("LOGIN", "", "OK connecté"),
+        echange("CAPABILITY", &format!("* CAPABILITY IMAP4rev1 {capacites}\r\n"), "OK"),
+    ]);
     if capacites.split_whitespace().any(|c| c == "ID") {
         attendus.push_back(echange("ID (\"name\" \"MMail\"", "* ID (\"name\" \"Dovecot\")\r\n", fin_id));
     }
@@ -321,16 +310,17 @@ mod tests {
             "NO AUTHENTICATE failed.",
         )]));
         let erreur = client.ouvrir_session_jeton("jean@exemple.fr", "PERIME").unwrap_err();
-        assert!(matches!(&erreur, Erreur::Refuse(m) if m.contains("AUTHENTICATE failed") && m.contains("401")), "{erreur}");
+        assert!(
+            matches!(&erreur, Erreur::Refuse(m) if m.contains("AUTHENTICATE failed") && m.contains("401")),
+            "{erreur}"
+        );
         assert_eq!(journal.lock().unwrap().last().unwrap(), "(ligne vide)");
     }
 
     #[test]
     fn depot_avec_litteral() {
-        let (mut client, journal) = session(
-            DOVECOT,
-            vec![echange("APPEND \"Sent\" (\\Seen)", "", "OK [APPENDUID 5 42] fait")],
-        );
+        let (mut client, journal) =
+            session(DOVECOT, vec![echange("APPEND \"Sent\" (\\Seen)", "", "OK [APPENDUID 5 42] fait")]);
         let uid = client.deposer("Sent", &["\\Seen".into()], "", b"Subject: x\r\n\r\ncorps").unwrap();
         assert_eq!(uid, Some(42));
         assert_eq!(journal.lock().unwrap()[0], "APPEND \"Sent\" (\\Seen) {19 octets}");

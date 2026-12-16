@@ -31,8 +31,8 @@ use super::{appeler_avec, reponse_json, Transport, GRAPH};
 use crate::agenda::{echapper, Composant, Propriete};
 use crate::http::{self, Demande};
 use crate::magasin::{Magasin, ObjetAgenda};
-use crate::saisie::Saisie;
 use crate::oauth::{encoder, ErreurOAuth};
+use crate::saisie::Saisie;
 
 /// Préfixe de l'adresse d'un agenda Microsoft 365 dans l'index, devant son
 /// identifiant Graph : une adresse CalDAV est une URL.
@@ -102,7 +102,13 @@ pub struct Bilan {
 
 /// Synchronise les agendas Microsoft 365 du compte `compte` (boîte
 /// `adresse`) avec l'index. `jeton` : un jeton de `PORTEE_AGENDA`.
-pub fn synchroniser(magasin: &Magasin, compte: i64, adresse: &str, jeton: &str, maintenant: DateTime<Utc>) -> Result<Bilan, String> {
+pub fn synchroniser(
+    magasin: &Magasin,
+    compte: i64,
+    adresse: &str,
+    jeton: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<Bilan, String> {
     synchroniser_par(&mut |d: &Demande| http::envoyer(d), magasin, compte, adresse, jeton, maintenant)
 }
 
@@ -355,14 +361,18 @@ fn propriete_personne(nom_propriete: &str, nom: &str, adresse: &str, autres: &[(
 /// boîte, dont la réponse est celle de `responseStatus`.
 pub fn vevent(o: &Value, moi: &str) -> Option<String> {
     let texte = |cle: &str| o.get(cle).and_then(Value::as_str).unwrap_or_default().trim().to_string();
-    let uid = Some(texte("iCalUId")).filter(|u| !u.is_empty()).or_else(|| Some(texte("id")).filter(|u| !u.is_empty()))?;
+    let uid =
+        Some(texte("iCalUId")).filter(|u| !u.is_empty()).or_else(|| Some(texte("id")).filter(|u| !u.is_empty()))?;
     let journee = o.get("isAllDay").and_then(Value::as_bool).unwrap_or(false);
     let debut = o.get("start")?;
     let fin = o.get("end");
     let mut v = Composant { nom: "VEVENT".into(), ..Default::default() };
-    let mut poser = |nom: &str, params: &[(&str, &str)], valeur: &str| v.proprietes.push(Propriete::nouvelle(nom, params, valeur));
+    let mut poser =
+        |nom: &str, params: &[(&str, &str)], valeur: &str| v.proprietes.push(Propriete::nouvelle(nom, params, valeur));
     poser("UID", &[], &echapper(&uid));
-    if let Some(modifie) = o.get("lastModifiedDateTime").and_then(Value::as_str).and_then(|t| DateTime::parse_from_rfc3339(t).ok()) {
+    if let Some(modifie) =
+        o.get("lastModifiedDateTime").and_then(Value::as_str).and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+    {
         poser("DTSTAMP", &[], &heure_ical(modifie.with_timezone(&Utc)));
     }
     if journee {
@@ -383,7 +393,9 @@ pub fn vevent(o: &Value, moi: &str) -> Option<String> {
         if !serie.is_empty() {
             poser(PROPRIETE_SERIE, &[], &echapper(&serie));
         }
-        if let Some(origine) = o.get("originalStart").and_then(Value::as_str).and_then(|t| DateTime::parse_from_rfc3339(t).ok()) {
+        if let Some(origine) =
+            o.get("originalStart").and_then(Value::as_str).and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+        {
             let origine = origine.with_timezone(&Utc);
             if journee {
                 poser("RECURRENCE-ID", &[("VALUE", "DATE")], &date_ical(jour(origine.naive_utc())));
@@ -442,7 +454,8 @@ pub fn vevent(o: &Value, moi: &str) -> Option<String> {
         let organisateur = o.get("organizer").and_then(personne);
         let organise = o.get("isOrganizer").and_then(Value::as_bool).unwrap_or(false);
         if !organise && !moi.is_empty() {
-            let ma_reponse = partstat(o.pointer("/responseStatus/response").and_then(Value::as_str).unwrap_or_default());
+            let ma_reponse =
+                partstat(o.pointer("/responseStatus/response").and_then(Value::as_str).unwrap_or_default());
             match participants.iter_mut().find(|p| p.1 == moi) {
                 Some(p) => p.2 = ma_reponse,
                 None => participants.push((String::new(), moi.clone(), ma_reponse, "REQ-PARTICIPANT")),
@@ -459,8 +472,16 @@ pub fn vevent(o: &Value, moi: &str) -> Option<String> {
         let minutes = o.get("reminderMinutesBeforeStart").and_then(Value::as_i64).unwrap_or(15).max(0);
         let mut alarme = Composant { nom: "VALARM".into(), ..Default::default() };
         alarme.proprietes.push(Propriete::nouvelle("ACTION", &[], "DISPLAY"));
-        alarme.proprietes.push(Propriete::nouvelle("DESCRIPTION", &[], &echapper(if resume.is_empty() { "Rappel" } else { resume.as_str() })));
-        alarme.proprietes.push(Propriete::nouvelle("TRIGGER", &[], &if minutes == 0 { "PT0S".to_string() } else { format!("-PT{minutes}M") }));
+        alarme.proprietes.push(Propriete::nouvelle(
+            "DESCRIPTION",
+            &[],
+            &echapper(if resume.is_empty() { "Rappel" } else { resume.as_str() }),
+        ));
+        alarme.proprietes.push(Propriete::nouvelle(
+            "TRIGGER",
+            &[],
+            &if minutes == 0 { "PT0S".to_string() } else { format!("-PT{minutes}M") },
+        ));
         v.enfants.push(alarme);
     }
     let mut racine = Composant { nom: "VCALENDAR".into(), ..Default::default() };
@@ -469,7 +490,6 @@ pub fn vevent(o: &Value, moi: &str) -> Option<String> {
     racine.enfants.push(v);
     Some(racine.ecrire())
 }
-
 
 // ------------------------------------------------------------- écriture
 
@@ -497,16 +517,21 @@ fn recurrence(s: &Saisie, premier: NaiveDate) -> Result<Option<Value>, String> {
         "DAILY" => serde_json::json!({ "type": "daily", "interval": 1 }),
         "WEEKDAYS" => serde_json::json!({ "type": "weekly", "interval": 1, "firstDayOfWeek": "monday",
                                           "daysOfWeek": ["monday", "tuesday", "wednesday", "thursday", "friday"] }),
-        "WEEKLY" => serde_json::json!({ "type": "weekly", "interval": 1, "firstDayOfWeek": "monday", "daysOfWeek": [jour] }),
+        "WEEKLY" => {
+            serde_json::json!({ "type": "weekly", "interval": 1, "firstDayOfWeek": "monday", "daysOfWeek": [jour] })
+        }
         "MONTHLY" => serde_json::json!({ "type": "absoluteMonthly", "interval": 1, "dayOfMonth": premier.day() }),
-        "YEARLY" => serde_json::json!({ "type": "absoluteYearly", "interval": 1, "dayOfMonth": premier.day(), "month": premier.month() }),
+        "YEARLY" => {
+            serde_json::json!({ "type": "absoluteYearly", "interval": 1, "dayOfMonth": premier.day(), "month": premier.month() })
+        }
         autre => return Err(format!("répétition « {autre} » inconnue")),
     };
     let debut = premier.format("%Y-%m-%d").to_string();
     let etendue = match s.jusqu_au.trim() {
         "" => serde_json::json!({ "type": "noEnd", "startDate": debut }),
         fin => {
-            let fin = NaiveDate::parse_from_str(fin, "%Y-%m-%d").map_err(|_| format!("date de fin de la répétition illisible : {fin}"))?;
+            let fin = NaiveDate::parse_from_str(fin, "%Y-%m-%d")
+                .map_err(|_| format!("date de fin de la répétition illisible : {fin}"))?;
             if fin < premier {
                 return Err("la répétition finit avant de commencer".into());
             }
@@ -533,7 +558,8 @@ pub fn evenement_de(s: &Saisie, tz: chrono_tz::Tz, horaire: bool) -> Result<Valu
     }
     if horaire {
         let premier = if s.journee {
-            let lire = |t: &str| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").map_err(|_| format!("date illisible : {t}"));
+            let lire =
+                |t: &str| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").map_err(|_| format!("date illisible : {t}"));
             let (d, f) = (lire(&s.debut)?, lire(&s.fin)?);
             if f < d {
                 return Err("la fin précède le début".into());
@@ -545,7 +571,9 @@ pub fn evenement_de(s: &Saisie, tz: chrono_tz::Tz, horaire: bool) -> Result<Valu
             e["end"] = moment_graph(minuit(f + Duration::days(1)), &fuseau);
             d
         } else {
-            let lire = |t: &str| NaiveDateTime::parse_from_str(t.trim(), "%Y-%m-%dT%H:%M").map_err(|_| format!("heure illisible : {t}"));
+            let lire = |t: &str| {
+                NaiveDateTime::parse_from_str(t.trim(), "%Y-%m-%dT%H:%M").map_err(|_| format!("heure illisible : {t}"))
+            };
             let (d, f) = (lire(&s.debut)?, lire(&s.fin)?);
             if f < d {
                 return Err("la fin précède le début".into());
@@ -624,7 +652,9 @@ fn par_uid(t: &mut Transport, jeton: &str, uid: &str) -> Result<String, String> 
         .and_then(|e| e.get("id"))
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(|| "cette réunion n'est pas dans l'agenda Microsoft 365 : l'organisateur l'a peut-être retirée".to_string())
+        .ok_or_else(|| {
+            "cette réunion n'est pas dans l'agenda Microsoft 365 : l'organisateur l'a peut-être retirée".to_string()
+        })
 }
 
 /// Écrit dans un agenda Microsoft 365. `tz` : le fuseau du poste.
@@ -659,12 +689,17 @@ fn ecrire_par(t: &mut Transport, jeton: &str, ecriture: &Ecriture, tz: chrono_tz
                 "DECLINED" => "decline",
                 autre => return Err(format!("réponse « {autre} » inconnue")),
             };
-            ("POST", format!("{GRAPH}/events/{}/{action}", encoder(id)), Some(serde_json::json!({ "sendResponse": true })))
+            (
+                "POST",
+                format!("{GRAPH}/events/{}/{action}", encoder(id)),
+                Some(serde_json::json!({ "sendResponse": true })),
+            )
         }
     };
     let corps = corps.map(|c| c.to_string()).unwrap_or_default();
     let type_contenu = if corps.is_empty() { "" } else { "application/json" };
-    let r = appeler_avec(t, jeton, methode, &url, type_contenu, corps.as_bytes(), PAGE_LEGERE, &[]).map_err(|e| e.to_string())?;
+    let r = appeler_avec(t, jeton, methode, &url, type_contenu, corps.as_bytes(), PAGE_LEGERE, &[])
+        .map_err(|e| e.to_string())?;
     // Déjà retiré ailleurs : c'est fait.
     if methode == "DELETE" && r.statut == 404 {
         return Ok(());
@@ -724,7 +759,8 @@ mod tests {
         assert_eq!(o.rappels, vec![utc("2026-11-10T08:45:00Z")]);
         assert_eq!(o.organisateur.as_ref().map(|p| p.adresse.as_str()), Some("orga@exemple.fr"));
         // La réponse de la boîte vient de `responseStatus`.
-        let statuts: Vec<(&str, &str)> = o.participants.iter().map(|p| (p.adresse.as_str(), p.statut.as_str())).collect();
+        let statuts: Vec<(&str, &str)> =
+            o.participants.iter().map(|p| (p.adresse.as_str(), p.statut.as_str())).collect();
         assert_eq!(statuts, vec![("alice@exemple.fr", "ACCEPTED"), ("moi@exemple.fr", "TENTATIVE")]);
         assert!(ical.contains("DTSTAMP:20261102T100000Z"));
     }
@@ -733,14 +769,18 @@ mod tests {
     fn journee_entiere_occurrence_et_annulation() {
         // Journée entière rendue à minuit en temps universel, ou convertie
         // depuis Paris (la veille à 23 h) : le même jour.
-        for (d, f) in [("2026-11-12T00:00:00.0000000", "2026-11-14T00:00:00.0000000"), ("2026-11-11T23:00:00.0000000", "2026-11-13T23:00:00.0000000")] {
+        for (d, f) in [
+            ("2026-11-12T00:00:00.0000000", "2026-11-14T00:00:00.0000000"),
+            ("2026-11-11T23:00:00.0000000", "2026-11-13T23:00:00.0000000"),
+        ] {
             let o = serde_json::json!({
                 "id": "J", "subject": "Salon", "isAllDay": true, "type": "singleInstance",
                 "start": {"dateTime": d, "timeZone": "UTC"}, "end": {"dateTime": f, "timeZone": "UTC"}
             });
             let liste = occurrences(&vevent(&o, "").unwrap());
             assert_eq!(liste.len(), 1);
-            let attendu = (NaiveDate::from_ymd_opt(2026, 11, 12).unwrap(), NaiveDate::from_ymd_opt(2026, 11, 14).unwrap());
+            let attendu =
+                (NaiveDate::from_ymd_opt(2026, 11, 12).unwrap(), NaiveDate::from_ymd_opt(2026, 11, 14).unwrap());
             assert_eq!(liste[0].journee, Some(attendu), "{d}");
         }
         // Occurrence déplacée d'une série : son début d'origine la désigne.
@@ -813,7 +853,8 @@ mod tests {
             }
             if let Some(reste) = url.split("/events/").nth(1) {
                 let id = reste.split('?').next().unwrap();
-                let trouve = self.periodes.values().flatten().find(|o| encoder(o["id"].as_str().unwrap()) == id).cloned();
+                let trouve =
+                    self.periodes.values().flatten().find(|o| encoder(o["id"].as_str().unwrap()) == id).cloned();
                 return Ok(match trouve {
                     Some(o) => json(200, o),
                     None => json(404, serde_json::json!({"error": {"code": "ErrorItemNotFound", "message": ""}})),
@@ -859,7 +900,9 @@ mod tests {
             journal: RefCell::new(Vec::new()),
         };
         let maintenant = utc("2026-11-06T08:00:00Z");
-        let bilan = synchroniser_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "moi@exemple.fr", "J", maintenant).unwrap();
+        let bilan =
+            synchroniser_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "moi@exemple.fr", "J", maintenant)
+                .unwrap();
         assert_eq!((bilan.agendas, bilan.lus, bilan.retires, bilan.change), (2, 3, 0, true));
         assert!(bilan.erreurs.is_empty(), "{:?}", bilan.erreurs);
         assert_eq!(titres(&magasin), vec!["Deux", "Un", "Équipe"]);
@@ -873,7 +916,9 @@ mod tests {
         assert!(journal.iter().any(|u| u.contains("/calendars/CAL%2F1%3D/calendarView?startDateTime=2026-05-07T08:00:00Z&endDateTime=2028-05-07T08:00:00Z&$select=id,changeKey&")), "{journal:?}");
         // Rien n'a changé : seules les listes légères sont relues.
         faux.journal.borrow_mut().clear();
-        let bilan = synchroniser_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "moi@exemple.fr", "J", maintenant).unwrap();
+        let bilan =
+            synchroniser_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "moi@exemple.fr", "J", maintenant)
+                .unwrap();
         assert_eq!((bilan.lus, bilan.retires, bilan.change), (0, 0, false));
         assert_eq!(faux.journal.borrow().len(), 3);
         // Une occurrence modifiée, une disparue : la première relue seule, la
@@ -881,7 +926,9 @@ mod tests {
         faux.periodes.insert("CAL%2F1%3D".into(), vec![simple("e1", "b", "Un modifié", 9)]);
         faux.agendas.pop();
         faux.journal.borrow_mut().clear();
-        let bilan = synchroniser_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "moi@exemple.fr", "J", maintenant).unwrap();
+        let bilan =
+            synchroniser_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "moi@exemple.fr", "J", maintenant)
+                .unwrap();
         assert_eq!((bilan.agendas, bilan.lus, bilan.retires, bilan.change), (1, 1, 1, true));
         assert_eq!(titres(&magasin), vec!["Un modifié"]);
         assert!(faux.journal.borrow().iter().any(|u| u.contains("/events/e1?$select=id,iCalUId,changeKey,")));
@@ -908,10 +955,16 @@ mod tests {
         let e = evenement_de(&saisie(), tz, true).unwrap();
         assert_eq!(e["subject"], "Revue");
         assert_eq!(e["location"]["displayName"], "Salle 3");
-        assert_eq!(e["start"], serde_json::json!({"dateTime": "2026-11-10T09:30:00", "timeZone": "Romance Standard Time"}));
+        assert_eq!(
+            e["start"],
+            serde_json::json!({"dateTime": "2026-11-10T09:30:00", "timeZone": "Romance Standard Time"})
+        );
         assert_eq!(e["end"]["dateTime"], "2026-11-10T10:00:00");
         assert_eq!(e["isAllDay"], serde_json::json!(false));
-        assert_eq!((e["isReminderOn"].clone(), e["reminderMinutesBeforeStart"].clone()), (serde_json::json!(true), serde_json::json!(10)));
+        assert_eq!(
+            (e["isReminderOn"].clone(), e["reminderMinutesBeforeStart"].clone()),
+            (serde_json::json!(true), serde_json::json!(10))
+        );
         assert!(e.get("recurrence").is_none() && e.get("attendees").is_none());
         // Journée entière (dernier jour inclus dans le formulaire), chaque
         // semaine jusqu'au 1er décembre, sans rappel, deux invités dont
@@ -928,7 +981,10 @@ mod tests {
         };
         let e = evenement_de(&s, tz, true).unwrap();
         assert_eq!(e["isAllDay"], serde_json::json!(true));
-        assert_eq!((e["start"]["dateTime"].as_str(), e["end"]["dateTime"].as_str()), (Some("2026-11-12T00:00:00"), Some("2026-11-14T00:00:00")));
+        assert_eq!(
+            (e["start"]["dateTime"].as_str(), e["end"]["dateTime"].as_str()),
+            (Some("2026-11-12T00:00:00"), Some("2026-11-14T00:00:00"))
+        );
         assert_eq!(e["isReminderOn"], serde_json::json!(false));
         assert!(e.get("reminderMinutesBeforeStart").is_none());
         assert_eq!(
@@ -938,12 +994,21 @@ mod tests {
                 "range": {"type": "endDate", "startDate": "2026-11-12", "endDate": "2026-12-01"}
             })
         );
-        assert_eq!(e["attendees"], serde_json::json!([{"type": "required", "emailAddress": {"address": "alice@exemple.fr", "name": "Alice"}}]));
+        assert_eq!(
+            e["attendees"],
+            serde_json::json!([{"type": "required", "emailAddress": {"address": "alice@exemple.fr", "name": "Alice"}}])
+        );
         // Les autres répétitions.
-        let motif = |r: &str| evenement_de(&Saisie { repetition: r.into(), ..saisie() }, tz, true).unwrap()["recurrence"]["pattern"].clone();
+        let motif = |r: &str| {
+            evenement_de(&Saisie { repetition: r.into(), ..saisie() }, tz, true).unwrap()["recurrence"]["pattern"]
+                .clone()
+        };
         assert_eq!(motif("DAILY")["type"], "daily");
         assert_eq!(motif("WEEKDAYS")["daysOfWeek"].as_array().map(|l| l.len()), Some(5));
-        assert_eq!((motif("MONTHLY")["type"].clone(), motif("MONTHLY")["dayOfMonth"].clone()), (serde_json::json!("absoluteMonthly"), serde_json::json!(10)));
+        assert_eq!(
+            (motif("MONTHLY")["type"].clone(), motif("MONTHLY")["dayOfMonth"].clone()),
+            (serde_json::json!("absoluteMonthly"), serde_json::json!(10))
+        );
         assert_eq!(motif("YEARLY")["month"], serde_json::json!(11));
         assert_eq!(evenement_de(&saisie(), tz, true).unwrap().get("recurrence"), None);
         // Toute une série : ni horaire ni répétition.
@@ -952,7 +1017,12 @@ mod tests {
         // Refus : fin avant le début, répétition inconnue ou qui finit avant.
         assert!(evenement_de(&Saisie { fin: "2026-11-10T09:00".into(), ..saisie() }, tz, true).is_err());
         assert!(evenement_de(&Saisie { repetition: "HOURLY".into(), ..saisie() }, tz, true).is_err());
-        assert!(evenement_de(&Saisie { repetition: "DAILY".into(), jusqu_au: "2026-11-01".into(), ..saisie() }, tz, true).is_err());
+        assert!(evenement_de(
+            &Saisie { repetition: "DAILY".into(), jusqu_au: "2026-11-01".into(), ..saisie() },
+            tz,
+            true
+        )
+        .is_err());
         // Le temps universel garde son nom.
         assert_eq!(evenement_de(&saisie(), chrono_tz::UTC, true).unwrap()["start"]["timeZone"], "UTC");
     }
@@ -970,7 +1040,10 @@ mod tests {
         let f = pour_le_formulaire(&ical).unwrap();
         assert!(!f.contains("RECURRENCE-ID"), "{f}");
         let s = crate::saisie::saisie_de(&f, None, chrono_tz::UTC).unwrap();
-        assert_eq!((s.titre.as_str(), s.debut.as_str(), s.fin.as_str(), s.repetition.as_str()), ("Point", "2026-11-17T10:00", "2026-11-17T10:30", ""));
+        assert_eq!(
+            (s.titre.as_str(), s.debut.as_str(), s.fin.as_str(), s.repetition.as_str()),
+            ("Point", "2026-11-17T10:00", "2026-11-17T10:30", "")
+        );
         assert_eq!(serie_de(&vevent(&reunion(), "").unwrap()), None);
     }
 
@@ -978,13 +1051,25 @@ mod tests {
     fn ecritures_par_graph() {
         let journal: RefCell<Vec<(String, String, String)>> = RefCell::new(Vec::new());
         let mut faux = |d: &Demande| -> crate::imap::Resultat<http::Reponse> {
-            journal.borrow_mut().push((d.methode.to_string(), d.url.to_string(), String::from_utf8_lossy(d.corps).to_string()));
+            journal.borrow_mut().push((
+                d.methode.to_string(),
+                d.url.to_string(),
+                String::from_utf8_lossy(d.corps).to_string(),
+            ));
             let (statut, corps) = if d.url.contains("interdit") {
                 (403, r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#)
             } else if d.url.contains("absent") {
                 (404, r#"{"error":{"code":"ErrorItemNotFound","message":""}}"#)
             } else {
-                (match d.methode { "POST" if d.url.ends_with("/events") => 201, "POST" => 202, "DELETE" => 204, _ => 200 }, "{}")
+                (
+                    match d.methode {
+                        "POST" if d.url.ends_with("/events") => 201,
+                        "POST" => 202,
+                        "DELETE" => 204,
+                        _ => 200,
+                    },
+                    "{}",
+                )
             };
             Ok(http::Reponse {
                 statut,
@@ -1002,7 +1087,8 @@ mod tests {
         ecrire_par(&mut faux, "J", &Ecriture::ModifierSerie { serie: "S1".into(), saisie: saisie() }, tz).unwrap();
         ecrire_par(&mut faux, "J", &Ecriture::Supprimer { id: "absent".into() }, tz).unwrap();
         ecrire_par(&mut faux, "J", &Ecriture::Repondre { id: "S1".into(), reponse: "TENTATIVE".into() }, tz).unwrap();
-        assert!(ecrire_par(&mut faux, "J", &Ecriture::Repondre { id: "S1".into(), reponse: "PEUT-ETRE".into() }, tz).is_err());
+        assert!(ecrire_par(&mut faux, "J", &Ecriture::Repondre { id: "S1".into(), reponse: "PEUT-ETRE".into() }, tz)
+            .is_err());
         let refus = ecrire_par(&mut faux, "J", &Ecriture::Modifier { href: "interdit".into(), saisie: saisie() }, tz);
         assert_eq!(refus, Err("cet agenda n'accepte pas l'écriture".to_string()));
         let j = journal.borrow();
@@ -1014,7 +1100,10 @@ mod tests {
         assert_eq!((j[2].0.as_str(), j[2].1.clone()), ("PATCH", format!("{g}/events/S1")));
         assert!(!j[2].2.contains(r#""start""#), "{}", j[2].2);
         assert_eq!((j[3].0.as_str(), j[3].1.clone(), j[3].2.as_str()), ("DELETE", format!("{g}/events/absent"), ""));
-        assert_eq!((j[4].0.as_str(), j[4].1.clone(), j[4].2.as_str()), ("POST", format!("{g}/events/S1/tentativelyAccept"), r#"{"sendResponse":true}"#));
+        assert_eq!(
+            (j[4].0.as_str(), j[4].1.clone(), j[4].2.as_str()),
+            ("POST", format!("{g}/events/S1/tentativelyAccept"), r#"{"sendResponse":true}"#)
+        );
         assert_eq!(j.len(), 6, "la réponse inconnue ne part pas");
     }
 
@@ -1024,11 +1113,19 @@ mod tests {
         let mut faux = |d: &Demande| -> crate::imap::Resultat<http::Reponse> {
             journal.borrow_mut().push((d.methode.to_string(), d.url.to_string()));
             let corps = if d.url.contains("$filter=") {
-                if d.url.contains("INCONNU") { r#"{"value":[]}"# } else { r#"{"value":[{"id":"EV/1="}]}"# }
+                if d.url.contains("INCONNU") {
+                    r#"{"value":[]}"#
+                } else {
+                    r#"{"value":[{"id":"EV/1="}]}"#
+                }
             } else {
                 "{}"
             };
-            let statut = match d.methode { "DELETE" => 204, "POST" => 202, _ => 200 };
+            let statut = match d.methode {
+                "DELETE" => 204,
+                "POST" => 202,
+                _ => 200,
+            };
             Ok(http::Reponse {
                 statut,
                 type_contenu: "application/json".into(),
@@ -1040,13 +1137,27 @@ mod tests {
         };
         let tz = chrono_tz::UTC;
         let g = "https://graph.microsoft.com/v1.0/me";
-        ecrire_par(&mut faux, "J", &Ecriture::RepondreInvitation { uid: "0400'AB".into(), reponse: "ACCEPTED".into() }, tz).unwrap();
+        ecrire_par(
+            &mut faux,
+            "J",
+            &Ecriture::RepondreInvitation { uid: "0400'AB".into(), reponse: "ACCEPTED".into() },
+            tz,
+        )
+        .unwrap();
         ecrire_par(&mut faux, "J", &Ecriture::RetirerAnnulee { uid: "0400AB".into() }, tz).unwrap();
-        let refus = ecrire_par(&mut faux, "J", &Ecriture::RepondreInvitation { uid: "INCONNU".into(), reponse: "DECLINED".into() }, tz);
+        let refus = ecrire_par(
+            &mut faux,
+            "J",
+            &Ecriture::RepondreInvitation { uid: "INCONNU".into(), reponse: "DECLINED".into() },
+            tz,
+        );
         assert!(refus.unwrap_err().contains("n'est pas dans l'agenda"));
         let j = journal.borrow();
         // Apostrophe doublée, filtre encodé.
-        assert_eq!(j[0], ("GET".to_string(), format!("{g}/events?$filter={}&$select=id&$top=1", encoder("iCalUId eq '0400''AB'"))));
+        assert_eq!(
+            j[0],
+            ("GET".to_string(), format!("{g}/events?$filter={}&$select=id&$top=1", encoder("iCalUId eq '0400''AB'")))
+        );
         assert_eq!(j[1], ("POST".to_string(), format!("{g}/events/EV%2F1%3D/accept")));
         assert_eq!(j[3], ("DELETE".to_string(), format!("{g}/events/EV%2F1%3D")));
         assert_eq!(j.len(), 5);
@@ -1056,14 +1167,22 @@ mod tests {
     fn beaucoup_de_changements_relus_en_une_fois() {
         let magasin = Magasin::en_memoire().unwrap();
         let compte = magasin.compte("moi@exemple.fr", "outlook.office365.com", 993, "moi@exemple.fr").unwrap();
-        let liste: Vec<Value> = (1..=25).map(|i| simple(&format!("e{i}"), "a", &format!("n{i:02}"), (i % 28) + 1)).collect();
+        let liste: Vec<Value> =
+            (1..=25).map(|i| simple(&format!("e{i}"), "a", &format!("n{i:02}"), (i % 28) + 1)).collect();
         let faux = Faux {
             agendas: vec![serde_json::json!({"id": "C", "name": "Calendrier"})],
             periodes: HashMap::from([("C".to_string(), liste)]),
             journal: RefCell::new(Vec::new()),
         };
-        let bilan =
-            synchroniser_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "moi@exemple.fr", "J", utc("2026-11-06T08:00:00Z")).unwrap();
+        let bilan = synchroniser_par(
+            &mut |d: &Demande| faux.repondre(d),
+            &magasin,
+            compte,
+            "moi@exemple.fr",
+            "J",
+            utc("2026-11-06T08:00:00Z"),
+        )
+        .unwrap();
         assert_eq!(bilan.lus, 25);
         let journal = faux.journal.borrow();
         assert!(!journal.iter().any(|u| u.contains("/events/")), "pas une à une");

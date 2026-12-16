@@ -213,10 +213,7 @@ fn en_sept_bits(octets: &[u8]) -> bool {
 
 /// Objet d'un message entier, décodé ; vide s'il n'en a pas.
 pub fn objet_du_message(brut: &[u8]) -> String {
-    MessageParser::default()
-        .parse(brut)
-        .and_then(|m| m.subject().map(str::to_string))
-        .unwrap_or_default()
+    MessageParser::default().parse(brut).and_then(|m| m.subject().map(str::to_string)).unwrap_or_default()
 }
 
 /// Nom du fichier d'un message joint : son objet, comme Outlook, suivi de
@@ -227,10 +224,8 @@ pub fn objet_du_message(brut: &[u8]) -> String {
 /// profil en prend déjà une part sous la limite de 260 de Windows. Sans objet :
 /// « sans objet.eml ».
 pub fn nom_message_joint(objet: &str) -> String {
-    let propre: String = objet
-        .chars()
-        .map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { ' ' } else { c })
-        .collect();
+    let propre: String =
+        objet.chars().map(|c| if c.is_control() || "\\/:*?\"<>|".contains(c) { ' ' } else { c }).collect();
     let mut nom = propre.split_whitespace().collect::<Vec<_>>().join(" ");
     if nom.chars().count() > 80 {
         nom = nom.chars().take(80).collect();
@@ -300,9 +295,7 @@ pub fn fabriquer_avec_images(
         let liste = |v: &[(String, String)]| {
             AdresseSortante::new_list(
                 v.iter()
-                    .map(|(n, a)| {
-                        AdresseSortante::new_address((!n.is_empty()).then(|| n.clone()), a.clone())
-                    })
+                    .map(|(n, a)| AdresseSortante::new_address((!n.is_empty()).then(|| n.clone()), a.clone()))
                     .collect(),
             )
         };
@@ -374,12 +367,7 @@ pub fn fabriquer_avec_images(
         }
         m.write_to_vec().map_err(|e| format!("fabrication du message : {e}"))
     };
-    Ok(Fabrique {
-        envoi: construire(false)?,
-        copie: construire(true)?,
-        destinataires,
-        message_id,
-    })
+    Ok(Fabrique { envoi: construire(false)?, copie: construire(true)?, destinataires, message_id })
 }
 
 /// Intègre au message les images locales que le HTML désigne (`src="file:…"`),
@@ -428,8 +416,7 @@ pub fn remplacer_cid(html: &str, cid: &str, adresse: &str) -> String {
     let mut reste = html;
     while let Some(i) = reste.find(&motif) {
         let apres = &reste[i + motif.len()..];
-        let entiere =
-            apres.chars().next().is_none_or(|c| matches!(c, '"' | '\'' | ')' | '>') || c.is_whitespace());
+        let entiere = apres.chars().next().is_none_or(|c| matches!(c, '"' | '\'' | ')' | '>') || c.is_whitespace());
         sortie.push_str(&reste[..i]);
         sortie.push_str(if entiere { adresse } else { &motif });
         reste = apres;
@@ -452,7 +439,11 @@ pub fn images_du_brouillon(brut: &[u8]) -> Vec<(String, String, Vec<u8>)> {
             let ct = partie.content_type()?;
             let type_mime = format!("{}/{}", ct.ctype(), ct.subtype().unwrap_or("")).to_ascii_lowercase();
             type_mime.starts_with("image/").then(|| {
-                (cid.trim().trim_start_matches('<').trim_end_matches('>').to_string(), type_mime, partie.contents().to_vec())
+                (
+                    cid.trim().trim_start_matches('<').trim_end_matches('>').to_string(),
+                    type_mime,
+                    partie.contents().to_vec(),
+                )
             })
         })
         .collect()
@@ -555,8 +546,8 @@ fn joindre(v: &[(String, String)]) -> String {
 
 const JOURS: [&str; 7] = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MOIS: [&str; 12] = [
-    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre",
-    "octobre", "novembre", "décembre",
+    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
+    "décembre",
 ];
 
 /// « mardi 29 septembre 2026 10:33 », dans le fuseau de l'en-tête d'origine.
@@ -768,12 +759,7 @@ pub fn confirmation_demandee(brut: &[u8]) -> Option<String> {
 /// Confirmation de lecture (MDN, RFC 8098) pour un message reçu :
 /// `multipart/report` avec une partie lisible et une partie
 /// `message/disposition-notification`. Rend le destinataire et le message.
-pub fn confirmation_lecture(
-    brut: &[u8],
-    de: &str,
-    nom: &str,
-    maintenant: i64,
-) -> Option<(String, Vec<u8>)> {
+pub fn confirmation_lecture(brut: &[u8], de: &str, nom: &str, maintenant: i64) -> Option<(String, Vec<u8>)> {
     let destinataire = confirmation_demandee(brut)?;
     let m = MessageParser::default().parse(brut)?;
     let objet = m.subject().unwrap_or("").to_string();
@@ -782,10 +768,7 @@ pub fn confirmation_lecture(
         "Votre message\n\n  À : {de}\n  Objet : {objet}\n  Envoyé : {envoye}\n\na été lu le {}.\n",
         date_longue(&DateTime::from_timestamp(maintenant))
     );
-    let mut rapport = format!(
-        "Reporting-UA: MMail/{}\r\nFinal-Recipient: rfc822;{de}\r\n",
-        env!("CARGO_PKG_VERSION")
-    );
+    let mut rapport = format!("Reporting-UA: MMail/{}\r\nFinal-Recipient: rfc822;{de}\r\n", env!("CARGO_PKG_VERSION"));
     if let Some(id) = m.message_id() {
         rapport.push_str(&format!("Original-Message-ID: <{id}>\r\n"));
     }
@@ -997,7 +980,11 @@ mod tests {
             --b\r\nContent-Type: image/png\r\nContent-ID: <logo@x>\r\nContent-Transfer-Encoding: base64\r\n\r\n\
             iVBORw0KGgo=\r\n--b--\r\n";
         let r = preparer(original.as_bytes(), "repondre", &["moi@exemple.fr".to_string()]);
-        assert!(r.html.starts_with("<p><br></p><p><br></p><p>________________________________<br><b>De :</b> "), "{}", r.html);
+        assert!(
+            r.html.starts_with("<p><br></p><p><br></p><p>________________________________<br><b>De :</b> "),
+            "{}",
+            r.html
+        );
         assert!(r.html.contains("&quot;Martin, Hélène&quot;") || r.html.contains("\"Martin, Hélène\""), "{}", r.html);
         assert!(r.html.contains("<b>Objet :</b> Devis &lt;toiture&gt;</p>"), "objet échappé : {}", r.html);
         assert!(r.html.contains("<td>Toiture</td>"), "le tableau est cité : {}", r.html);
@@ -1169,12 +1156,15 @@ mod tests {
         assert_eq!(pieces[0].nom, "Devis toiture.eml");
 
         // Avec la mise en forme et une image dans le corps : même partie.
-        let images = [ImageIntegree { cid: "logo@x".into(), type_mime: "image/png".into(), contenu: b"\x89PNG".to_vec() }];
+        let images =
+            [ImageIntegree { cid: "logo@x".into(), type_mime: "image/png".into(), contenu: b"\x89PNG".to_vec() }];
         let r_html = Redaction { html: "<p>Voici <img src=\"cid:logo@x\"></p>".into(), ..r.clone() };
         let f = fabriquer_avec_images(&r_html, 1_790_000_000, &pj, &images).unwrap();
         let brut = String::from_utf8_lossy(&f.envoi).to_string();
         let debut = brut.find("Content-Type: message/rfc822").expect("partie message/rfc822");
-        assert!(brut[debut..debut + brut[debut..].find("\r\n\r\n").unwrap()].contains("Content-Transfer-Encoding: 7bit"));
+        assert!(
+            brut[debut..debut + brut[debut..].find("\r\n\r\n").unwrap()].contains("Content-Transfer-Encoding: 7bit")
+        );
         let m = MessageParser::default().parse(&f.envoi).unwrap();
         // mail-parser range aussi l'image du corps parmi les pièces : le
         // message joint se cherche.
@@ -1189,7 +1179,9 @@ mod tests {
         let f = fabriquer(&r, 1_790_000_000, &pj).unwrap();
         let brut = String::from_utf8_lossy(&f.envoi).to_string();
         let debut = brut.find("Content-Type: message/rfc822").expect("partie message/rfc822");
-        assert!(brut[debut..debut + brut[debut..].find("\r\n\r\n").unwrap()].contains("Content-Transfer-Encoding: base64"));
+        assert!(
+            brut[debut..debut + brut[debut..].find("\r\n\r\n").unwrap()].contains("Content-Transfer-Encoding: base64")
+        );
         assert!(f.envoi.is_ascii(), "le message envoyé reste en 7 bits");
         let m = MessageParser::default().parse(&f.envoi).unwrap();
         let joint = m.attachments().next().unwrap();
@@ -1392,7 +1384,10 @@ mod tests {
         assert!(!envoi.contains("X-MMail"), "rien de propre à MMail ne part");
         // La copie garde de quoi reprendre le message tel qu'il a été réglé.
         let b = preparer(&f.copie, "brouillon", &[]);
-        assert_eq!((b.importance, b.accuse_remise, b.confirmation_lecture, b.envoi_differe), (1, true, true, 1_790_100_000));
+        assert_eq!(
+            (b.importance, b.accuse_remise, b.confirmation_lecture, b.envoi_differe),
+            (1, true, true, 1_790_100_000)
+        );
         assert_eq!(echeance(&f.copie), Some(1_790_100_000));
         assert_eq!(echeance(&f.envoi), None);
     }
@@ -1453,9 +1448,29 @@ mod tests {
 
     #[test]
     fn dates_en_francais() {
-        let d = DateTime { year: 2026, month: 9, day: 29, hour: 8, minute: 5, second: 0, tz_before_gmt: false, tz_hour: 2, tz_minute: 0 };
+        let d = DateTime {
+            year: 2026,
+            month: 9,
+            day: 29,
+            hour: 8,
+            minute: 5,
+            second: 0,
+            tz_before_gmt: false,
+            tz_hour: 2,
+            tz_minute: 0,
+        };
         assert_eq!(date_longue(&d), "mardi 29 septembre 2026 08:05");
-        let d = DateTime { year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, tz_before_gmt: false, tz_hour: 0, tz_minute: 0 };
+        let d = DateTime {
+            year: 1970,
+            month: 1,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            tz_before_gmt: false,
+            tz_hour: 0,
+            tz_minute: 0,
+        };
         assert!(date_longue(&d).starts_with("jeudi 1 janvier 1970"));
     }
 }

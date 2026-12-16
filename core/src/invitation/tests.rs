@@ -49,11 +49,20 @@ fn invitation_de_sogo_et_d_outlook() {
     let e = extraire(&courriel_sogo("REQUEST", "NEEDS-ACTION")).unwrap();
     assert_eq!(e.methode, "REQUEST");
     let i = decrire(&e, &paris()).unwrap();
-    assert_eq!((i.uid.as_str(), i.titre.as_str(), i.lieu.as_str(), i.sequence), ("reunion-1", "Point d'avancement", "Salle 2", 0));
+    assert_eq!(
+        (i.uid.as_str(), i.titre.as_str(), i.lieu.as_str(), i.sequence),
+        ("reunion-1", "Point d'avancement", "Salle 2", 0)
+    );
     assert_eq!(i.quand, "mardi 20 octobre 2026, 10:00 – 11:00");
-    assert_eq!(i.organisateur.as_ref().map(|o| (o.nom.as_str(), o.adresse.as_str())), Some(("Alice Martin", "alice@exemple.fr")));
+    assert_eq!(
+        i.organisateur.as_ref().map(|o| (o.nom.as_str(), o.adresse.as_str())),
+        Some(("Alice Martin", "alice@exemple.fr"))
+    );
     assert_eq!(i.participants.len(), 1);
-    assert_eq!((i.participants[0].adresse.as_str(), i.participants[0].statut.as_str()), ("bob@exemple.fr", "NEEDS-ACTION"));
+    assert_eq!(
+        (i.participants[0].adresse.as_str(), i.participants[0].statut.as_str()),
+        ("bob@exemple.fr", "NEEDS-ACTION")
+    );
 
     // Outlook : la partie du corps, décodée, plutôt que la pièce en double.
     let e = extraire(&courriel_outlook()).unwrap();
@@ -88,10 +97,17 @@ fn repondre_a_une_invitation() {
 
     // Une copie plus récente déjà dans l'agenda l'emporte sur une vieille
     // invitation ; une plus ancienne cède.
-    let recente = calendrier("REQUEST", 3, "NEEDS-ACTION").replace("Salle 2", "Salle 5").replace("METHOD:REQUEST\r\n", "");
+    let recente =
+        calendrier("REQUEST", 3, "NEEDS-ACTION").replace("Salle 2", "Salle 5").replace("METHOD:REQUEST\r\n", "");
     let ical = repondre(&invitation, Some(&recente), "bob@exemple.fr", "TENTATIVE").unwrap();
     assert!(ical.contains("Salle 5") && ical.contains("PARTSTAT=TENTATIVE"));
-    let ical = repondre(&recente.replace("SEQUENCE:3", "SEQUENCE:0"), Some(&recente.replace("SEQUENCE:3", "SEQUENCE:0")), "bob@exemple.fr", "DECLINED").unwrap();
+    let ical = repondre(
+        &recente.replace("SEQUENCE:3", "SEQUENCE:0"),
+        Some(&recente.replace("SEQUENCE:3", "SEQUENCE:0")),
+        "bob@exemple.fr",
+        "DECLINED",
+    )
+    .unwrap();
     assert_eq!(reponse_de(&ical, "bob@exemple.fr"), "DECLINED");
 
     // Invité par une liste : sa ligne est ajoutée.

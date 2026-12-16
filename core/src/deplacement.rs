@@ -83,8 +83,7 @@ pub fn entre_boites(
     if uids.is_empty() {
         return Ok(rapport);
     }
-    fs::create_dir_all(atelier)
-        .map_err(|e| crate::magasin::Erreur(format!("atelier {} : {e}", atelier.display())))?;
+    fs::create_dir_all(atelier).map_err(|e| crate::magasin::Erreur(format!("atelier {} : {e}", atelier.display())))?;
     let selection = client.selectionner(source, None)?;
     let validite = selection.etat.uid_validity;
     let id_source = magasin.dossier_id(compte_source, source)?;
@@ -177,12 +176,7 @@ pub fn reprendre(
                 date_interne: operation.date_interne.clone(),
                 octets,
             };
-            annexe.deposer(
-                &operation.chemin_cible,
-                &message.drapeaux,
-                &message.date_interne,
-                &message.octets,
-            )?;
+            annexe.deposer(&operation.chemin_cible, &message.drapeaux, &message.date_interne, &message.octets)?;
         }
         magasin.avancer_operation(operation.id, Etape::Purger)?;
     }

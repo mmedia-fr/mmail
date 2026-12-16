@@ -173,7 +173,11 @@ impl CompteLocal {
     /// Serveur auquel remettre les messages : celui de l'envoi s'il est
     /// donné, sinon celui de la lecture.
     pub fn serveur_envoi(&self) -> &str {
-        if self.hote_envoi.is_empty() { &self.hote } else { &self.hote_envoi }
+        if self.hote_envoi.is_empty() {
+            &self.hote
+        } else {
+            &self.hote_envoi
+        }
     }
 }
 
@@ -728,8 +732,7 @@ impl Magasin {
             .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?
             .exists([colonne])?;
         if !existe {
-            self.base
-                .execute(&format!("ALTER TABLE {table} ADD COLUMN {colonne} {definition}"), [])?;
+            self.base.execute(&format!("ALTER TABLE {table} ADD COLUMN {colonne} {definition}"), [])?;
         }
         Ok(())
     }
@@ -832,8 +835,7 @@ impl Magasin {
 
     /// Ceux des `Message-ID` donnés qu'un filtre a déjà touchés sur ce compte.
     pub fn filtres_vus(&self, compte: i64, ids: &[String]) -> Resultat<HashSet<String>> {
-        let mut requete =
-            self.base.prepare("SELECT 1 FROM filtres_vus WHERE account_id = ?1 AND message_id = ?2")?;
+        let mut requete = self.base.prepare("SELECT 1 FROM filtres_vus WHERE account_id = ?1 AND message_id = ?2")?;
         let mut vus = HashSet::new();
         for id in ids.iter().filter(|id| !id.is_empty()) {
             if requete.exists(params![compte, id])? {
@@ -857,10 +859,7 @@ impl Magasin {
     }
 
     pub fn compte_connu(&self, adresse: &str) -> Resultat<Option<i64>> {
-        Ok(self
-            .base
-            .query_row("SELECT id FROM accounts WHERE adresse = ?1", [adresse], |l| l.get(0))
-            .optional()?)
+        Ok(self.base.query_row("SELECT id FROM accounts WHERE adresse = ?1", [adresse], |l| l.get(0)).optional()?)
     }
 
     /// Enregistre un compte, ou le retrouve s'il est déjà connu.
@@ -876,11 +875,7 @@ impl Magasin {
              WHERE adresse = ?1 AND rang IS NULL",
             params![adresse],
         )?;
-        Ok(self.base.query_row(
-            "SELECT id FROM accounts WHERE adresse = ?1",
-            params![adresse],
-            |l| l.get(0),
-        )?)
+        Ok(self.base.query_row("SELECT id FROM accounts WHERE adresse = ?1", params![adresse], |l| l.get(0))?)
     }
 
     /// Pose le serveur d'envoi d'un compte ; vide, c'est celui de la lecture.
@@ -937,12 +932,7 @@ impl Magasin {
                     replie: l.get::<_, i32>(5)? != 0,
                     hote_envoi: l.get(6)?,
                     auth: l.get(7)?,
-                    partagees: l
-                        .get::<_, String>(8)?
-                        .lines()
-                        .filter(|a| !a.is_empty())
-                        .map(str::to_string)
-                        .collect(),
+                    partagees: l.get::<_, String>(8)?.lines().filter(|a| !a.is_empty()).map(str::to_string).collect(),
                     visio: l.get(9)?,
                 })
             })?
@@ -1009,8 +999,7 @@ impl Magasin {
     }
 
     pub fn replier_compte(&self, id: i64, replie: bool) -> Resultat<()> {
-        self.base
-            .execute("UPDATE accounts SET replie = ?2 WHERE id = ?1", params![id, replie as i32])?;
+        self.base.execute("UPDATE accounts SET replie = ?2 WHERE id = ?1", params![id, replie as i32])?;
         Ok(())
     }
 
@@ -1018,10 +1007,8 @@ impl Magasin {
     /// nomment pas suivent, dans leur ordre.
     pub fn ordonner_comptes(&self, adresses: &[String]) -> Resultat<()> {
         let comptes = self.comptes()?;
-        let mut ordre: Vec<i64> = adresses
-            .iter()
-            .filter_map(|a| comptes.iter().find(|c| &c.adresse == a).map(|c| c.id))
-            .collect();
+        let mut ordre: Vec<i64> =
+            adresses.iter().filter_map(|a| comptes.iter().find(|c| &c.adresse == a).map(|c| c.id)).collect();
         ordre.extend(comptes.iter().map(|c| c.id).filter(|id| !ordre.contains(id)).collect::<Vec<_>>());
         self.ranger_comptes(&ordre)
     }
@@ -1087,16 +1074,11 @@ impl Magasin {
             )?;
         }
         let disparus: Vec<i64> = {
-            let mut connus =
-                transaction.prepare("SELECT id, chemin FROM folders WHERE account_id = ?1")?;
+            let mut connus = transaction.prepare("SELECT id, chemin FROM folders WHERE account_id = ?1")?;
             let lignes = connus
                 .query_map(params![compte], |l| Ok((l.get::<_, i64>(0)?, l.get::<_, String>(1)?)))?
                 .collect::<Result<Vec<_>, _>>()?;
-            lignes
-                .into_iter()
-                .filter(|(_, chemin)| !chemins.contains(&chemin.as_str()))
-                .map(|(id, _)| id)
-                .collect()
+            lignes.into_iter().filter(|(_, chemin)| !chemins.contains(&chemin.as_str())).map(|(id, _)| id).collect()
         };
         for id in disparus {
             transaction.execute("DELETE FROM folders WHERE id = ?1", params![id])?;
@@ -1110,7 +1092,14 @@ impl Magasin {
     /// place. Messages, favoris, masquage et repli restent ainsi attachés au
     /// dossier, que la relecture de l'arborescence aurait sinon retirés comme
     /// disparus ; les filtres du compte (`adresse`) qui y rangeaient suivent.
-    pub fn renommer_dossiers(&self, compte: i64, adresse: &str, ancien: &str, nouveau: &str, separateur: &str) -> Resultat<()> {
+    pub fn renommer_dossiers(
+        &self,
+        compte: i64,
+        adresse: &str,
+        ancien: &str,
+        nouveau: &str,
+        separateur: &str,
+    ) -> Resultat<()> {
         let renomme = |chemin: &str| crate::protocole::chemin_apres_renommage(chemin, ancien, nouveau, separateur);
         let transaction = self.base.unchecked_transaction()?;
         let dossiers: Vec<(i64, String)> = {
@@ -1142,10 +1131,11 @@ impl Magasin {
                 )?;
             }
         }
-        let filtres: Option<String> = transaction
-            .query_row("SELECT valeur FROM filtres WHERE cle = 'liste'", [], |l| l.get(0))
-            .optional()?;
-        if let Some(json) = filtres.and_then(|j| crate::filtres::suivre_renommage(&j, adresse, ancien, nouveau, separateur)) {
+        let filtres: Option<String> =
+            transaction.query_row("SELECT valeur FROM filtres WHERE cle = 'liste'", [], |l| l.get(0)).optional()?;
+        if let Some(json) =
+            filtres.and_then(|j| crate::filtres::suivre_renommage(&j, adresse, ancien, nouveau, separateur))
+        {
             transaction.execute("UPDATE filtres SET valeur = ?1 WHERE cle = 'liste'", [json])?;
         }
         transaction.commit()?;
@@ -1155,9 +1145,8 @@ impl Magasin {
     /// Déplacements en attente qui partent du dossier `chemin` du compte, ou
     /// de l'un de ses sous-dossiers, ou qui y vont.
     pub fn deplacements_en_attente(&self, compte: i64, chemin: &str, separateur: &str) -> Resultat<usize> {
-        let mut requete = self
-            .base
-            .prepare("SELECT compte_source, chemin_source, compte_cible, chemin_cible FROM pending_ops")?;
+        let mut requete =
+            self.base.prepare("SELECT compte_source, chemin_source, compte_cible, chemin_cible FROM pending_ops")?;
         let lignes = requete.query_map([], |l| {
             Ok((l.get::<_, i64>(0)?, l.get::<_, String>(1)?, l.get::<_, i64>(2)?, l.get::<_, String>(3)?))
         })?;
@@ -1240,15 +1229,12 @@ impl Magasin {
     pub fn poser_etat(&self, dossier: i64, etat: &EtatDossier) -> Resultat<bool> {
         let ancienne: u32 = self
             .base
-            .query_row("SELECT uidvalidity FROM folders WHERE id = ?1", params![dossier], |l| {
-                l.get(0)
-            })
+            .query_row("SELECT uidvalidity FROM folders WHERE id = ?1", params![dossier], |l| l.get(0))
             .optional()?
             .unwrap_or(0);
         let rupture = ancienne != 0 && ancienne != etat.uid_validity;
         if rupture {
-            self.base
-                .execute("DELETE FROM messages WHERE folder_id = ?1", params![dossier])?;
+            self.base.execute("DELETE FROM messages WHERE folder_id = ?1", params![dossier])?;
         }
         self.base.execute(
             "UPDATE folders SET uidvalidity = ?2, uidnext = ?3, highestmodseq = ?4, sans_mots_cles = ?5 WHERE id = ?1",
@@ -1266,38 +1252,28 @@ impl Magasin {
             "{SELECT_DOSSIER} WHERE f.account_id = ?1
              ORDER BY (f.chemin = 'INBOX') DESC, (f.role != '') DESC, f.chemin"
         ))?;
-        let dossiers = requete
-            .query_map(params![compte], lire_dossier)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let dossiers = requete.query_map(params![compte], lire_dossier)?.collect::<Result<Vec<_>, _>>()?;
         Ok(dossiers)
     }
 
     /// Dossiers de la rubrique Favoris, tous comptes confondus, dans leur ordre.
     pub fn favoris(&self) -> Resultat<Vec<DossierLocal>> {
-        let mut requete = self.base.prepare(&format!(
-            "{SELECT_DOSSIER} WHERE f.favorite_rank IS NOT NULL ORDER BY f.favorite_rank, f.id"
-        ))?;
-        let dossiers = requete
-            .query_map([], lire_dossier)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut requete = self
+            .base
+            .prepare(&format!("{SELECT_DOSSIER} WHERE f.favorite_rank IS NOT NULL ORDER BY f.favorite_rank, f.id"))?;
+        let dossiers = requete.query_map([], lire_dossier)?.collect::<Result<Vec<_>, _>>()?;
         Ok(dossiers)
     }
 
     /// Replie — ou déplie — les sous-dossiers d'un dossier dans l'arborescence.
     pub fn replier_dossier(&self, dossier: i64, replie: bool) -> Resultat<()> {
-        self.base.execute(
-            "UPDATE folders SET replie_local = ?2 WHERE id = ?1",
-            params![dossier, replie as i32],
-        )?;
+        self.base.execute("UPDATE folders SET replie_local = ?2 WHERE id = ?1", params![dossier, replie as i32])?;
         Ok(())
     }
 
     /// Masque — ou réaffiche — un dossier dans l'arborescence (décision 4).
     pub fn masquer(&self, dossier: i64, masque: bool) -> Resultat<()> {
-        self.base.execute(
-            "UPDATE folders SET hidden_local = ?2 WHERE id = ?1",
-            params![dossier, masque as i32],
-        )?;
+        self.base.execute("UPDATE folders SET hidden_local = ?2 WHERE id = ?1", params![dossier, masque as i32])?;
         Ok(())
     }
 
@@ -1311,8 +1287,7 @@ impl Magasin {
                 params![dossier],
             )?;
         } else {
-            self.base
-                .execute("UPDATE folders SET favorite_rank = NULL WHERE id = ?1", params![dossier])?;
+            self.base.execute("UPDATE folders SET favorite_rank = NULL WHERE id = ?1", params![dossier])?;
         }
         Ok(())
     }
@@ -1322,15 +1297,12 @@ impl Magasin {
     /// place ; les rangs des autres se décalent pour lui faire de la place.
     pub fn placer_favori(&self, dossier: i64, avant: Option<i64>) -> Resultat<()> {
         let transaction = self.base.unchecked_transaction()?;
-        transaction
-            .execute("UPDATE folders SET favorite_rank = NULL WHERE id = ?1", params![dossier])?;
+        transaction.execute("UPDATE folders SET favorite_rank = NULL WHERE id = ?1", params![dossier])?;
         let rang: Option<i64> = match avant {
             Some(autre) if autre != dossier => transaction
-                .query_row(
-                    "SELECT favorite_rank FROM folders WHERE id = ?1",
-                    params![autre],
-                    |l| l.get::<_, Option<i64>>(0),
-                )
+                .query_row("SELECT favorite_rank FROM folders WHERE id = ?1", params![autre], |l| {
+                    l.get::<_, Option<i64>>(0)
+                })
                 .optional()?
                 .flatten(),
             _ => None,
@@ -1342,10 +1314,7 @@ impl Magasin {
                      WHERE favorite_rank IS NOT NULL AND favorite_rank >= ?1",
                     params![rang],
                 )?;
-                transaction.execute(
-                    "UPDATE folders SET favorite_rank = ?2 WHERE id = ?1",
-                    params![dossier, rang],
-                )?;
+                transaction.execute("UPDATE folders SET favorite_rank = ?2 WHERE id = ?1", params![dossier, rang])?;
             }
             None => {
                 transaction.execute(
@@ -1392,26 +1361,9 @@ impl Magasin {
                 )?;
                 for m in lot {
                     let nouveau = insertion.execute(params![
-                        dossier,
-                        m.uid,
-                        m.message_id,
-                        m.expediteur,
-                        m.adresse,
-                        m.sujet,
-                        m.date,
-                        m.horodatage,
-                        m.taille,
-                        m.lu as i32,
-                        m.repondu as i32,
-                        m.pieces as i32,
-                        m.suivi as i32,
-                        m.importance as i32,
-                        m.transfere as i32,
-                        m.repondu_tous as i32,
-                        m.destinataires,
-                        m.mots_cles,
-                        m.a,
-                        m.cc
+                        dossier, m.uid, m.message_id, m.expediteur, m.adresse, m.sujet, m.date, m.horodatage, m.taille,
+                        m.lu as i32, m.repondu as i32, m.pieces as i32, m.suivi as i32, m.importance as i32,
+                        m.transfere as i32, m.repondu_tous as i32, m.destinataires, m.mots_cles, m.a, m.cc
                     ])? == 1;
                     if nouveau {
                         if !m.adresse.is_empty() {
@@ -1419,20 +1371,9 @@ impl Magasin {
                         }
                     } else {
                         mise_a_jour.execute(params![
-                            dossier,
-                            m.uid,
-                            m.lu as i32,
-                            m.repondu as i32,
-                            m.pieces as i32,
-                            m.suivi as i32,
-                            m.importance as i32,
-                            m.transfere as i32,
-                            m.repondu_tous as i32,
-                            m.destinataires,
-                            m.mots_cles,
-                            m.a,
-                            m.cc,
-                            garder
+                            dossier, m.uid, m.lu as i32, m.repondu as i32, m.pieces as i32, m.suivi as i32,
+                            m.importance as i32, m.transfere as i32, m.repondu_tous as i32, m.destinataires,
+                            m.mots_cles, m.a, m.cc, garder
                         ])?;
                     }
                 }
@@ -1479,13 +1420,7 @@ impl Magasin {
                         protocole::mots_cles(liste)
                     };
                     changes += requete.execute(params![
-                        dossier,
-                        uid,
-                        lu as i32,
-                        repondu as i32,
-                        suivi as i32,
-                        transfere as i32,
-                        repondu_tous as i32,
+                        dossier, uid, lu as i32, repondu as i32, suivi as i32, transfere as i32, repondu_tous as i32,
                         mots_cles
                     ])?;
                 }
@@ -1518,10 +1453,7 @@ impl Magasin {
     /// expéditeurs de l'index, dont l'adresse ou le nom contient `filtre`. Les
     /// plus fréquentes d'abord.
     pub fn contacts(&self, filtre: &str, limite: usize) -> Resultat<Vec<(String, String)>> {
-        let motif = format!(
-            "%{}%",
-            filtre.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
-        );
+        let motif = format!("%{}%", filtre.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
         // Un seul agrégat par groupe : SQLite rend alors le nom et l'adresse de
         // la ligne qui le porte (un correspondant avant un expéditeur, le plus
         // récent à poids égal). Avec deux, le nom venait d'une ligne quelconque.
@@ -1575,7 +1507,8 @@ impl Magasin {
     pub fn marquer_categorie(&self, dossier: i64, uids: &[u32], mot_cle: &str, present: bool) -> Resultat<()> {
         let transaction = self.base.unchecked_transaction()?;
         {
-            let mut lire = transaction.prepare_cached("SELECT mots_cles FROM messages WHERE folder_id = ?1 AND uid = ?2")?;
+            let mut lire =
+                transaction.prepare_cached("SELECT mots_cles FROM messages WHERE folder_id = ?1 AND uid = ?2")?;
             let mut ecrire = transaction.prepare_cached(
                 "UPDATE messages SET mots_cles = ?3 WHERE folder_id = ?1 AND uid = ?2 AND mots_cles IS NOT ?3",
             )?;
@@ -1630,18 +1563,27 @@ impl Magasin {
             // et le premier passage en apporte des milliers.
             let mut par_id: std::collections::HashMap<String, Vec<(u32, String)>> = std::collections::HashMap::new();
             {
-                let mut lire = transaction
-                    .prepare_cached("SELECT uid, message_id, mots_cles FROM messages WHERE folder_id = ?1 AND message_id <> ''")?;
-                let lignes = lire.query_map(params![dossier], |l| Ok((l.get::<_, u32>(0)?, l.get::<_, String>(1)?, l.get::<_, String>(2)?)))?;
+                let mut lire = transaction.prepare_cached(
+                    "SELECT uid, message_id, mots_cles FROM messages WHERE folder_id = ?1 AND message_id <> ''",
+                )?;
+                let lignes = lire.query_map(params![dossier], |l| {
+                    Ok((l.get::<_, u32>(0)?, l.get::<_, String>(1)?, l.get::<_, String>(2)?))
+                })?;
                 for ligne in lignes {
                     let (uid, message_id, mots) = ligne?;
                     // Sans chevrons de part et d'autre (cf. `sans_chevrons`).
-                    par_id.entry(crate::microsoft::sans_chevrons(&message_id).to_string()).or_default().push((uid, mots));
+                    par_id
+                        .entry(crate::microsoft::sans_chevrons(&message_id).to_string())
+                        .or_default()
+                        .push((uid, mots));
                 }
             }
-            let mut ecrire = transaction.prepare_cached("UPDATE messages SET mots_cles = ?3 WHERE folder_id = ?1 AND uid = ?2")?;
+            let mut ecrire =
+                transaction.prepare_cached("UPDATE messages SET mots_cles = ?3 WHERE folder_id = ?1 AND uid = ?2")?;
             for (message_id, mots) in trouvees {
-                for (uid, actuels) in par_id.get(crate::microsoft::sans_chevrons(message_id)).cloned().unwrap_or_default() {
+                for (uid, actuels) in
+                    par_id.get(crate::microsoft::sans_chevrons(message_id)).cloned().unwrap_or_default()
+                {
                     let mut liste: Vec<String> = crate::categories::decouper(&actuels)
                         .into_iter()
                         .filter(|m| !categories.iter().any(|c| c.eq_ignore_ascii_case(m)))
@@ -1771,9 +1713,7 @@ impl Magasin {
     /// UID connus d'un dossier.
     pub fn uids(&self, dossier: i64) -> Resultat<Vec<u32>> {
         let mut requete = self.base.prepare("SELECT uid FROM messages WHERE folder_id = ?1")?;
-        let uids = requete
-            .query_map(params![dossier], |l| l.get(0))?
-            .collect::<Result<Vec<_>, _>>()?;
+        let uids = requete.query_map(params![dossier], |l| l.get(0))?.collect::<Result<Vec<_>, _>>()?;
         Ok(uids)
     }
 
@@ -1784,7 +1724,9 @@ impl Magasin {
     pub fn uids_par_message_id(&self, dossier: i64, ids: &[String]) -> Resultat<(Vec<u32>, Vec<String>)> {
         // Le dossier lu une fois : aucun index ne porte sur `message_id`.
         let mut par_id: std::collections::HashMap<String, Vec<u32>> = std::collections::HashMap::new();
-        let mut lire = self.base.prepare_cached("SELECT uid, message_id FROM messages WHERE folder_id = ?1 AND message_id <> ''")?;
+        let mut lire = self
+            .base
+            .prepare_cached("SELECT uid, message_id FROM messages WHERE folder_id = ?1 AND message_id <> ''")?;
         let lignes = lire.query_map(params![dossier], |l| Ok((l.get::<_, u32>(0)?, l.get::<_, String>(1)?)))?;
         for ligne in lignes {
             let (uid, message_id) = ligne?;
@@ -1908,7 +1850,8 @@ impl Magasin {
                     ),
                     None => texte_expediteur.to_string(),
                 };
-                condition.push_str(&format!(" OR approche(COALESCE(replie(m.sujet), '') || ' ' || {texte_auteurs}, ?{k})"));
+                condition
+                    .push_str(&format!(" OR approche(COALESCE(replie(m.sujet), '') || ' ' || {texte_auteurs}, ?{k})"));
             }
             conditions.push(format!("({condition})"));
         }
@@ -1941,9 +1884,8 @@ impl Magasin {
             conditions.join(" AND ")
         );
         let mut requete = self.base.prepare(&sql)?;
-        let trouves = requete
-            .query_map(rusqlite::params_from_iter(valeurs), lire_trouve)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let trouves =
+            requete.query_map(rusqlite::params_from_iter(valeurs), lire_trouve)?.collect::<Result<Vec<_>, _>>()?;
         Ok(trouves)
     }
 
@@ -2019,7 +1961,7 @@ impl Magasin {
                 trouves.push(m);
             }
         }
-        trouves.sort_by(|a, b| (b.horodatage, b.uid).cmp(&(a.horodatage, a.uid)));
+        trouves.sort_by_key(|a| std::cmp::Reverse((a.horodatage, a.uid)));
         Ok(trouves)
     }
 
@@ -2034,9 +1976,7 @@ impl Magasin {
                 trouves.push(t);
             }
         }
-        trouves.sort_by(|a, b| {
-            (b.message.horodatage, b.message.uid).cmp(&(a.message.horodatage, a.message.uid))
-        });
+        trouves.sort_by_key(|a| std::cmp::Reverse((a.message.horodatage, a.message.uid)));
         Ok(trouves)
     }
 
@@ -2044,12 +1984,9 @@ impl Magasin {
     /// réception, que le déplacement entre boîtes conserve, et non par UID,
     /// qu'il renouvelle.
     pub fn messages(&self, dossier: i64) -> Resultat<Vec<MessageLocal>> {
-        let mut requete = self.base.prepare(&format!(
-            "{SELECT_MESSAGE} WHERE folder_id = ?1 ORDER BY horodatage DESC, uid DESC"
-        ))?;
-        let messages = requete
-            .query_map(params![dossier], lire_message)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut requete =
+            self.base.prepare(&format!("{SELECT_MESSAGE} WHERE folder_id = ?1 ORDER BY horodatage DESC, uid DESC"))?;
+        let messages = requete.query_map(params![dossier], lire_message)?.collect::<Result<Vec<_>, _>>()?;
         Ok(messages)
     }
 
@@ -2062,9 +1999,7 @@ impl Magasin {
         let messages = match apres {
             None => self
                 .base
-                .prepare(&format!(
-                    "{SELECT_MESSAGE} WHERE folder_id = ?1 ORDER BY horodatage DESC, uid DESC LIMIT ?2"
-                ))?
+                .prepare(&format!("{SELECT_MESSAGE} WHERE folder_id = ?1 ORDER BY horodatage DESC, uid DESC LIMIT ?2"))?
                 .query_map(params![dossier, limite], lire_message)?
                 .collect::<Result<Vec<_>, _>>()?,
             Some((h, uid)) => self
@@ -2089,17 +2024,13 @@ impl Magasin {
             "{SELECT_MESSAGE} WHERE folder_id = ?1 AND (horodatage, uid) >= (?2, ?3)
              ORDER BY horodatage DESC, uid DESC"
         ))?;
-        let messages = requete
-            .query_map(params![dossier, h, uid], lire_message)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let messages = requete.query_map(params![dossier, h, uid], lire_message)?.collect::<Result<Vec<_>, _>>()?;
         Ok(messages)
     }
 
     /// Un message de l'index.
     pub fn message(&self, dossier: i64, uid: u32) -> Resultat<Option<MessageLocal>> {
-        let mut requete = self
-            .base
-            .prepare(&format!("{SELECT_MESSAGE} WHERE folder_id = ?1 AND uid = ?2"))?;
+        let mut requete = self.base.prepare(&format!("{SELECT_MESSAGE} WHERE folder_id = ?1 AND uid = ?2"))?;
         Ok(requete.query_row(params![dossier, uid], lire_message).optional()?)
     }
 
@@ -2166,8 +2097,7 @@ impl Magasin {
     /// Messages gardés sur le poste mais reçus avant `avant` : sortis de la
     /// fenêtre.
     pub fn gardes_perimes(&self, avant: i64) -> Resultat<Vec<i64>> {
-        let mut requete =
-            self.base.prepare("SELECT id FROM messages WHERE body_state = 'full' AND horodatage < ?1")?;
+        let mut requete = self.base.prepare("SELECT id FROM messages WHERE body_state = 'full' AND horodatage < ?1")?;
         let liste = requete.query_map(params![avant], |l| l.get(0))?.collect::<Result<Vec<_>, _>>()?;
         Ok(liste)
     }
@@ -2206,16 +2136,12 @@ impl Magasin {
     }
 
     pub fn avancer_operation(&self, id: i64, etape: Etape) -> Resultat<()> {
-        self.base.execute(
-            "UPDATE pending_ops SET etape = ?2, erreur = '' WHERE id = ?1",
-            params![id, etape.code()],
-        )?;
+        self.base.execute("UPDATE pending_ops SET etape = ?2, erreur = '' WHERE id = ?1", params![id, etape.code()])?;
         Ok(())
     }
 
     pub fn noter_echec_operation(&self, id: i64, erreur: &str) -> Resultat<()> {
-        self.base
-            .execute("UPDATE pending_ops SET erreur = ?2 WHERE id = ?1", params![id, erreur])?;
+        self.base.execute("UPDATE pending_ops SET erreur = ?2 WHERE id = ?1", params![id, erreur])?;
         Ok(())
     }
 
@@ -2261,10 +2187,10 @@ impl Magasin {
 
     // ------------------------------------------------------------- agenda
 
-    /// Adresse CalDAV d'un compte (vide si elle n'est pas connue) et heure du
-    /// dernier essai de découverte infructueux.
     // ------------------------------------------------------ carnets d'adresses
 
+    /// Adresse CardDAV d'un compte (vide si elle n'est pas connue) et heure du
+    /// dernier essai de découverte infructueux.
     pub fn carddav(&self, compte: i64) -> Resultat<(String, i64)> {
         Ok(self
             .base
@@ -2341,7 +2267,11 @@ impl Magasin {
     }
 
     /// Range des fiches lues : `(href, etag, contact, vcard)`.
-    pub fn poser_contacts(&self, carnet: i64, fiches: &[(String, String, crate::carddav::Contact, String)]) -> Resultat<()> {
+    pub fn poser_contacts(
+        &self,
+        carnet: i64,
+        fiches: &[(String, String, crate::carddav::Contact, String)],
+    ) -> Resultat<()> {
         let transaction = self.base.unchecked_transaction()?;
         for (href, etag, c, vcard) in fiches {
             transaction.execute(
@@ -2392,7 +2322,12 @@ impl Magasin {
                 telephones: telephones.split('\n').filter(|t| !t.is_empty()).map(String::from).collect(),
                 carnet: l.get(4)?,
                 compte: l.get(5)?,
-                courriels: courriels.unwrap_or_default().split('\n').filter(|t| !t.is_empty()).map(String::from).collect(),
+                courriels: courriels
+                    .unwrap_or_default()
+                    .split('\n')
+                    .filter(|t| !t.is_empty())
+                    .map(String::from)
+                    .collect(),
                 carnet_id: l.get(7)?,
                 compte_id: l.get(8)?,
                 ecriture: l.get::<_, i64>(9)? != 0,
@@ -2433,7 +2368,9 @@ impl Magasin {
 
     /// Toutes les fiches d'un carnet, avec leur texte.
     pub fn fiches_du_carnet(&self, carnet: i64) -> Resultat<Vec<FicheIndex>> {
-        let mut requete = self.base.prepare("SELECT id, carnet_id, href, etag, vcard FROM fiches WHERE carnet_id = ?1 ORDER BY id")?;
+        let mut requete = self
+            .base
+            .prepare("SELECT id, carnet_id, href, etag, vcard FROM fiches WHERE carnet_id = ?1 ORDER BY id")?;
         let lignes = requete.query_map(params![carnet], |l| {
             Ok(FicheIndex { id: l.get(0)?, carnet: l.get(1)?, href: l.get(2)?, etag: l.get(3)?, vcard: l.get(4)? })
         })?;
@@ -2455,6 +2392,8 @@ impl Magasin {
             .optional()?)
     }
 
+    /// Adresse CalDAV d'un compte (vide si elle n'est pas connue) et heure du
+    /// dernier essai de découverte infructueux.
     pub fn caldav(&self, compte: i64) -> Resultat<(String, i64)> {
         Ok(self
             .base
@@ -2576,7 +2515,8 @@ impl Magasin {
         for lot in hrefs.chunks(LOT_ECRITURE) {
             let transaction = self.base.unchecked_transaction()?;
             for href in lot {
-                transaction.execute("DELETE FROM evenements WHERE agenda_id = ?1 AND href = ?2", params![agenda, href])?;
+                transaction
+                    .execute("DELETE FROM evenements WHERE agenda_id = ?1 AND href = ?2", params![agenda, href])?;
             }
             transaction.commit()?;
         }
@@ -2723,8 +2663,8 @@ pub(crate) fn distance_debut(mot: &[char], cible: &[char]) -> usize {
     for (i, ligne) in d.iter_mut().enumerate() {
         ligne[0] = i;
     }
-    for j in 0..=n {
-        d[0][j] = j;
+    for (j, case) in d[0].iter_mut().enumerate() {
+        *case = j;
     }
     for i in 1..=m {
         for j in 1..=n {
@@ -2914,8 +2854,7 @@ mod tests {
     fn messages_gardes_sur_le_poste() {
         let m = Magasin::en_memoire().unwrap();
         let c = m.compte("a@exemple.fr", "imap.exemple.fr", 993, "a").unwrap();
-        m.poser_dossiers(c, &[Dossier { chemin: "INBOX".into(), separateur: "/".into(), attributs: vec![] }])
-            .unwrap();
+        m.poser_dossiers(c, &[Dossier { chemin: "INBOX".into(), separateur: "/".into(), attributs: vec![] }]).unwrap();
         let d = m.dossier_id(c, "INBOX").unwrap();
         let msg = |uid: u32, horodatage: i64| MessageLocal { uid, horodatage, ..Default::default() };
         m.poser_messages(d, &[msg(1, 100), msg(2, 5_000), msg(3, 9_000)]).unwrap();
@@ -2964,8 +2903,17 @@ mod tests {
     fn liste_par_pages() {
         let (m, _, d) = boite();
         // Deux messages à la même date : l'UID les départage.
-        m.poser_messages(d, &[message(1, 100, true), message(2, 300, true), message(3, 300, true), message(4, 200, true), message(5, 50, true)])
-            .unwrap();
+        m.poser_messages(
+            d,
+            &[
+                message(1, 100, true),
+                message(2, 300, true),
+                message(3, 300, true),
+                message(4, 200, true),
+                message(5, 50, true),
+            ],
+        )
+        .unwrap();
         let uids = |l: Vec<MessageLocal>| l.into_iter().map(|x| x.uid).collect::<Vec<_>>();
         assert_eq!(uids(m.messages(d).unwrap()), vec![3, 2, 4, 1, 5]);
         assert_eq!(uids(m.messages_page(d, None, 2).unwrap()), vec![3, 2]);
@@ -3088,8 +3036,7 @@ mod tests {
         let (m, _, id) = boite();
         // Un message déplacé depuis une autre boîte reçoit un grand UID mais
         // garde sa date : il doit rester à sa place dans la liste.
-        m.poser_messages(id, &[message(1, 100, true), message(2, 300, false), message(50, 200, false)])
-            .unwrap();
+        m.poser_messages(id, &[message(1, 100, true), message(2, 300, false), message(50, 200, false)]).unwrap();
         let uids: Vec<u32> = m.messages(id).unwrap().iter().map(|m| m.uid).collect();
         assert_eq!(uids, vec![2, 50, 1]);
     }
@@ -3097,8 +3044,7 @@ mod tests {
     #[test]
     fn compteurs_du_serveur_puis_de_l_index() {
         let (m, compte, id) = boite();
-        m.poser_compteurs(compte, &[Statut { chemin: "INBOX".into(), messages: 10, non_lus: 4 }])
-            .unwrap();
+        m.poser_compteurs(compte, &[Statut { chemin: "INBOX".into(), messages: 10, non_lus: 4 }]).unwrap();
         let d = m.dossier(id).unwrap().unwrap();
         assert_eq!((d.messages, d.non_lus), (10, 4));
 
@@ -3114,7 +3060,8 @@ mod tests {
     #[test]
     fn changement_d_uidvalidity_vide_le_dossier() {
         let (m, _, id) = boite();
-        let etat = EtatDossier { messages: 1, uid_validity: 100, uid_next: 2, highest_mod_seq: 5, ..Default::default() };
+        let etat =
+            EtatDossier { messages: 1, uid_validity: 100, uid_next: 2, highest_mod_seq: 5, ..Default::default() };
         assert!(!m.poser_etat(id, &etat).unwrap(), "premier état : pas de rupture");
         m.poser_messages(id, &[MessageLocal { uid: 1, ..Default::default() }]).unwrap();
 
@@ -3131,8 +3078,10 @@ mod tests {
     #[test]
     fn relire_un_message_met_a_jour_ses_drapeaux() {
         let (m, _, id) = boite();
-        m.poser_messages(id, &[MessageLocal { uid: 1, sujet: "Objet".into(), lu: false, ..Default::default() }]).unwrap();
-        m.poser_messages(id, &[MessageLocal { uid: 1, sujet: "Objet".into(), lu: true, ..Default::default() }]).unwrap();
+        m.poser_messages(id, &[MessageLocal { uid: 1, sujet: "Objet".into(), lu: false, ..Default::default() }])
+            .unwrap();
+        m.poser_messages(id, &[MessageLocal { uid: 1, sujet: "Objet".into(), lu: true, ..Default::default() }])
+            .unwrap();
         let messages = m.messages(id).unwrap();
         assert_eq!(messages.len(), 1, "le même UID ne doit pas se dédoubler");
         assert!(messages[0].lu);
@@ -3141,8 +3090,7 @@ mod tests {
     #[test]
     fn vanished_et_drapeaux_appliques() {
         let (m, _, id) = boite();
-        m.poser_messages(id, &(1..=6).map(|u| message(u, u as i64, false)).collect::<Vec<_>>())
-            .unwrap();
+        m.poser_messages(id, &(1..=6).map(|u| message(u, u as i64, false)).collect::<Vec<_>>()).unwrap();
         m.retirer_intervalles(id, &[(2, 3), (6, 100)]).unwrap();
         let mut uids = m.uids(id).unwrap();
         uids.sort();
@@ -3217,7 +3165,11 @@ mod tests {
         assert_eq!(m.deplacements_en_attente(a, "Clients", "/").unwrap(), 1);
         assert_eq!(m.deplacements_en_attente(a, "Clients/Acme", "/").unwrap(), 1);
         assert_eq!(m.deplacements_en_attente(a, "Client", "/").unwrap(), 0);
-        assert_eq!(m.deplacements_en_attente(a, "Archives", "/").unwrap(), 0, "« Archives » est la cible chez l'autre compte");
+        assert_eq!(
+            m.deplacements_en_attente(a, "Archives", "/").unwrap(),
+            0,
+            "« Archives » est la cible chez l'autre compte"
+        );
         assert_eq!(m.deplacements_en_attente(b, "Archives", "/").unwrap(), 1);
     }
 
@@ -3370,7 +3322,11 @@ mod tests {
         let compte = m.compte("a@b.fr", "h", 993, "a@b.fr").unwrap();
         m.poser_dossiers(compte, &[dossier("INBOX", &[])]).unwrap();
         let id = m.dossier_id(compte, "INBOX").unwrap();
-        m.poser_etat(id, &EtatDossier { messages: 1, uid_validity: 42, uid_next: 2, highest_mod_seq: 99, ..Default::default() }).unwrap();
+        m.poser_etat(
+            id,
+            &EtatDossier { messages: 1, uid_validity: 42, uid_next: 2, highest_mod_seq: 99, ..Default::default() },
+        )
+        .unwrap();
         m.poser_messages(id, &[MessageLocal { uid: 1, sujet: "ancien".into(), ..Default::default() }]).unwrap();
         // Retour à un index de version 9, sans la colonne « transfere ».
         m.base
@@ -3394,7 +3350,11 @@ mod tests {
         let compte = m.compte("a@b.fr", "h", 993, "a@b.fr").unwrap();
         m.poser_dossiers(compte, &[dossier("INBOX", &[])]).unwrap();
         let id = m.dossier_id(compte, "INBOX").unwrap();
-        m.poser_etat(id, &EtatDossier { messages: 1, uid_validity: 42, uid_next: 2, highest_mod_seq: 99, ..Default::default() }).unwrap();
+        m.poser_etat(
+            id,
+            &EtatDossier { messages: 1, uid_validity: 42, uid_next: 2, highest_mod_seq: 99, ..Default::default() },
+        )
+        .unwrap();
         m.poser_messages(id, &[MessageLocal { uid: 1, transfere: true, ..Default::default() }]).unwrap();
         // Retour à un index de version 10 : la colonne « repondu_tous » manque.
         m.base.execute_batch("ALTER TABLE messages DROP COLUMN repondu_tous; PRAGMA user_version = 10;").unwrap();
@@ -3411,7 +3371,11 @@ mod tests {
         let compte = m.compte("a@b.fr", "h", 993, "a@b.fr").unwrap();
         m.poser_dossiers(compte, &[dossier("INBOX", &[])]).unwrap();
         let id = m.dossier_id(compte, "INBOX").unwrap();
-        m.poser_etat(id, &EtatDossier { messages: 1, uid_validity: 42, uid_next: 2, highest_mod_seq: 99, ..Default::default() }).unwrap();
+        m.poser_etat(
+            id,
+            &EtatDossier { messages: 1, uid_validity: 42, uid_next: 2, highest_mod_seq: 99, ..Default::default() },
+        )
+        .unwrap();
         m.poser_messages(id, &[MessageLocal { uid: 1, sujet: "ancien".into(), ..Default::default() }]).unwrap();
         // Retour à un index de version 17, sans rien des catégories.
         m.base
@@ -3432,7 +3396,11 @@ mod tests {
         assert_eq!(n, 1);
         assert_eq!(m.message(id, 1).unwrap().unwrap().mots_cles, "$label1 Devis");
         // Inchangés : rien n'est réécrit.
-        assert_eq!(m.poser_drapeaux(id, &[(1, vec!["\\Seen".into(), "Devis".into(), "$label1".into(), "$Forwarded".into()])]).unwrap(), 0);
+        assert_eq!(
+            m.poser_drapeaux(id, &[(1, vec!["\\Seen".into(), "Devis".into(), "$label1".into(), "$Forwarded".into()])])
+                .unwrap(),
+            0
+        );
         assert!(m.poser_catalogue(compte, "INBOX", "{}", true).unwrap());
         assert!(!m.poser_catalogue(compte, "INBOX", "{}", true).unwrap(), "inchangé");
         assert!(m.poser_catalogue(compte, "INBOX", "{}", false).unwrap());
@@ -3454,7 +3422,8 @@ mod tests {
             mots_cles: mots_cles.into(),
             ..Default::default()
         };
-        m.poser_messages(id, &[msg(1, "Facture", "$label1"), msg(2, "Devis", "devis"), msg(3, "Autre", "devis_2")]).unwrap();
+        m.poser_messages(id, &[msg(1, "Facture", "$label1"), msg(2, "Devis", "devis"), msg(3, "Autre", "devis_2")])
+            .unwrap();
         m.poser_messages(essais, &[msg(4, "Facture ancienne", "devis")]).unwrap();
         m.marquer_categorie(id, &[1, 2], "Devis", true).unwrap();
         assert_eq!(m.message(id, 1).unwrap().unwrap().mots_cles, "$label1 Devis");
@@ -3639,7 +3608,8 @@ mod tests {
         let b = m.compte("c@d.fr", "h", 993, "c@d.fr").unwrap();
         m.poser_dossiers(a, &[dossier("INBOX", &[]), dossier("Archives", &[])]).unwrap();
         m.poser_dossiers(b, &[dossier("INBOX", &[])]).unwrap();
-        let ligne = |uid: u32, h: i64| MessageLocal { uid, horodatage: h, sujet: format!("m{uid}"), ..Default::default() };
+        let ligne =
+            |uid: u32, h: i64| MessageLocal { uid, horodatage: h, sujet: format!("m{uid}"), ..Default::default() };
         m.poser_messages(m.dossier_id(a, "INBOX").unwrap(), &[ligne(1, 10), ligne(2, 30)]).unwrap();
         m.poser_messages(m.dossier_id(a, "Archives").unwrap(), &[ligne(3, 40)]).unwrap();
         m.poser_messages(m.dossier_id(b, "INBOX").unwrap(), &[ligne(1, 20)]).unwrap();
@@ -3677,8 +3647,11 @@ mod tests {
         )
         .unwrap();
         // Un autre Dovecot : la boîte de réception sous le nom de la boîte.
-        m.poser_dossiers(b, &[dossier("INBOX", &[]), dossier("Shared/admin@x.fr/INBOX", &[]), dossier("Shared/vente@x.fr", &[])])
-            .unwrap();
+        m.poser_dossiers(
+            b,
+            &[dossier("INBOX", &[]), dossier("Shared/admin@x.fr/INBOX", &[]), dossier("Shared/vente@x.fr", &[])],
+        )
+        .unwrap();
         let partagees = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         m.poser_partagees(a, &partagees(&["admin@x.fr", "c@d.fr", "masquee@x.fr"])).unwrap();
         m.poser_partagees(b, &partagees(&["admin@x.fr", "vente@x.fr"])).unwrap();
@@ -3689,7 +3662,8 @@ mod tests {
             m.receptions_partagees().unwrap().into_iter().map(|(c, d)| (c, d.chemin)).collect();
         assert_eq!(vues, vec![(a, "Shared/admin@x.fr/INBOX".to_string()), (b, "Shared/vente@x.fr".to_string())]);
 
-        let ligne = |uid: u32, h: i64| MessageLocal { uid, horodatage: h, sujet: format!("m{uid}"), ..Default::default() };
+        let ligne =
+            |uid: u32, h: i64| MessageLocal { uid, horodatage: h, sujet: format!("m{uid}"), ..Default::default() };
         m.poser_messages(m.dossier_id(a, "INBOX").unwrap(), &[ligne(1, 10)]).unwrap();
         m.poser_messages(m.dossier_id(a, "Shared/admin@x.fr/INBOX").unwrap(), &[ligne(1, 30), ligne(2, 5)]).unwrap();
         m.poser_messages(m.dossier_id(a, "Shared/admin@x.fr/Trash").unwrap(), &[ligne(1, 40)]).unwrap();
@@ -3745,7 +3719,11 @@ mod tests {
         m.noter_correspondants(&[("".into(), "ecrit@ailleurs.fr".into())], 30).unwrap();
 
         let tous = m.contacts("", 10).unwrap();
-        assert_eq!(tous[0], ("Écrit Ailleurs".into(), "ecrit@ailleurs.fr".into()), "à qui l'on écrit d'abord, nom gardé");
+        assert_eq!(
+            tous[0],
+            ("Écrit Ailleurs".into(), "ecrit@ailleurs.fr".into()),
+            "à qui l'on écrit d'abord, nom gardé"
+        );
         assert_eq!(tous.len(), 4, "une adresse, une ligne, quelle que soit la casse");
         assert_eq!(m.contacts("hél", 10).unwrap()[0].1.to_lowercase(), "helene@exemple.fr");
         assert_eq!(m.contacts("DURAND", 10).unwrap(), vec![("Noël Durand".into(), "noel@exemple.fr".into())]);
@@ -3763,12 +3741,17 @@ mod tests {
             horodatage: uid as i64,
             ..Default::default()
         };
-        let lot = [recu(1, "Rare", "rare@exemple.fr"), recu(2, "Fréquent", "f@exemple.fr"), recu(3, "Fréquent", "F@exemple.fr")];
+        let lot = [
+            recu(1, "Rare", "rare@exemple.fr"),
+            recu(2, "Fréquent", "f@exemple.fr"),
+            recu(3, "Fréquent", "F@exemple.fr"),
+        ];
         m.poser_messages(id, &lot).unwrap();
         // Relu (resynchronisation) : rien ne se compte deux fois.
         m.poser_messages(id, &lot).unwrap();
         m.poser_messages(id, &[recu(4, "Fréquent", "f@exemple.fr")]).unwrap();
-        let nb: i64 = m.base.query_row("SELECT nb FROM expediteurs WHERE adresse = 'f@exemple.fr'", [], |l| l.get(0)).unwrap();
+        let nb: i64 =
+            m.base.query_row("SELECT nb FROM expediteurs WHERE adresse = 'f@exemple.fr'", [], |l| l.get(0)).unwrap();
         assert_eq!(nb, 3);
         assert_eq!(m.contacts("exemple", 10).unwrap()[0], ("Fréquent".into(), "f@exemple.fr".into()));
     }
@@ -3819,8 +3802,15 @@ mod tests {
             sujet: sujet.into(),
             ..Default::default()
         };
-        m.poser_messages(inbox, &[recu(1, 10, "Martin", "Facture de mars"), recu(2, 20, "Durand", "Réunion"), recu(3, 30, "Promo", "Remise 50%_ici")])
-            .unwrap();
+        m.poser_messages(
+            inbox,
+            &[
+                recu(1, 10, "Martin", "Facture de mars"),
+                recu(2, 20, "Durand", "Réunion"),
+                recu(3, 30, "Promo", "Remise 50%_ici"),
+            ],
+        )
+        .unwrap();
         m.poser_messages(archives, &[recu(1, 5, "Martin", "Facture de février")]).unwrap();
         let sujets = |t: &[Trouve]| t.iter().map(|x| x.message.sujet.clone()).collect::<Vec<_>>();
         // Dossier ouvert seulement ; chaque mot doit figurer quelque part.
@@ -3866,12 +3856,17 @@ mod tests {
         };
         // L'index garde le Message-ID sans chevrons ; ceux de Graph, avec ou
         // sans, se rapportent au même message.
-        m.poser_messages(inbox, &[recu(1, "a@x", "urgent"), recu(2, "b@x", "devis perso"), recu(3, "c@x", "")]).unwrap();
+        m.poser_messages(inbox, &[recu(1, "a@x", "urgent"), recu(2, "b@x", "devis perso"), recu(3, "c@x", "")])
+            .unwrap();
         let connues = vec!["urgent".to_string(), "devis".to_string()];
         let change = m
             .poser_categories_trouvees(
                 inbox,
-                &[("a@x".into(), vec!["devis".into()]), ("<b@x>".into(), vec![]), ("z@x".into(), vec!["urgent".into()])],
+                &[
+                    ("a@x".into(), vec!["devis".into()]),
+                    ("<b@x>".into(), vec![]),
+                    ("z@x".into(), vec!["urgent".into()]),
+                ],
                 &connues,
             )
             .unwrap();
@@ -3932,11 +3927,22 @@ mod tests {
         m.poser_messages(m.dossier_id(a, "Archives/2025").unwrap(), &[recu(1, 20, "Devis 2025", false)]).unwrap();
         m.poser_messages(m.dossier_id(b, "INBOX").unwrap(), &[recu(1, 50, "Devis B", false)]).unwrap();
         let sujets = |f: Filtre| {
-            m.chercher_tolerant_selon(&f, "devis", &[], 50).unwrap().0.iter().map(|t| t.message.sujet.clone()).collect::<Vec<_>>()
+            m.chercher_tolerant_selon(&f, "devis", &[], 50)
+                .unwrap()
+                .0
+                .iter()
+                .map(|t| t.message.sujet.clone())
+                .collect::<Vec<_>>()
         };
         assert_eq!(sujets(Filtre::default()), vec!["Devis B", "Devis A", "Devis archivé", "Devis 2025"]);
-        assert_eq!(sujets(Filtre { compte: Some(a), ..Default::default() }), vec!["Devis A", "Devis archivé", "Devis 2025"]);
-        assert_eq!(sujets(Filtre { compte: Some(a), non_lus: true, ..Default::default() }), vec!["Devis A", "Devis 2025"]);
+        assert_eq!(
+            sujets(Filtre { compte: Some(a), ..Default::default() }),
+            vec!["Devis A", "Devis archivé", "Devis 2025"]
+        );
+        assert_eq!(
+            sujets(Filtre { compte: Some(a), non_lus: true, ..Default::default() }),
+            vec!["Devis A", "Devis 2025"]
+        );
         assert_eq!(sujets(Filtre { non_lus: true, ..Default::default() }), vec!["Devis B", "Devis A", "Devis 2025"]);
         let archives = m.dossier_id(a, "Archives").unwrap();
         assert!(sujets(Filtre { dossier: Some(archives), non_lus: true, ..Default::default() }).is_empty());
@@ -3948,11 +3954,19 @@ mod tests {
         assert!(sujets(Filtre { compte: Some(a), parmi: Some(Vec::new()), ..Default::default() }).is_empty());
         // « Non lus » cochée, champ vide : les non-lus seuls, sans texte.
         let seuls = |f: Filtre| {
-            m.chercher_tolerant_selon(&f, "", &[], 50).unwrap().0.iter().map(|t| t.message.sujet.clone()).collect::<Vec<_>>()
+            m.chercher_tolerant_selon(&f, "", &[], 50)
+                .unwrap()
+                .0
+                .iter()
+                .map(|t| t.message.sujet.clone())
+                .collect::<Vec<_>>()
         };
         let inbox = m.dossier_id(a, "INBOX").unwrap();
         assert_eq!(seuls(Filtre { dossier: Some(inbox), non_lus: true, ..Default::default() }), vec!["Devis A"]);
-        assert_eq!(seuls(Filtre { compte: Some(a), non_lus: true, ..Default::default() }), vec!["Devis A", "Devis 2025"]);
+        assert_eq!(
+            seuls(Filtre { compte: Some(a), non_lus: true, ..Default::default() }),
+            vec!["Devis A", "Devis 2025"]
+        );
         assert!(seuls(Filtre { dossier: Some(archives), non_lus: true, ..Default::default() }).is_empty());
         // Sans la case, un champ vide ne cherche toujours rien.
         assert!(seuls(Filtre { dossier: Some(inbox), ..Default::default() }).is_empty());
@@ -3965,8 +3979,11 @@ mod tests {
     fn recherche_dans_les_destinataires_des_envois() {
         let m = Magasin::en_memoire().unwrap();
         let compte = m.compte("a@exemple.fr", "h", 993, "a@exemple.fr").unwrap();
-        m.poser_dossiers(compte, &[dossier("INBOX", &[]), dossier("Sent", &["\\Sent"]), dossier("Drafts", &["\\Drafts"])])
-            .unwrap();
+        m.poser_dossiers(
+            compte,
+            &[dossier("INBOX", &[]), dossier("Sent", &["\\Sent"]), dossier("Drafts", &["\\Drafts"])],
+        )
+        .unwrap();
         let inbox = m.dossier_id(compte, "INBOX").unwrap();
         let envoyes = m.dossier_id(compte, "Sent").unwrap();
         let brouillons = m.dossier_id(compte, "Drafts").unwrap();
@@ -4008,7 +4025,12 @@ mod tests {
         m.poser_messages(inbox, &[recu]).unwrap();
         let envois = vec![envoyes, brouillons];
         let sujets = |f: Filtre, texte: &str| {
-            m.chercher_tolerant_selon(&f, texte, &[], 50).unwrap().0.iter().map(|t| t.message.sujet.clone()).collect::<Vec<_>>()
+            m.chercher_tolerant_selon(&f, texte, &[], 50)
+                .unwrap()
+                .0
+                .iter()
+                .map(|t| t.message.sujet.clone())
+                .collect::<Vec<_>>()
         };
         let dans_les_envoyes = || Filtre { dossier: Some(envoyes), envois: envois.clone(), ..Default::default() };
         // L'objet, ou le nom ou l'adresse d'un destinataire, « À » ou « Cc » ;
@@ -4071,7 +4093,11 @@ mod tests {
         };
         m.poser_messages(
             inbox,
-            &[recu(1, 10, "Martin", "Facture de mars"), recu(2, 20, "Durand", "Réunion d'équipe"), recu(3, 30, "Promo", "Réunions")],
+            &[
+                recu(1, 10, "Martin", "Facture de mars"),
+                recu(2, 20, "Durand", "Réunion d'équipe"),
+                recu(3, 30, "Promo", "Réunions"),
+            ],
         )
         .unwrap();
         let sujets = |t: &[Trouve]| t.iter().map(|x| x.message.sujet.clone()).collect::<Vec<_>>();

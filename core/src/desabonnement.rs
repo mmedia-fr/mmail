@@ -232,17 +232,8 @@ fn reponse_ou_transfert(message: &Message<'_>) -> bool {
 /// Texte de lien qui parle de désinscription, une fois en minuscules et sans
 /// accents.
 const MOTS_DU_TEXTE: &[&str] = &[
-    "desinscri",
-    "desabonn",
-    "unsubscribe",
-    "unsub",
-    "opt out",
-    "opt-out",
-    "ne plus recevoir",
-    "abmelden",
-    "abbestellen",
-    "darse de baja",
-    "cancelar suscri",
+    "desinscri", "desabonn", "unsubscribe", "unsub", "opt out", "opt-out", "ne plus recevoir", "abmelden",
+    "abbestellen", "darse de baja", "cancelar suscri",
 ];
 
 /// Adresse de lien qui parle de désinscription.

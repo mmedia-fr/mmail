@@ -63,10 +63,8 @@ pub struct Cache {
 impl Cache {
     /// Cache d'un profil : le dossier `messages` à côté de l'index.
     pub fn du_profil(profil: &str) -> Cache {
-        let racine = Path::new(profil)
-            .parent()
-            .map(|p| p.join("messages"))
-            .unwrap_or_else(|| PathBuf::from("messages"));
+        let racine =
+            Path::new(profil).parent().map(|p| p.join("messages")).unwrap_or_else(|| PathBuf::from("messages"));
         Cache { racine }
     }
 

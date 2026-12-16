@@ -673,10 +673,12 @@ int main(int argc, char* argv[])
   // pu installer (session fermée, serveur redémarré, arrêt forcé) : installée
   // maintenant, avant tout travail, et MMail se rouvre à jour (cf.
   // Installeur::reprendre). Pas pour une rédaction demandée par un autre
-  // logiciel, qui se perdrait, ni pour un contrôle ou une capture ; ni sur un
-  // parc dont l'administrateur déploie lui-même les mises à jour
-  // (« AvisVersion » à 0).
+  // logiciel, qui se perdrait, ni pour un contrôle, une capture ou un scénario
+  // d'essai (MMAIL_SCENARIO : le paquet qu'un essai précédent a laissé ne
+  // s'installe pas sous l'essai suivant) ; ni sur un parc dont
+  // l'administrateur déploie lui-même les mises à jour (« AvisVersion » à 0).
   if (!smoke && capture.isEmpty() && redigerFichier.isEmpty() && mailto.isEmpty() &&
+      qEnvironmentVariableIsEmpty("MMAIL_SCENARIO") &&
       reglageMachine("MMAIL_AVIS_VERSION", QStringLiteral("AvisVersion")) != QStringLiteral("0") &&
       Installeur::reprendre())
     return 0;

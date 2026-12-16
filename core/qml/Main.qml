@@ -971,14 +971,18 @@ ApplicationWindow {
         bottomPadding: 3
         Accessible.role: Accessible.ButtonMenu
         // Le menu s'ouvre sous l'entrée, aligné sur sa gauche ; s'il passait
-        // le bord droit de la fenêtre, il est décalé vers la gauche juste
-        // assez pour tenir (0.8.0 : « Réglages », élargi par les connexions
-        // automatiques, sortait de l'écran en 1024 × 768). Sa largeur, que
-        // son onAboutToShow pose, est d'abord calculée ici pour le placer.
+        // le bord droit de ce qui se voit — la fenêtre, ou l'écran quand la
+        // fenêtre le déborde —, il est décalé vers la gauche juste assez pour
+        // tenir (0.8.0 : en 1024 × 768, « Réglages », élargi par les
+        // connexions automatiques, sortait de l'écran ; Qt ne le ramène que
+        // dans la fenêtre, plus large ici que l'écran). Sa largeur, que son
+        // onAboutToShow pose, est d'abord calculée ici pour le placer.
         onClicked: {
             var gauche = me.mapToItem(null, 0, 0).x
-            var depasse = fenetre.width - 4 - gauche - fenetre.largeurMenu(me.menu)
-            me.menu.popup(me, Math.max(-gauche, Math.min(0, depasse)), me.height)
+            var droite = Math.min(fenetre.width, Screen.virtualX + Screen.width - fenetre.x)
+            var bordGauche = Math.max(0, Screen.virtualX - fenetre.x)
+            var depasse = droite - 4 - gauche - fenetre.largeurMenu(me.menu)
+            me.menu.popup(me, Math.max(bordGauche - gauche, Math.min(0, depasse)), me.height)
         }
         contentItem: RowLayout {
             spacing: 6

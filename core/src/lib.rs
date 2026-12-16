@@ -29,6 +29,7 @@ pub mod orthographe;
 pub mod pieces_ouvertes;
 pub mod pont_badge;
 pub mod pont_presse_papier;
+pub mod pont_reprise;
 pub mod poste;
 pub mod presse_papier;
 pub mod protocole;

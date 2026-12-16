@@ -210,8 +210,9 @@ Dialog {
                 + "autre logiciel, pour cette fois ou pour tous les fichiers du même type (menu "
                 + "Affichage, « Logiciels d'ouverture… », pour les revoir) ; un type que le système ne "
                 + "sait pas ouvrir fait choisir le logiciel, retenu d'emblée ; « Joindre au message en "
-                + "cours » ou « Joindre à un nouveau message ». Un programme ou un script ne s'ouvre "
-                + "pas depuis MMail, il s'enregistre.")
+                + "cours » ou « Joindre à un nouveau message ». Ce qui peut lancer un programme ou un "
+                + "script — programme, script, page web, document Office à macros, connexion "
+                + "Bureau à distance — ne s'ouvre pas depuis MMail, il s'enregistre.")
         }
     }
 }

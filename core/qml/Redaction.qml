@@ -559,8 +559,8 @@ Page {
 
     /// Ouvre une pièce jointe avant l'envoi, pour la vérifier (0.6.9, demande
     /// d'une utilisatrice) : comme à la lecture, avec le logiciel retenu pour son
-    /// type, à défaut celui du système. Un programme ou un script ne s'ouvre
-    /// pas.
+    /// type, à défaut celui du système. Ce qui peut lancer un programme ou un
+    /// script ne s'ouvre pas (cf. `ouverture_risquee` du noyau).
     /// Copie une pièce de la rédaction (0.6.45) : collée (Ctrl+V) dans une
     /// autre rédaction, ou dans l'explorateur.
     function copierPiece(p) {
@@ -572,7 +572,7 @@ Page {
 
     function ouvrirPiece(p) {
         if (p.risquee) {
-            signaler(qsTr("Programme ou script : %1 ne s'ouvre pas depuis MMail.").arg(p.nom), true)
+            signaler(qsTr("%1 peut lancer un programme ou un script : il ne s'ouvre pas depuis MMail.").arg(p.nom), true)
             return
         }
         var programme = Qt.platform.os === "android" ? "" : fenetre.logicielPour(p.nom)
@@ -1399,7 +1399,7 @@ Page {
                             ToolTip.visible: hovered
                             ToolTip.delay: 500
                             ToolTip.text: modelData.risquee
-                                          ? qsTr("Programme ou script : il ne s'ouvre pas depuis MMail.")
+                                          ? qsTr("Peut lancer un programme ou un script : il ne s'ouvre pas depuis MMail.")
                                           : qsTr("Ouvrir, pour vérifier la pièce avant l'envoi")
                         }
                         ToolButton {

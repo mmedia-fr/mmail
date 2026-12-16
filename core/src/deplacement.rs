@@ -152,7 +152,10 @@ pub fn reprendre(
     operation: &Operation,
 ) -> Result<(), Echec> {
     if operation.etape == Etape::Deposer {
-        let deja_la = if operation.message_id.is_empty() {
+        // Un `Message-ID` qui ne peut pas partir au serveur (retour à la
+        // ligne, cf. `imap::citable`) ne se cherche pas : comme sans
+        // `Message-ID`, le message est déposé.
+        let deja_la = if operation.message_id.is_empty() || !crate::imap::citable(&operation.message_id) {
             false
         } else {
             annexe.examiner(&operation.chemin_cible)?;

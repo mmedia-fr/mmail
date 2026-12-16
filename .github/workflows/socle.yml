@@ -271,11 +271,11 @@ jobs:
           # qui suit vérifie qu'il démarre toujours.
           python build/cales-server2016.py dist/MMail
           # Politique de confidentialité affichée par l'installeur (0.8.0, cf.
-          # InfoBeforeFile dans build/socle-mmail.iss) : CONFIDENTIALITE.md,
-          # précédé de la marque d'ordre des octets UTF-8, sans laquelle la
-          # page pourrait lire le texte dans la page de code du poste, et en
-          # fins de ligne Windows quelle que soit la copie de travail.
-          { printf '\357\273\277'; sed 's/\r*$/\r/' CONFIDENTIALITE.md; } > dist/CONFIDENTIALITE.txt
+          # InfoBeforeFile dans build/socle-mmail.iss) : CONFIDENTIALITE.md mis
+          # en RTF, titres en gras et listes à puces ; le markdown s'y
+          # afficherait tel quel. Un balisage que le script ne connaît pas
+          # arrête la construction.
+          python build/confidentialite-rtf.py CONFIDENTIALITE.md dist/CONFIDENTIALITE.rtf
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           test -f "$iscc"
           # Double barre : sous Git Bash, « /DAppVersion=… » serait pris pour un
@@ -309,9 +309,11 @@ jobs:
             if ("$($i.ProductName)".Trim() -ne 'MMail' -or "$($i.ProductVersion)".Trim() -ne $version -or $chiffres -ne $version) { $ecarts++ }
           }
           if ($ecarts -gt 0) { throw "$ecarts fichier(s) sans le nom de produit MMail ou la version $version" }
-          # La page de l'installeur lit ce fichier : marque UTF-8 en tête.
-          $octets = [IO.File]::ReadAllBytes((Resolve-Path dist\CONFIDENTIALITE.txt))
-          if ($octets[0] -ne 0xEF -or $octets[1] -ne 0xBB -or $octets[2] -ne 0xBF) { throw "CONFIDENTIALITE.txt sans marque UTF-8" }
+          # La page de l'installeur lit ce fichier : du RTF, sans reste de
+          # markdown (titre à dièse, gras, lien entre crochets).
+          $rtf = Get-Content -Raw dist\CONFIDENTIALITE.rtf
+          if (-not $rtf.StartsWith('{\rtf1')) { throw "CONFIDENTIALITE.rtf n'est pas du RTF" }
+          if ($rtf -match '(?m)^\\pard[^ ]* #|\*\*|\]\(') { throw "CONFIDENTIALITE.rtf garde du markdown" }
       - name: Contrôle Windows — accents des libellés
         if: runner.os == 'Windows'
         shell: pwsh

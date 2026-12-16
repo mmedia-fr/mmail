@@ -4,7 +4,7 @@
 ;   ISCC.exe /DAppVersion=0.1.1 build\socle-mmail.iss
 ;
 ; Prérequis : dist\MMail\ doit contenir MMail.exe et les bibliothèques Qt
-; déposées par windeployqt, et dist\CONFIDENTIALITE.txt la politique de
+; déposées par windeployqt, et dist\CONFIDENTIALITE.rtf la politique de
 ; confidentialité (cf. le workflow « socle », étape « Paquet Windows »).
 ; Sortie    : dist\MMail-<version>-setup.exe
 ;
@@ -44,12 +44,12 @@ SetupIconFile=..\assets\mmail.ico
 LicenseFile=..\LICENSE
 ; Politique de confidentialité (0.8.0), affichée après la licence : ce que MMail
 ; envoie, et à qui. C'est CONFIDENTIALITE.md, que l'étape « Paquet Windows » de
-; la CI recopie précédé de la marque d'ordre des octets UTF-8 : lue sans elle,
-; les accents se perdraient. Ses paragraphes tiennent sur une ligne, que la page
-; replie à sa largeur. Les deux connexions automatiques qu'elle décrit se
-; décochent à la page des tâches (cf. [Tasks]). Condition de la signature par
-; SignPath Foundation, comme les informations de version qui suivent.
-InfoBeforeFile=..\dist\CONFIDENTIALITE.txt
+; la CI met en RTF (build/confidentialite-rtf.py) : la page afficherait le
+; markdown tel quel, dièses et tirets compris. Les deux connexions automatiques
+; qu'elle décrit se décochent à la page des tâches (cf. [Tasks]). Condition de
+; la signature par SignPath Foundation, comme les informations de version qui
+; suivent.
+InfoBeforeFile=..\dist\CONFIDENTIALITE.rtf
 ; Informations de version de l'installeur : nom du produit et version de MMail,
 ; les mêmes que celles de MMail.exe (build/mmail.rc.in) et des fournisseurs
 ; MAPI (mapi/mmail_mapi.rc).

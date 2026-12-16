@@ -970,7 +970,16 @@ ApplicationWindow {
         topPadding: 3
         bottomPadding: 3
         Accessible.role: Accessible.ButtonMenu
-        onClicked: me.menu.popup(me, 0, me.height)
+        // Le menu s'ouvre sous l'entrée, aligné sur sa gauche ; s'il passait
+        // le bord droit de la fenêtre, il est décalé vers la gauche juste
+        // assez pour tenir (0.8.0 : « Réglages », élargi par les connexions
+        // automatiques, sortait de l'écran en 1024 × 768). Sa largeur, que
+        // son onAboutToShow pose, est d'abord calculée ici pour le placer.
+        onClicked: {
+            var gauche = me.mapToItem(null, 0, 0).x
+            var depasse = fenetre.width - 4 - gauche - fenetre.largeurMenu(me.menu)
+            me.menu.popup(me, Math.max(-gauche, Math.min(0, depasse)), me.height)
+        }
         contentItem: RowLayout {
             spacing: 6
             Label {

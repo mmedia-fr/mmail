@@ -78,6 +78,7 @@ fn main() {
         "qml/DialogueMessagerie.qml",
         "qml/ChampDate.qml",
         "qml/ChampHeure.qml",
+        "qml/ConnexionsAutomatiques.qml",
     ];
     // Sous Android seulement : la page de connexion Microsoft intégrée, qui
     // demande QtWebView (lié dans CMakeLists.txt pour Android).

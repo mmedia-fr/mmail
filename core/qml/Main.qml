@@ -76,11 +76,15 @@ ApplicationWindow {
     Installeur { id: installeur }
     // Choix fait pour une version : « maintenant », « fermeture » ou « jamais ».
     // Une version plus récente se propose de nouveau.
+    // Recherche des nouvelles versions (0.8.0) : réglage de l'utilisateur,
+    // activé par défaut ; « AvisVersion » à 0 la coupe pour la machine (cf.
+    // ConnexionsAutomatiques.qml).
     Settings {
         id: reglagesMiseAJour
         category: "miseAJour"
         property string version: ""
         property string choix: ""
+        property bool automatique: true
     }
 
     // Position et taille des fenêtres, d'une ouverture à l'autre (demande
@@ -172,30 +176,12 @@ ApplicationWindow {
     onWidthChanged: if (geometriePosee) minuteurGeometrie.restart()
     onHeightChanged: if (geometriePosee) minuteurGeometrie.restart()
     onVisibilityChanged: if (geometriePosee) minuteurGeometrie.restart()
-    // Avis de nouvelle version : un quart de minute après le démarrage, puis une
-    // fois par jour. Coupé pour la machine par « AvisVersion » à 0.
-    Timer {
-        interval: 15000
-        running: typeof avisVersion !== "undefined" && avisVersion
-                 && !(typeof modeControle !== "undefined" && modeControle)
-        repeat: true
-        onTriggered: {
-            if (interval === 15000)
-                fenetre.nettoyerMisesAJour()
-            interval = 24 * 3600 * 1000
-            miseAJour.verifier()
-        }
-    }
-    // Sauvegarde automatique : chaque minute, ce qui a changé part ; rien ne
-    // part si rien n'a changé. Pas pendant une épreuve, sauf la sienne.
-    Timer {
-        interval: 60000
-        repeat: true
-        running: reglagesSauvegarde.automatique
-                 && !(typeof modeControle !== "undefined" && modeControle)
-                 && (!fenetre.essai || fenetre.essai.scenario === "sauvegarde")
-        onTriggered: fenetre.sauvegarderConfiguration(false)
-    }
+    // Avis de nouvelle version (une fois par jour) et sauvegarde automatique
+    // de la configuration (chaque minute où elle a changé) : les deux
+    // connexions que MMail ouvre de lui-même, chacune sous son réglage (menu
+    // « Réglages ») et coupable pour la machine (0.8.0, cf.
+    // ConnexionsAutomatiques.qml et CONFIDENTIALITE.md).
+    ConnexionsAutomatiques { id: connexionsAuto }
     PressePapier { id: pressePapier }
     Lanceur { id: lanceur }
     Pastille { id: pastille }
@@ -538,6 +524,10 @@ ApplicationWindow {
         // Profil parti de zéro : le premier compte connecté cherche une
         // sauvegarde à reprendre, et rien ne se sauvegarde avant.
         property bool aChercher: false
+        // Sauvegarde automatique (menu « Réglages », 0.8.0) : activée par
+        // défaut ; « SauvegardeAutomatique » à 0 la coupe pour la machine (cf.
+        // ConnexionsAutomatiques.qml). L'installation pour un seul
+        // utilisateur, case décochée, pose ce réglage à faux.
         property bool automatique: true
     }
     property bool rechercheSauvegarde: false
@@ -4224,8 +4214,11 @@ ApplicationWindow {
     }
 
     /// Sauvegarde la configuration si elle a changé depuis la dernière ;
-    /// `demandee` : par le menu — elle part alors même sans changement.
+    /// `demandee` : par le menu — elle part alors même sans changement, et
+    /// même si la sauvegarde automatique est coupée.
     function sauvegarderConfiguration(demandee) {
+        if (!connexionsAuto.sauvegardePermise(demandee))
+            return
         if (reglagesSauvegarde.aChercher && !demandee)
             return
         if (reglagesSauvegarde.poste.length === 0)
@@ -6904,6 +6897,17 @@ ApplicationWindow {
                 var attentePerso = Qt.createQmlObject('import QtQuick; Timer { interval: 1500 }', fenetre)
                 attentePerso.triggered.connect(scenarios.etapeScenarioPersonnalisation)
                 attentePerso.start()
+                return
+            }
+            // Scénario « connexions » (0.8.0) : les connexions automatiques
+            // telles que l'installation et la base de registre les règlent,
+            // relevées après la première recherche de version (quinze
+            // secondes), sans connecter de compte. Cf. le contrôle Windows de
+            // la CI « connexions automatiques décochées à l'installation ».
+            if (essai.scenario === "connexions") {
+                var attenteConnexions = Qt.createQmlObject('import QtQuick; Timer { interval: 25000 }', fenetre)
+                attenteConnexions.triggered.connect(scenarios.etapeScenarioConnexions)
+                attenteConnexions.start()
                 return
             }
             if (essai.scenario === "reprise")

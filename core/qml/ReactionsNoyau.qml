@@ -113,10 +113,9 @@ Connections {
         // Le réseau est revenu pour ce compte : ses messages en attente
         // repartent (0.6.34).
         fenetre.renvoyerEnAttente(compte)
-        if (reglagesSauvegarde.aChercher && !fenetre.rechercheSauvegarde) {
-            fenetre.rechercheSauvegarde = true
-            boite.chercherSauvegardes(compte)
-        }
+        // Profil neuf : recherche d'une sauvegarde à reprendre, sauf si la
+        // sauvegarde automatique est coupée (cf. ConnexionsAutomatiques.qml).
+        connexionsAuto.chercherAuDemarrage(compte)
         if (fenetre.essai && fenetre.essai.scenario === "sauvegarde" && fenetre.essai.etape === 0) {
             fenetre.essai.etape = 1
             var pauseSauvegarde = Qt.createQmlObject('import QtQuick; Timer { interval: 4000 }', fenetre)

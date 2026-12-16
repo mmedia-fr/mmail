@@ -704,10 +704,19 @@ int main(int argc, char* argv[])
   // de sa propre initiative.
   engine.rootContext()->setContextProperty(QStringLiteral("modeControle"), smoke);
   // Avis de nouvelle version : coupé pour la machine (« AvisVersion » à 0) sur
-  // un parc dont l'administrateur déploie lui-même les mises à jour.
+  // un parc dont l'administrateur déploie lui-même les mises à jour, ou par
+  // l'installation pour tous les utilisateurs, case décochée (0.8.0).
   engine.rootContext()->setContextProperty(
     QStringLiteral("avisVersion"),
     reglageMachine("MMAIL_AVIS_VERSION", QStringLiteral("AvisVersion")) != QStringLiteral("0"));
+  // Sauvegarde automatique de la configuration chez M-Media (0.8.0) : coupée
+  // pour la machine (« SauvegardeAutomatique » à 0) par son administrateur,
+  // ou par l'installation pour tous les utilisateurs, case décochée. La
+  // sauvegarde et la restauration demandées par le menu restent possibles
+  // (cf. core/qml/ConnexionsAutomatiques.qml).
+  engine.rootContext()->setContextProperty(
+    QStringLiteral("sauvegardeAutomatiquePoste"),
+    reglageMachine("MMAIL_SAUVEGARDE_AUTOMATIQUE", QStringLiteral("SauvegardeAutomatique")) != QStringLiteral("0"));
   // Version de Qt réellement chargée, pour « À propos » : elle diffère d'une
   // cible à l'autre, et c'est la première chose à demander sur un défaut
   // d'affichage.

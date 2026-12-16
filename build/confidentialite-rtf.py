@@ -49,6 +49,10 @@ def echapper(texte):
 
 def en_ligne(texte):
     """Une ligne de markdown -> RTF : gras, code (en clair), liens « texte (adresse) »."""
+    # Espaces insécables de la typographie française : la page ne coupe pas la
+    # ligne entre un guillemet et son mot, ni avant « : », « ; », « ! », « ? ».
+    texte = re.sub(r"« ", "«\u00a0", texte)
+    texte = re.sub(r" (»|:|;|!|\?)", "\u00a0\\1", texte)
     sortie = []
     debut = 0
     for m in INLINE.finditer(texte):

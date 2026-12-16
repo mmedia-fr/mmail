@@ -16,9 +16,11 @@ Le cadrage complet — exigences, décisions actées (les « décisions » numé
 citées dans le code), pistes écartées et leur motif — est tenu dans un dossier
 de projet interne.
 
-## État — 0.2.2
+## État
 
-**Lecture, tri, rédaction et envoi.**
+**Lecture, tri, rédaction et envoi.** La version en cours est la dernière
+publiée sur la page des versions du dépôt ; un numéro entre parenthèses, plus
+bas, dit dans quelle version une fonction est arrivée.
 
 - **rédaction** dans une fenêtre à part (un volet sur téléphone) : nouveau
   message, réponse, réponse à tous, transfert — à la manière d'Outlook, avec
@@ -368,8 +370,12 @@ de projet interne.
   porte la marque « provenant d'Internet » : Office l'ouvre en mode protégé,
   SmartScreen avertit avant de lancer un programme. Sous Windows, un type que le système ne sait
   pas ouvrir fait choisir le logiciel par MMail, qui le retient d'emblée :
-  choisi dans la fenêtre de Windows, il lui échappait. Un programme ou un
-  script (`.exe`, `.js`, `.bat`…) ne s'ouvre pas depuis MMail, il s'enregistre ;
+  choisi dans la fenêtre de Windows, il lui échappait. Ce qui peut lancer un
+  programme ou un script ne s'ouvre pas depuis MMail, il s'enregistre :
+  programmes et scripts (`.exe`, `.js`, `.bat`…), pages web (`.html`, `.svg`…),
+  connexions Bureau à distance (`.rdp`), carnets OneNote (`.one`) et documents
+  Office à macros (`.docm`, `.xlsm`, `.pptm`…), y compris quand leur nom finit
+  par des points ou des espaces, que Windows retire ;
 - **zoom propre à chaque colonne** : Ctrl + molette sur la colonne, ou Ctrl +,
   Ctrl − et Ctrl 0 sur la dernière colonne survolée ; pincement au doigt. Au
   volet de lecture comme dans la fenêtre d'un message, il grossit le message

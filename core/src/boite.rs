@@ -1701,7 +1701,8 @@ fn message_ids_de(magasin: &Magasin, compte: i64, chemin: &str, uids: &[u32]) ->
 /// validité du dossier n'a pas changé et qu'il y est encore ; sinon par le
 /// `Message-ID` — le plus récent s'il y en a plusieurs. Rend leurs UID et le
 /// nombre de messages introuvables (déplacés ou effacés depuis, ou sans
-/// `Message-ID`).
+/// `Message-ID` cherchable : vide, ou porteur d'un retour à la ligne, qui ne
+/// part pas au serveur — cf. `imap::citable`).
 fn retrouver(client: &mut Client, a: &Annulation) -> Result<(Vec<u32>, usize), Echec> {
     let selection = client.selectionner(&a.chemin, None)?;
     let presents: HashSet<u32> = if a.validite != 0 && selection.etat.uid_validity == a.validite {
@@ -1721,7 +1722,7 @@ fn retrouver(client: &mut Client, a: &Annulation) -> Result<(Vec<u32>, usize), E
     }
     let mut absents = 0;
     for message_id in a_chercher {
-        if message_id.is_empty() {
+        if message_id.is_empty() || !crate::imap::citable(message_id) {
             absents += 1;
             continue;
         }
@@ -9687,7 +9688,7 @@ fn ecrire_piece_de(
         Some(destination) => destination,
         None => {
             if pour_ouvrir && crate::index::ouverture_risquee(&nom) {
-                return Err(format!("{nom} est un programme ou un script : enregistrez-le plutôt que de l'ouvrir"));
+                return Err(format!("{nom} peut lancer un programme ou un script : enregistrez-le plutôt que de l'ouvrir"));
             }
             // Une copie ouverte n'est jamais réécrite (0.7.10) : rouverte, la
             // pièce reprend sa copie restée intacte, que le logiciel qui
@@ -11011,6 +11012,27 @@ mod tests {
         );
         assert_eq!(retrouver(&mut client, &a).unwrap(), (vec![2], 2));
         assert_eq!(journal.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn annulation_ne_cherche_pas_un_message_id_piege() {
+        use crate::simule::{echange, session, DOVECOT};
+        // Un Message-ID porteur d'un retour à la ligne, lu dans un message
+        // reçu, ne part pas au serveur : son message compte parmi les
+        // introuvables, les autres reviennent.
+        let cible = Cible { compte: 1, chemin: "Trash".into(), identifiants: None };
+        let rapport = Rapport { deplaces: 2, ..Default::default() };
+        let ids = vec!["a@x".to_string(), "b@x>\r\nm9 DELETE INBOX".to_string()];
+        let a = Annulation::apres(1, "INBOX", &cible, &[4, 5], ids, &rapport);
+        let (mut client, journal) = session(
+            DOVECOT,
+            vec![
+                echange("SELECT \"Trash\"", "* 2 EXISTS\r\n* OK [UIDVALIDITY 10] v\r\n", "OK fait"),
+                echange("UID SEARCH HEADER Message-ID \"a@x\"", "* SEARCH 2\r\n", "OK"),
+            ],
+        );
+        assert_eq!(retrouver(&mut client, &a).unwrap(), (vec![2], 1));
+        assert_eq!(journal.lock().unwrap().len(), 2);
     }
 
     #[test]

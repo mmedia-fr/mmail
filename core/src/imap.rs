@@ -247,8 +247,8 @@ impl Client {
     pub fn ouvrir_session(&mut self, utilisateur: &str, mot_de_passe: &str) -> Resultat<()> {
         self.commande(&format!(
             "LOGIN {} {}",
-            citer(utilisateur),
-            citer(mot_de_passe)
+            citer(utilisateur)?,
+            citer(mot_de_passe)?
         ))?;
         self.apres_authentification()
     }
@@ -308,7 +308,9 @@ impl Client {
         // avant, Dovecot la journalise sans l'utilisateur. Un refus n'empêche
         // pas la session.
         if self.sait("ID") {
-            let _ = self.commande(&format!("ID {}", presentation()));
+            if let Ok(presentation) = presentation() {
+                let _ = self.commande(&format!("ID {presentation}"));
+            }
         }
         // QRESYNC n'est actif qu'une fois demandé (RFC 7162 § 3.2.3). Il
         // emporte CONDSTORE, et fait rendre `VANISHED` plutôt que des
@@ -385,7 +387,10 @@ impl Client {
         let commandes: Vec<String> = dossiers
             .iter()
             .filter(|d| d.selectionnable())
-            .map(|d| format!("STATUS {} (MESSAGES UNSEEN)", citer(&d.chemin)))
+            // Un nom qui ne peut pas partir entre guillemets (cf. `citer`) :
+            // ce dossier reste sans compteur, les autres ont le leur.
+            .filter_map(|d| citer(&d.chemin).ok())
+            .map(|chemin| format!("STATUS {chemin} (MESSAGES UNSEEN)"))
             .collect();
         // Un STATUS par dossier, envoyés par rafales et non un à un : cent
         // dossiers ne font plus cent allers-retours à chaque veille (0.6.6).
@@ -398,7 +403,7 @@ impl Client {
 
     /// Ouvre un dossier en lecture seule et rend son état de synchronisation.
     pub fn examiner(&mut self, chemin: &str) -> Resultat<EtatDossier> {
-        let (texte, _) = self.commande(&format!("EXAMINE {}", citer(chemin)))?;
+        let (texte, _) = self.commande(&format!("EXAMINE {}", citer(chemin)?))?;
         // Lecture seule : un marquage ou un déplacement exigera une vraie
         // sélection, d'où l'absence de dossier « sélectionné » ici.
         self.selection = None;
@@ -415,9 +420,9 @@ impl Client {
         let commande = match reprise {
             Some((validite, modseq)) if self.qresync && validite != 0 && modseq != 0 => format!(
                 "SELECT {} (QRESYNC ({validite} {modseq}))",
-                citer(chemin)
+                citer(chemin)?
             ),
-            _ => format!("SELECT {}", citer(chemin)),
+            _ => format!("SELECT {}", citer(chemin)?),
         };
         let reprise_demandee = commande.contains("QRESYNC");
         // Un SELECT refusé laisse le serveur sans dossier sélectionné (RFC 3501
@@ -475,7 +480,7 @@ impl Client {
     /// Crée un dossier (nom en UTF-7 modifié). Un dossier qui existe déjà
     /// n'est pas une erreur.
     pub fn creer(&mut self, chemin: &str) -> Resultat<()> {
-        match self.commande(&format!("CREATE {}", citer(chemin))) {
+        match self.commande(&format!("CREATE {}", citer(chemin)?)) {
             Ok(_) => Ok(()),
             Err(Erreur::Refuse(m)) if m.to_ascii_uppercase().contains("ALREADYEXISTS") => Ok(()),
             Err(e) => Err(e),
@@ -485,12 +490,12 @@ impl Client {
     /// Abonne la session à un dossier : les logiciels qui n'affichent que les
     /// dossiers abonnés — webmail, Outlook — le montrent aussi.
     pub fn abonner(&mut self, chemin: &str) -> Resultat<()> {
-        self.commande(&format!("SUBSCRIBE {}", citer(chemin))).map(|_| ())
+        self.commande(&format!("SUBSCRIBE {}", citer(chemin)?)).map(|_| ())
     }
 
     /// Désabonne la session d'un dossier.
     pub fn desabonner(&mut self, chemin: &str) -> Resultat<()> {
-        self.commande(&format!("UNSUBSCRIBE {}", citer(chemin))).map(|_| ())
+        self.commande(&format!("UNSUBSCRIBE {}", citer(chemin)?)).map(|_| ())
     }
 
     /// Dossiers auxquels la session est abonnée (`LSUB`, que IMAP4rev2 retire
@@ -509,7 +514,7 @@ impl Client {
     /// sélection en cours ne vaut plus : elle portait peut-être sur l'un d'eux,
     /// le prochain usage sélectionnera de nouveau.
     pub fn renommer(&mut self, ancien: &str, nouveau: &str) -> Resultat<()> {
-        self.commande(&format!("RENAME {} {}", citer(ancien), citer(nouveau)))?;
+        self.commande(&format!("RENAME {} {}", citer(ancien)?, citer(nouveau)?))?;
         self.selection = None;
         Ok(())
     }
@@ -518,9 +523,10 @@ impl Client {
     /// définitivement le dossier » dans la corbeille (0.8.5), et les épreuves
     /// contre un vrai serveur, qui retirent ce qu'elles ont créé.
     pub fn supprimer_dossier(&mut self, chemin: &str) -> Resultat<()> {
+        let chemin = citer(chemin)?;
         self.selection = None;
-        let _ = self.commande(&format!("UNSUBSCRIBE {}", citer(chemin)));
-        self.commande(&format!("DELETE {}", citer(chemin))).map(|_| ())
+        let _ = self.commande(&format!("UNSUBSCRIBE {chemin}"));
+        self.commande(&format!("DELETE {chemin}")).map(|_| ())
     }
 
     /// Réponse texte d'une commande quelconque, pour les épreuves.
@@ -596,7 +602,7 @@ impl Client {
     /// Valeur d'une métadonnée (`GETMETADATA`, RFC 5464) d'un dossier — `""`
     /// pour le serveur. `None` : entrée absente.
     pub fn lire_metadonnee(&mut self, dossier: &str, entree: &str) -> Resultat<Option<String>> {
-        let (texte, litteraux) = self.commande(&format!("GETMETADATA {} ({entree})", citer(dossier)))?;
+        let (texte, litteraux) = self.commande(&format!("GETMETADATA {} ({entree})", citer(dossier)?))?;
         Ok(protocole::analyser_metadata(&texte, &litteraux, entree))
     }
 
@@ -607,10 +613,10 @@ impl Client {
         let valeur = match valeur {
             None => "NIL".to_string(),
             Some(v) if self.sait("LITERAL+") => format!("{{{}+}}\r\n{v}", v.len()),
-            Some(v) if v.is_ascii() => citer(v),
+            Some(v) if v.is_ascii() => citer(v)?,
             Some(_) => return Err(Erreur::Refuse("le serveur ne sait pas garder ce texte".into())),
         };
-        self.commande(&format!("SETMETADATA {} ({entree} {valeur})", citer(dossier)))?;
+        self.commande(&format!("SETMETADATA {} ({entree} {valeur})", citer(dossier)?))?;
         Ok(())
     }
 
@@ -647,10 +653,10 @@ impl Client {
         }
         let ensemble = protocole::ensemble_uid(uids);
         if self.sait("MOVE") {
-            let (texte, _) = self.commande(&format!("UID MOVE {ensemble} {}", citer(cible)))?;
+            let (texte, _) = self.commande(&format!("UID MOVE {ensemble} {}", citer(cible)?))?;
             return Ok(protocole::analyser_copyuid(&texte));
         }
-        let (texte, _) = self.commande(&format!("UID COPY {ensemble} {}", citer(cible)))?;
+        let (texte, _) = self.commande(&format!("UID COPY {ensemble} {}", citer(cible)?))?;
         self.supprimer(uids)?;
         Ok(protocole::analyser_copyuid(&texte))
     }
@@ -715,13 +721,13 @@ impl Client {
             .map(String::as_str)
             .filter(|d| !d.eq_ignore_ascii_case("\\Recent"))
             .collect();
-        let date = if date_interne.is_empty() { String::new() } else { format!(" {}", citer(date_interne)) };
+        let date = if date_interne.is_empty() { String::new() } else { format!(" {}", citer(date_interne)?) };
+        let chemin = citer(chemin)?;
         self.compteur += 1;
         let etiquette = format!("m{:04}", self.compteur);
         self.flux.write_all(
             format!(
-                "{etiquette} APPEND {} ({}){date} {{{}}}\r\n",
-                citer(chemin),
+                "{etiquette} APPEND {chemin} ({}){date} {{{}}}\r\n",
                 drapeaux.join(" "),
                 octets.len()
             )
@@ -824,7 +830,7 @@ impl Client {
             let valeur = if litteraux {
                 format!("{{{}+}}\r\n{mot}", mot.len())
             } else if mot.is_ascii() {
-                citer(mot)
+                citer(mot)?
             } else {
                 return Err(Erreur::Refuse("le serveur ne sait pas chercher ce texte".into()));
             };
@@ -851,7 +857,7 @@ impl Client {
     pub fn chercher_message_id(&mut self, message_id: &str) -> Resultat<Vec<u32>> {
         let (texte, _) = self.commande(&format!(
             "UID SEARCH HEADER Message-ID {}",
-            citer(message_id)
+            citer(message_id)?
         ))?;
         Ok(protocole::analyser_search(&texte))
     }
@@ -860,10 +866,11 @@ impl Client {
     /// de `ids` (sans chevrons) : `OR HEADER Message-ID … HEADER Message-ID …`,
     /// par paquets. Sert à retrouver les messages que la recherche de Graph a
     /// trouvés et que l'index du poste n'a pas encore (#179). Un identifiant
-    /// qui n'est pas en ASCII est laissé de côté.
+    /// qui n'est pas en ASCII, ou qui ne peut pas partir entre guillemets
+    /// (cf. `citer`), est laissé de côté.
     pub fn chercher_messages_id(&mut self, ids: &[String]) -> Resultat<Vec<u32>> {
         const PAQUET: usize = 25;
-        let ids: Vec<&String> = ids.iter().filter(|i| !i.is_empty() && i.is_ascii()).collect();
+        let ids: Vec<&String> = ids.iter().filter(|i| !i.is_empty() && i.is_ascii() && citable(i)).collect();
         let mut uids = Vec::new();
         for paquet in ids.chunks(PAQUET) {
             let mut criteres = String::new();
@@ -871,7 +878,7 @@ impl Client {
                 criteres.push_str(" OR");
             }
             for id in paquet {
-                criteres.push_str(&format!(" HEADER Message-ID {}", citer(id)));
+                criteres.push_str(&format!(" HEADER Message-ID {}", citer(id)?));
             }
             let (texte, _) = self.commande(&format!("UID SEARCH{criteres}"))?;
             uids.extend(protocole::analyser_search(&texte));
@@ -1213,15 +1220,34 @@ fn taille_litteral(ligne: &str) -> Option<usize> {
     contenu.trim_end_matches('+').parse().ok()
 }
 
+/// Vrai si `valeur` peut partir entre guillemets dans une commande IMAP : ni
+/// retour à la ligne (CR, LF) ni caractère nul (RFC 3501 et RFC 9051, § 4.3).
+pub fn citable(valeur: &str) -> bool {
+    !valeur.contains(['\r', '\n', '\0'])
+}
+
 /// Met une chaîne entre guillemets IMAP, en protégeant les caractères réservés.
-fn citer(valeur: &str) -> String {
+///
+/// Une valeur qui porte un retour à la ligne ou un caractère nul est refusée,
+/// avant tout envoi : un retour à la ligne terminait la commande, et la suite
+/// partait au serveur comme une commande à part. Or certaines valeurs viennent
+/// des messages reçus : le `Message-ID`, cherché pour reprendre ou défaire un
+/// déplacement. L'erreur ne reprend pas la valeur, qui peut être un mot de
+/// passe ; la session, à qui rien n'a été envoyé, reste utilisable.
+fn citer(valeur: &str) -> Resultat<String> {
+    if !citable(valeur) {
+        return Err(Erreur::Protocole(
+            "retour à la ligne ou caractère nul dans une valeur, commande non envoyée".into(),
+        ));
+    }
     let echappe = valeur.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{echappe}\"")
+    Ok(format!("\"{echappe}\""))
 }
 
 /// Liste de la commande `ID` : programme, version, système, poste. `x-poste`
 /// n'est pas un champ de la RFC 2971, qui en admet d'autres que les siens.
-fn presentation() -> String {
+/// Les valeurs passent par `valeur_id` : `citer` ne peut pas les refuser.
+fn presentation() -> Resultat<String> {
     let champs = [
         ("name", "MMail".to_string()),
         ("version", env!("CARGO_PKG_VERSION").to_string()),
@@ -1229,11 +1255,11 @@ fn presentation() -> String {
         ("os-version", crate::poste::systeme()),
         ("x-poste", crate::poste::nom()),
     ];
-    let paires: Vec<String> = champs
+    let paires = champs
         .iter()
-        .map(|(nom, valeur)| format!("{} {}", citer(nom), citer(&valeur_id(valeur))))
-        .collect();
-    format!("({})", paires.join(" "))
+        .map(|(nom, valeur)| -> Resultat<String> { Ok(format!("{} {}", citer(nom)?, citer(&valeur_id(valeur))?)) })
+        .collect::<Resultat<Vec<String>>>()?;
+    Ok(format!("({})", paires.join(" ")))
 }
 
 /// Valeur admise dans une chaîne entre guillemets : ASCII imprimable, 1 024
@@ -1348,7 +1374,7 @@ mod tests {
         assert_eq!(valeur_id(""), "?");
         assert_eq!(valeur_id(&"x".repeat(2000)).len(), 1024);
         // Guillemets et barres obliques passent, protégés par `citer`.
-        assert_eq!(citer(&valeur_id("a\"b\\c")), "\"a\\\"b\\\\c\"");
+        assert_eq!(citer(&valeur_id("a\"b\\c")).unwrap(), "\"a\\\"b\\\\c\"");
     }
 
     #[test]
@@ -1362,9 +1388,47 @@ mod tests {
 
     #[test]
     fn citation_des_identifiants() {
-        assert_eq!(citer("simple"), "\"simple\"");
+        assert_eq!(citer("simple").unwrap(), "\"simple\"");
         // Un mot de passe peut contenir des caractères réservés du protocole.
-        assert_eq!(citer(r#"a"b\c"#), r#""a\"b\\c""#);
+        assert_eq!(citer(r#"a"b\c"#).unwrap(), r#""a\"b\\c""#);
+    }
+
+    #[test]
+    fn retour_a_la_ligne_ni_nul_dans_une_citation() {
+        for valeur in ["<a@b>\r\nm9 DELETE INBOX", "a\nb", "a\rb", "a\0b"] {
+            assert!(!citable(valeur), "{valeur:?}");
+            let e = citer(valeur).unwrap_err();
+            assert!(matches!(e, Erreur::Protocole(_)), "{e:?}");
+            // La valeur (un mot de passe, peut-être) ne figure pas dans l'erreur.
+            assert!(!e.to_string().contains(valeur), "{e}");
+        }
+        assert!(citable("<a@b> \"x\" \\ é"));
+    }
+
+    #[test]
+    fn message_id_piege_jamais_envoye() {
+        // Un Message-ID lu dans un message reçu : sans le refus, « m9 DELETE
+        // INBOX » partait au serveur comme une commande à part.
+        let piege = "<a@b>\r\nm9 DELETE INBOX";
+        let (mut client, journal) = session(
+            DOVECOT,
+            vec![
+                echange("UID SEARCH HEADER Message-ID \"a@b\"", "* SEARCH 7\r\n", "OK fait"),
+                echange("UID SEARCH HEADER Message-ID \"c@d\"", "* SEARCH 8\r\n", "OK fait"),
+            ],
+        );
+        let e = client.chercher_message_id(piege).unwrap_err();
+        assert!(matches!(e, Erreur::Protocole(_)), "{e:?}");
+        assert!(!e.to_string().contains("DELETE"), "{e}");
+        assert!(matches!(client.selectionner("INBOX\r\nm9 LOGOUT", None), Err(Erreur::Protocole(_))));
+        assert!(matches!(client.deposer("INBOX\nX", &[], "", b"Subject: x\r\n\r\nx\r\n"), Err(Erreur::Protocole(_))));
+        let envoye = journal.lock().unwrap().clone();
+        assert!(envoye.is_empty(), "rien ne doit partir : {envoye:?}");
+        // La session sert encore.
+        assert_eq!(client.chercher_message_id("a@b").unwrap(), vec![7]);
+        // Parmi plusieurs identifiants, le piégé est laissé de côté.
+        assert_eq!(client.chercher_messages_id(&[piege.to_string(), "c@d".to_string()]).unwrap(), vec![8]);
+        assert_eq!(journal.lock().unwrap().len(), 2);
     }
 
     use crate::simule::{echange, session, DOVECOT};

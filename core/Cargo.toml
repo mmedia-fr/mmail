@@ -36,7 +36,7 @@ rusqlite = { version = "0.37", features = ["bundled", "functions"] }
 
 # Fabrication des messages envoyés (MIME, encodage des en-têtes, pièces
 # jointes) : le pendant de mail-parser, du même auteur.
-mail-builder = "0.4"
+mail-builder = "2.0"
 
 # Messages échangés avec la fenêtre de rédaction, en JSON : dans ce sens-là,
 # un analyseur éprouvé plutôt qu'écrit à la main.

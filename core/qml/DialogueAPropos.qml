@@ -45,6 +45,16 @@ Dialog {
             text: qsTr("Sources : %1").arg("<a href=\"https://github.com/mmedia-fr/mmail\">github.com/mmedia-fr/mmail</a>")
             onLinkActivated: function(lien) { Qt.openUrlExternally(lien) }
         }
+        // Ce que MMail envoie, et à qui (0.8.0) : le texte affiché à
+        // l'installation, CONFIDENTIALITE.md du dépôt.
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.StyledText
+            text: "<a href=\"https://github.com/mmedia-fr/mmail/blob/main/CONFIDENTIALITE.md\">"
+                  + qsTr("Politique de confidentialité") + "</a>"
+            onLinkActivated: function(lien) { Qt.openUrlExternally(lien) }
+        }
         // Version plus récente : son lien reste ici, même après « Jamais ».
         Label {
             visible: fenetre.versionNouvelle.length > 0

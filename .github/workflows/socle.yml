@@ -211,12 +211,18 @@ jobs:
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
           if (-not (Test-Path $vcvars)) { throw "vcvarsall.bat introuvable" }
+          # Version du produit : celle de MMail, la même dans tous les fichiers
+          # signés (cf. mapi/mmail_mapi.rc) ; la version du fichier reste celle
+          # du composant.
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(mmail VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          if (-not $version) { throw "version introuvable dans CMakeLists.txt" }
+          $chiffres = ((@($version.Split('.')) + @('0', '0', '0', '0'))[0..3]) -join ','
           New-Item -ItemType Directory -Force dist\MMail | Out-Null
           foreach ($a in @(@{ arch = 'x86'; nom = 'MMailMAPI32.dll'; machine = 'x86' },
                            @{ arch = 'x64'; nom = 'MMailMAPI64.dll'; machine = 'x64' })) {
             $o = "_build\mapi\$($a.arch)"
             New-Item -ItemType Directory -Force $o | Out-Null
-            cmd /c "`"$vcvars`" $($a.arch) >nul && rc /nologo /c65001 /fo $o\mmail_mapi.res mapi\mmail_mapi.rc && cl /nologo /O2 /W4 /MT /utf-8 /LD mapi\mmail_mapi.c $o\mmail_mapi.res /Fo$o\ /Fe$o\$($a.nom) /link /DEF:mapi\mmail_mapi.def advapi32.lib user32.lib"
+            cmd /c "`"$vcvars`" $($a.arch) >nul && rc /nologo /c65001 /d MMAIL_VERSION_PRODUIT=$version /d MMAIL_VERSION_CHIFFRES=$chiffres /fo $o\mmail_mapi.res mapi\mmail_mapi.rc && cl /nologo /O2 /W4 /MT /utf-8 /LD mapi\mmail_mapi.c $o\mmail_mapi.res /Fo$o\ /Fe$o\$($a.nom) /link /DEF:mapi\mmail_mapi.def advapi32.lib user32.lib"
             if ($LASTEXITCODE -ne 0) { throw "compilation du fournisseur MAPI $($a.arch) en échec" }
             # Exportations sans décoration (le stub les cherche par leur nom),
             # architecture attendue, et aucune DLL d'exécution partagée.
@@ -264,6 +270,12 @@ jobs:
           # de MMail.exe (cf. build/cales-server2016.py) ; le contrôle du paquet
           # qui suit vérifie qu'il démarre toujours.
           python build/cales-server2016.py dist/MMail
+          # Politique de confidentialité affichée par l'installeur (0.8.0, cf.
+          # InfoBeforeFile dans build/socle-mmail.iss) : CONFIDENTIALITE.md mis
+          # en RTF, titres en gras et listes à puces ; le markdown s'y
+          # afficherait tel quel. Un balisage que le script ne connaît pas
+          # arrête la construction.
+          python build/confidentialite-rtf.py CONFIDENTIALITE.md dist/CONFIDENTIALITE.rtf
           iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           test -f "$iscc"
           # Double barre : sous Git Bash, « /DAppVersion=… » serait pris pour un
@@ -276,6 +288,32 @@ jobs:
         run: ./dist/MMail/MMail.exe --smoke
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: Contrôle Windows — informations de version
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Condition de la signature par SignPath Foundation (« Code signing
+          # policy » du README) : dans chaque fichier à signer, le nom du
+          # produit est MMail et la version du produit celle de cette
+          # fabrication — en texte et en chiffres.
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(mmail VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $fichiers = @("dist\MMail\MMail.exe", "dist\MMail\MMailMAPI32.dll", "dist\MMail\MMailMAPI64.dll",
+                        "dist\MMail-$version-setup.exe")
+          $ecarts = 0
+          foreach ($f in $fichiers) {
+            $i = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $f).Path)
+            $chiffres = "$($i.ProductMajorPart).$($i.ProductMinorPart).$($i.ProductBuildPart)"
+            Write-Host "$f : produit « $($i.ProductName) » $($i.ProductVersion) ($chiffres.$($i.ProductPrivatePart)) | fichier $($i.FileVersion) | « $($i.FileDescription) »"
+            # Inno Setup écrit les textes de l'installeur à la place de modèles
+            # de longueur fixe, complétés par des espaces : ils comptent sans.
+            if ("$($i.ProductName)".Trim() -ne 'MMail' -or "$($i.ProductVersion)".Trim() -ne $version -or $chiffres -ne $version) { $ecarts++ }
+          }
+          if ($ecarts -gt 0) { throw "$ecarts fichier(s) sans le nom de produit MMail ou la version $version" }
+          # La page de l'installeur lit ce fichier : du RTF, sans reste de
+          # markdown (titre à dièse, gras, lien entre crochets).
+          $rtf = Get-Content -Raw dist\CONFIDENTIALITE.rtf
+          if (-not $rtf.StartsWith('{\rtf1')) { throw "CONFIDENTIALITE.rtf n'est pas du RTF" }
+          if ($rtf -match '(?m)^\\pard[^ ]* #|\*\*|\]\(') { throw "CONFIDENTIALITE.rtf garde du markdown" }
       - name: Contrôle Windows — accents des libellés
         if: runner.os == 'Windows'
         shell: pwsh
@@ -531,6 +569,80 @@ jobs:
           Get-Process MMail -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not ($journal | Select-String 'x64 pwsh.exe MAPISendMailW : .*transmis à MMail' -Quiet)) { throw "64 bits : rien transmis à MMail" }
           if (-not ($journal | Select-String 'x86 powershell.exe MAPISendMailW : .*transmis à MMail' -Quiet)) { throw "32 bits : rien transmis à MMail" }
+      - name: Contrôle Windows — connexions automatiques décochées à l'installation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          # Les deux cases de l'installeur (sauvegarde automatique, recherche
+          # des versions, cf. [Tasks] de build/socle-mmail.iss), décochées en
+          # silence : pour un utilisateur, ses réglages passent à faux et MMail
+          # les lit ; une mise à jour ne revient pas sur un choix fait ensuite
+          # dans MMail ; pour la machine, les deux coupures de HKLM. MMail
+          # installé, lancé au scénario « connexions », dit ce qu'il en lit, et
+          # qu'aucune recherche de version n'a abouti (il se croit en 0.0.1).
+          # Sa trace sort dans la page de code du poste : les lettres
+          # accentuées s'y lisent « . ».
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem dist\MMail-*-setup.exe | Select-Object -First 1
+          function Installer($mode, $dossier, $journal, $taches) {
+            $arguments = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", $mode, "/DIR=`"$dossier`"", "/LOG=`"$journal`"")
+            if ($taches) { $arguments += "/MERGETASKS=`"$taches`"" }
+            $p = Start-Process -FilePath $setup.FullName -Wait -PassThru -ArgumentList $arguments
+            if ($p.ExitCode -ne 0) { Get-Content $journal -Tail 30; throw "installation $mode en échec : code $($p.ExitCode)" }
+          }
+          function Connexions($programme, $nom) {
+            $env:QT_QPA_PLATFORM = "offscreen"
+            $env:QT_FORCE_STDERR_LOGGING = "1"
+            $env:MMAIL_SCENARIO = "connexions"
+            $env:MMAIL_VERSION_ESSAI = "0.0.1"
+            $env:MMAIL_HOTE = "essai.invalid"
+            $env:MMAIL_UTILISATEUR = "essai@essai.invalid"
+            $env:MMAIL_MOTDEPASSE = "-"
+            $env:MMAIL_PROFIL = "$env:RUNNER_TEMP\profil-$nom\index.sqlite"
+            $sortie = "$env:RUNNER_TEMP\connexions-$nom.err"
+            $p = Start-Process -FilePath $programme -PassThru -RedirectStandardError $sortie `
+              -RedirectStandardOutput "$env:RUNNER_TEMP\connexions-$nom.out"
+            if (-not $p.WaitForExit(180000)) { Stop-Process $p -Force; throw "$nom : MMail ne s'est pas fermé" }
+            $ligne = Select-String -Path $sortie -Pattern 'scenario: connexions' | Select-Object -Last 1
+            if (-not $ligne) { Get-Content $sortie -Tail 30; throw "$nom : trace du scénario absente" }
+            Write-Host "$nom : $($ligne.Line)"
+            return $ligne.Line
+          }
+          $parUtilisateur = "$env:RUNNER_TEMP\MMailInstalle"
+          $cleSauvegarde = 'HKCU:\Software\M-Media\MMail\sauvegarde'
+          $cleVersions = 'HKCU:\Software\M-Media\MMail\miseAJour'
+          foreach ($cle in $cleSauvegarde, $cleVersions) {
+            Remove-ItemProperty -Path $cle -Name automatique -ErrorAction SilentlyContinue
+          }
+          # 1. Pour un utilisateur : ses réglages, à faux.
+          Installer "/CURRENTUSER" $parUtilisateur "$env:RUNNER_TEMP\installation-taches-1.log" "!sauvegardeauto,!versions"
+          $s = (Get-ItemProperty $cleSauvegarde).automatique
+          $v = (Get-ItemProperty $cleVersions).automatique
+          Write-Host "réglages de l'utilisateur : sauvegarde $s | versions $v"
+          if ($s -ne 'false' -or $v -ne 'false') { throw "réglages de l'utilisateur non posés" }
+          $l = Connexions "$parUtilisateur\MMail.exe" "utilisateur"
+          if ($l -notmatch "\| sauvegarde false \| sauvegarde coup.e pour le poste false \| versions false \| versions coup.es pour le poste false \| version propos.e aucune") {
+            throw "utilisateur : MMail ne lit pas les réglages posés à l'installation"
+          }
+          # 2. Rallumée dans MMail, puis mise à jour silencieuse (les choix de
+          # l'installation précédente) : le choix fait dans MMail reste.
+          Set-ItemProperty -Path $cleSauvegarde -Name automatique -Value 'true'
+          Installer "/CURRENTUSER" $parUtilisateur "$env:RUNNER_TEMP\installation-taches-2.log" $null
+          if ((Get-ItemProperty $cleSauvegarde).automatique -ne 'true') { throw "la mise à jour a écrasé le choix fait dans MMail" }
+          if ((Get-ItemProperty $cleVersions).automatique -ne 'false') { throw "la mise à jour a changé le réglage des versions" }
+          # 3. Pour la machine : les deux coupures, que le réglage de
+          # l'utilisateur (sauvegarde rallumée ci-dessus) ne lève pas.
+          $machine = "$env:RUNNER_TEMP\MMailMachine"
+          Installer "/ALLUSERS" $machine "$env:RUNNER_TEMP\installation-taches-3.log" "!sauvegardeauto,!versions"
+          $m = Get-ItemProperty 'HKLM:\Software\M-Media\MMail'
+          Write-Host "machine : SauvegardeAutomatique $($m.SauvegardeAutomatique) | AvisVersion $($m.AvisVersion)"
+          if ($m.SauvegardeAutomatique -ne '0' -or $m.AvisVersion -ne '0') { throw "coupures de la machine non posées" }
+          $l = Connexions "$machine\MMail.exe" "machine"
+          if ($l -notmatch "\| sauvegarde false \| sauvegarde coup.e pour le poste true \| versions false \| versions coup.es pour le poste true \| version propos.e aucune") {
+            throw "machine : MMail ne lit pas les coupures posées à l'installation"
+          }
+          Get-Process MMail -ErrorAction SilentlyContinue | Stop-Process -Force
       - name: Dépôt de l'installeur Windows
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

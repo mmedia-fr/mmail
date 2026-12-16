@@ -35,9 +35,9 @@ jobs:
           - { nom: linux,   os: ubuntu-22.04 }
           - { nom: windows, os: windows-2022 }
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: core -> ../_build/cargo
           # La clé par défaut ne distingue pas les versions d'Ubuntu : des objets
@@ -50,7 +50,7 @@ jobs:
       - name: Qt
         id: qt_1
         continue-on-error: true
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ""
@@ -62,7 +62,7 @@ jobs:
         id: qt_2
         if: steps.qt_1.outcome == 'failure'
         continue-on-error: true
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ""
@@ -72,7 +72,7 @@ jobs:
         run: sleep 120
       - name: Qt — 3e tentative
         if: steps.qt_2.outcome == 'failure'
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ""
@@ -676,7 +676,7 @@ jobs:
           Get-Process MMail -ErrorAction SilentlyContinue | Stop-Process -Force
       - name: Dépôt de l'installeur Windows
         if: runner.os == 'Windows'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mmail-windows-setup
           path: dist/*-setup.exe
@@ -754,7 +754,7 @@ jobs:
             QT_QPA_PLATFORM=offscreen ./dist/MMail-*-x86_64.AppImage --smoke
       - name: Dépôt de l'AppImage
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mmail-linux-appimage
           path: dist/*.AppImage
@@ -769,7 +769,7 @@ jobs:
     name: qualite
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Version figée : chaque version de Rust apporte de nouveaux
       # avertissements de clippy, qui arrêteraient la publication du soir sans
       # que le code ait changé. Elle se monte à la main, avertissements corrigés.
@@ -777,7 +777,7 @@ jobs:
         with:
           toolchain: 1.100.1
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: core
           key: qualite
@@ -789,7 +789,7 @@ jobs:
       - name: Qt
         id: qt_1
         continue-on-error: true
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ""
@@ -801,7 +801,7 @@ jobs:
         id: qt_2
         if: steps.qt_1.outcome == 'failure'
         continue-on-error: true
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ""
@@ -811,7 +811,7 @@ jobs:
         run: sleep 120
       - name: Qt — 3e tentative
         if: steps.qt_2.outcome == 'failure'
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ""
@@ -835,7 +835,7 @@ jobs:
     name: dependances
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Licences, doublons et provenance
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
@@ -873,7 +873,7 @@ jobs:
             variable: CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER
             emulateur: true
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           targets: ${{ matrix.cible }}
@@ -884,7 +884,7 @@ jobs:
       - name: Qt hôte (bureau Linux)
         id: qt_hote_1
         continue-on-error: true
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           cache: true
@@ -895,7 +895,7 @@ jobs:
         id: qt_hote_2
         if: steps.qt_hote_1.outcome == 'failure'
         continue-on-error: true
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           cache: true
@@ -904,7 +904,7 @@ jobs:
         run: sleep 120
       - name: Qt hôte (bureau Linux) — 3e tentative
         if: steps.qt_hote_2.outcome == 'failure'
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           cache: true
@@ -914,7 +914,7 @@ jobs:
       - name: Qt Android
         id: qt_android_1
         continue-on-error: true
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           host: all_os
@@ -930,7 +930,7 @@ jobs:
         id: qt_android_2
         if: steps.qt_android_1.outcome == 'failure'
         continue-on-error: true
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           host: all_os
@@ -944,7 +944,7 @@ jobs:
         run: sleep 120
       - name: Qt Android — 3e tentative
         if: steps.qt_android_2.outcome == 'failure'
-        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           host: all_os
@@ -953,7 +953,7 @@ jobs:
           # La page de connexion Microsoft intégrée (cf. ConnexionIntegree.qml).
           modules: qtwebview
           cache: true
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
@@ -976,7 +976,7 @@ jobs:
       # dépendent du modèle Gradle de Qt, donc de sa version. Une branche ne
       # lit que ses propres caches et ceux de main.
       - name: Cache Gradle
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -1037,7 +1037,7 @@ jobs:
       # regardent aussi quand il passe.
       - name: Journal de l'émulateur
         if: matrix.emulateur && always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mmail-android-logcat
           path: |
@@ -1051,7 +1051,7 @@ jobs:
           if-no-files-found: ignore
       - name: Dépôt de l'APK
         if: matrix.abi == 'arm64_v8a'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mmail-android-arm64
           path: _build/android-build/build/outputs/apk/**/*.apk
@@ -1061,7 +1061,7 @@ jobs:
       # 20 à 45 s par action et un affichage qui ne se redessine plus.
       - name: Dépôt de l'APK x86_64
         if: matrix.abi == 'x86_64'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mmail-android-x86_64
           path: _build/android-build/build/outputs/apk/**/*.apk

@@ -18,6 +18,10 @@
 //
 // Ailleurs — Android, programme compilé sur place — rien ne s'installe
 // seul : la page de la version s'ouvre.
+//
+// Un paquet accepté qu'aucune fermeture n'a pu installer (session fermée,
+// serveur redémarré, arrêt forcé) s'installe au démarrage suivant, avant tout
+// travail : cf. `reprendre` et core/src/mise_a_jour/reprise.rs.
 #pragma once
 
 #include <QtCore/QCoreApplication>
@@ -29,8 +33,14 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
+#include <cstddef>
+#include <string>
+
+#include "mmail_core/src/pont_reprise.cxx.h"
+
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <tlhelp32.h>
 #endif
 
 class Installeur : public QObject
@@ -107,11 +117,48 @@ public:
   /// suivante.
   static void sessionFinie() { s_sessionFinie = true; }
 
-  /// À appeler une fois la boucle d'événements finie.
-  static void executer()
+  /// Au démarrage, avant tout travail : le paquet accepté et téléchargé
+  /// qu'une fermeture précédente n'a pas pu installer, s'il y en a un, de
+  /// nouveau contrôlé (empreinte, signature des empreintes), s'installe
+  /// maintenant, et MMail se rouvre à jour — comme par « Redémarrer ». Une
+  /// seule tentative par paquet ; la règle est dans le noyau (cf.
+  /// core/src/mise_a_jour/reprise.rs). Rien tant qu'un autre MMail du même
+  /// dossier tourne, dans cette session ou dans une autre (installation pour
+  /// la machine sur un serveur RDS), ni pendant l'installeur d'un autre.
+  /// Vrai si l'installeur est lancé : MMail s'arrête alors aussitôt.
+  static bool reprendre()
+  {
+#ifdef Q_OS_WIN
+    const Installeur installeur;
+    if (installeur.genre() != QStringLiteral("setup"))
+      return false;
+    if (autreInstance()) {
+      qInfo("mise à jour : un autre MMail ou son installeur tourne, pas d'installation au démarrage");
+      return false;
+    }
+    const QByteArray dossier = installeur.dossier().toUtf8();
+    const rust::String paquet =
+      mmail::reprise::paquet_a_installer(rust::Str(dossier.constData(), std::size_t(dossier.size())));
+    if (paquet.empty())
+      return false;
+    s_fichier = QString::fromUtf8(paquet.data(), qsizetype(paquet.size()));
+    s_relancer = true;
+    qInfo("mise à jour : installation au démarrage de %s", qUtf8Printable(s_fichier));
+    if (executer())
+      return true;
+    s_fichier.clear();
+    return false;
+#else
+    return false;
+#endif
+  }
+
+  /// À appeler une fois la boucle d'événements finie. Vrai si l'installeur
+  /// (ou la relance de l'AppImage) est lancé.
+  static bool executer()
   {
     if (s_fichier.isEmpty() || s_sessionFinie || !QFileInfo::exists(s_fichier))
-      return;
+      return false;
     const QString pid = QString::number(QCoreApplication::applicationPid());
 #ifdef Q_OS_WIN
     QStringList arguments{ s_relancer ? QStringLiteral("/SILENT") : QStringLiteral("/VERYSILENT"),
@@ -126,12 +173,12 @@ public:
                                                       QStringLiteral("/derniere-installation.log")) };
     if (s_relancer)
       arguments << QStringLiteral("/RELANCER=1");
-    QProcess::startDetached(QDir::toNativeSeparators(s_fichier), arguments);
+    return QProcess::startDetached(QDir::toNativeSeparators(s_fichier), arguments);
 #elif defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
     // L'AppImage est déjà remplacée. La relance attend la fin de ce processus :
     // le verrou du profil ne laisse ouvrir qu'un MMail à la fois.
     if (!s_relancer)
-      return;
+      return false;
     QProcess relance;
     relance.setProgram(QStringLiteral("/bin/sh"));
     relance.setArguments({ QStringLiteral("-c"),
@@ -143,7 +190,9 @@ public:
     for (const char* nom : { "APPDIR", "APPIMAGE", "ARGV0", "OWD" })
       environnement.remove(QString::fromLatin1(nom));
     relance.setProcessEnvironment(environnement);
-    relance.startDetached();
+    return relance.startDetached();
+#else
+    return false;
 #endif
   }
 
@@ -173,6 +222,53 @@ private:
 #endif
 
 #ifdef Q_OS_WIN
+  /// Vrai si un autre processus de ce même MMail.exe tourne, dans cette
+  /// session ou dans une autre, ou si un installeur de MMail est en cours
+  /// (« MMail-<version>-setup.exe », puis sa partie décompressée en
+  /// « …-setup.tmp ») : l'installeur fermerait l'un, ou se heurterait à
+  /// l'autre. Le chemin d'un processus d'un autre compte ne se lit pas : pour
+  /// une installation par utilisateur, ce n'est pas la nôtre ; pour une
+  /// installation pour la machine, il compte, dans le doute.
+  static bool autreInstance()
+  {
+    const QString moi = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    const QString nom = QFileInfo(moi).fileName();
+    const DWORD pid = GetCurrentProcessId();
+    HANDLE instantane = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (instantane == INVALID_HANDLE_VALUE)
+      return true;
+    PROCESSENTRY32W entree{};
+    entree.dwSize = sizeof(entree);
+    bool trouve = false;
+    for (BOOL suite = Process32FirstW(instantane, &entree); suite && !trouve;
+         suite = Process32NextW(instantane, &entree)) {
+      if (entree.th32ProcessID == pid)
+        continue;
+      const QString exe = QString::fromWCharArray(entree.szExeFile);
+      if (exe.startsWith(QStringLiteral("MMail-"), Qt::CaseInsensitive) &&
+          (exe.endsWith(QStringLiteral("-setup.exe"), Qt::CaseInsensitive) ||
+           exe.endsWith(QStringLiteral("-setup.tmp"), Qt::CaseInsensitive))) {
+        trouve = true;
+        continue;
+      }
+      if (exe.compare(nom, Qt::CaseInsensitive) != 0)
+        continue;
+      HANDLE processus = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entree.th32ProcessID);
+      if (!processus) {
+        trouve = pourLaMachine();
+        continue;
+      }
+      std::wstring chemin(32768, L'\0');
+      DWORD taille = DWORD(chemin.size());
+      const bool lu = QueryFullProcessImageNameW(processus, 0, chemin.data(), &taille);
+      CloseHandle(processus);
+      trouve = lu ? QString::fromWCharArray(chemin.data(), qsizetype(taille)).compare(moi, Qt::CaseInsensitive) == 0
+                  : pourLaMachine();
+    }
+    CloseHandle(instantane);
+    return trouve;
+  }
+
   /// Vrai si ce compte peut autoriser une installation : administrateur, que
   /// son jeton soit restreint par le contrôle de compte (UAC) ou déjà élevé.
   static bool administrateur()

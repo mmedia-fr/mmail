@@ -93,6 +93,7 @@ fn main() {
             "src/pont_badge.rs",
             "src/configuration.rs",
             "src/mise_a_jour.rs",
+            "src/pont_reprise.rs",
             "src/orthographe.rs",
         ]);
     // MSVC lit une source sans BOM dans la page de code du système (cp1252),

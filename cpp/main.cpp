@@ -669,6 +669,18 @@ int main(int argc, char* argv[])
       delaiCapture = arguments.at(++i).toInt();
   }
 
+  // Mise à jour acceptée et téléchargée qu'une fermeture précédente n'a pas
+  // pu installer (session fermée, serveur redémarré, arrêt forcé) : installée
+  // maintenant, avant tout travail, et MMail se rouvre à jour (cf.
+  // Installeur::reprendre). Pas pour une rédaction demandée par un autre
+  // logiciel, qui se perdrait, ni pour un contrôle ou une capture ; ni sur un
+  // parc dont l'administrateur déploie lui-même les mises à jour
+  // (« AvisVersion » à 0).
+  if (!smoke && capture.isEmpty() && redigerFichier.isEmpty() && mailto.isEmpty() &&
+      reglageMachine("MMAIL_AVIS_VERSION", QStringLiteral("AvisVersion")) != QStringLiteral("0") &&
+      Installeur::reprendre())
+    return 0;
+
   // Coffre des mots de passe, natif : exposé à QML comme un type à part, hors du
   // module Rust.
   qmlRegisterType<Coffre>("fr.mmedia.mmail.natif", 1, 0, "Coffre");

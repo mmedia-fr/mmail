@@ -95,6 +95,10 @@ use cxx_qt_lib::QString;
 use crate::http;
 use crate::imap::Erreur;
 
+// Installation reprise au démarrage, d'un paquet qu'aucune fermeture n'a pu
+// installer (cf. le module, et cpp/installeur.h).
+pub(crate) mod reprise;
+
 /// Dernière publication du dépôt : ni préversion ni brouillon.
 const PUBLICATIONS: &str = "https://api.github.com/repos/mmedia-fr/mmail/releases/latest";
 
@@ -294,6 +298,7 @@ fn telecharger_paquet(
     }
     let attendue = empreinte_publiee(&String::from_utf8_lossy(&sommes.corps), &nom)
         .ok_or_else(|| format!("la publication ne donne pas l'empreinte de {nom}"))?;
+    reprise::conserver_empreintes(genre, destination, version, &sommes.corps, &signature.corps);
     if empreinte_du_fichier(destination).as_deref() == Some(attendue.as_str()) {
         progression(100);
         return Ok(());
@@ -370,7 +375,7 @@ fn version_du_paquet(chemin: &Path) -> Option<String> {
 fn a_effacer(genre: &str, nom: &str) -> bool {
     let partiel = nom.starts_with(".MMail-") && nom.ends_with(".part");
     let paquet = genre == "setup" && nom.starts_with("MMail-") && nom.ends_with("-setup.exe");
-    partiel || paquet
+    partiel || paquet || (genre == "setup" && reprise::annexe(nom))
 }
 
 #[derive(Default)]
@@ -442,7 +447,7 @@ impl qobject::MiseAJour {
         for entree in entrees.flatten() {
             let chemin = entree.path();
             let nom = entree.file_name().to_string_lossy().into_owned();
-            if chemin != garder && a_effacer(&genre, &nom) && chemin.is_file() {
+            if chemin != garder && !reprise::annexe_de(&garder, &nom) && a_effacer(&genre, &nom) && chemin.is_file() {
                 let _ = fs::remove_file(&chemin);
             }
         }

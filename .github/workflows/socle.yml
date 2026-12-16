@@ -617,6 +617,56 @@ jobs:
           path: dist/*.AppImage
           if-no-files-found: error
 
+  # ---- Qualité du code Rust ------------------------------------------------
+  # Présentation (rustfmt, réglages dans rustfmt.toml) et analyse statique
+  # (clippy) du noyau, avertissements comptés comme des erreurs. Sous Linux
+  # seulement : le code propre à Windows (`cfg(windows)`) et à Android n'y
+  # passe pas.
+  qualite:
+    name: qualite
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Version figée : chaque version de Rust apporte de nouveaux
+      # avertissements de clippy, qui arrêteraient la publication du soir sans
+      # que le code ait changé. Elle se monte à la main, avertissements corrigés.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: core
+          key: qualite
+      # cxx-qt compile ses ponts C++ contre Qt, même pour une simple analyse.
+      - uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: ""
+          cache: true
+      - name: Dépendances Linux
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libsecret-1-dev
+      - name: Analyse statique (clippy)
+        run: cargo clippy --manifest-path core/Cargo.toml --all-targets --locked -- -D warnings
+      # Après clippy, et même s'il a échoué : les deux constats d'un coup.
+      - name: Présentation (rustfmt)
+        if: ${{ !cancelled() }}
+        run: cargo fmt --manifest-path core/Cargo.toml --check
+
+  # ---- Dépendances --------------------------------------------------------
+  # Failles connues (base RustSec), licences admises, provenance des paquets :
+  # réglages dans core/deny.toml.
+  dependances:
+    name: dependances
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: core/Cargo.toml
+          command: check
+          command-arguments: --config core/deny.toml advisories bans licenses sources
+
   android:
     name: android-${{ matrix.abi }}
     runs-on: ubuntu-24.04

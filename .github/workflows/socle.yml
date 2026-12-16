@@ -655,7 +655,8 @@ jobs:
 
   # ---- Dépendances --------------------------------------------------------
   # Failles connues (base RustSec), licences admises, provenance des paquets :
-  # réglages dans core/deny.toml.
+  # réglages dans deny.toml, à la racine (cargo-deny le lit dans le dossier
+  # courant).
   dependances:
     name: dependances
     runs-on: ubuntu-24.04
@@ -665,7 +666,7 @@ jobs:
         with:
           manifest-path: core/Cargo.toml
           command: check
-          command-arguments: --config core/deny.toml advisories bans licenses sources
+          command-arguments: advisories bans licenses sources
 
   android:
     name: android-${{ matrix.abi }}

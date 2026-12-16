@@ -167,14 +167,19 @@ pub fn lire(json: &str) -> Result<Vec<Filtre>, String> {
 pub fn suivre_renommage(json: &str, compte: &str, ancien: &str, nouveau: &str, separateur: &str) -> Option<String> {
     let mut filtres: Vec<Filtre> = serde_json::from_str(json).ok()?;
     let mut change = false;
-    let boite = |f: &Filtre| if f.compte_destination.is_empty() { f.compte.clone() } else { f.compte_destination.clone() };
+    let boite =
+        |f: &Filtre| if f.compte_destination.is_empty() { f.compte.clone() } else { f.compte_destination.clone() };
     for f in filtres.iter_mut().filter(|f| f.destination == "dossier" && boite(f).eq_ignore_ascii_case(compte)) {
         if let Some(chemin) = crate::protocole::chemin_apres_renommage(&f.dossier, ancien, nouveau, separateur) {
             f.dossier = chemin;
             change = true;
         }
     }
-    if change { serde_json::to_string(&filtres).ok() } else { None }
+    if change {
+        serde_json::to_string(&filtres).ok()
+    } else {
+        None
+    }
 }
 
 /// Comparaison sans égard aux majuscules ni aux espaces de bord.
@@ -314,13 +319,31 @@ mod tests {
         assert_eq!(lire(bon).unwrap().len(), 1);
         for (json, attendu) in [
             (r#"[{"nom":"A","lu":true}]"#, "pas de condition"),
-            (r#"[{"nom":"A","conditions":[{"champ":"corps","operateur":"contient","valeur":"x"}],"lu":true}]"#, "champ inconnu"),
-            (r#"[{"nom":"A","conditions":[{"champ":"objet","operateur":"ressemble","valeur":"x"}],"lu":true}]"#, "comparaison inconnue"),
-            (r#"[{"nom":"A","conditions":[{"champ":"objet","operateur":"est","valeur":"  "}],"lu":true}]"#, "sans texte"),
+            (
+                r#"[{"nom":"A","conditions":[{"champ":"corps","operateur":"contient","valeur":"x"}],"lu":true}]"#,
+                "champ inconnu",
+            ),
+            (
+                r#"[{"nom":"A","conditions":[{"champ":"objet","operateur":"ressemble","valeur":"x"}],"lu":true}]"#,
+                "comparaison inconnue",
+            ),
+            (
+                r#"[{"nom":"A","conditions":[{"champ":"objet","operateur":"est","valeur":"  "}],"lu":true}]"#,
+                "sans texte",
+            ),
             (r#"[{"nom":"A","conditions":[{"champ":"objet","operateur":"est","valeur":"x"}]}]"#, "pas d'action"),
-            (r#"[{"nom":"A","conditions":[{"champ":"objet","operateur":"est","valeur":"x"}],"destination":"dossier","dossier":"F"}]"#, "pour tous les comptes"),
-            (r#"[{"nom":"A","conditions":[{"champ":"bcc","operateur":"est","valeur":"x"}],"lu":true}]"#, "champ inconnu"),
-            (r#"[{"nom":"A","conditions":[{"champ":"objet","operateur":"est","valeur":"x"}],"destination":"lune"}]"#, "destination inconnue"),
+            (
+                r#"[{"nom":"A","conditions":[{"champ":"objet","operateur":"est","valeur":"x"}],"destination":"dossier","dossier":"F"}]"#,
+                "pour tous les comptes",
+            ),
+            (
+                r#"[{"nom":"A","conditions":[{"champ":"bcc","operateur":"est","valeur":"x"}],"lu":true}]"#,
+                "champ inconnu",
+            ),
+            (
+                r#"[{"nom":"A","conditions":[{"champ":"objet","operateur":"est","valeur":"x"}],"destination":"lune"}]"#,
+                "destination inconnue",
+            ),
             ("{", "illisibles"),
         ] {
             let e = lire(json).unwrap_err();
@@ -331,9 +354,15 @@ mod tests {
     #[test]
     fn conditions_et_actions() {
         let filtres = vec![
-            filtre(r#"{"nom":"Banque","conditions":[{"champ":"expediteur","operateur":"finit","valeur":"@banque.fr"}],"lu":true,"destination":"dossier","dossier":"INBOX/banque","compte":"moi@x.fr"}"#),
-            filtre(r#"{"nom":"Promo","tout":false,"conditions":[{"champ":"objet","operateur":"commence","valeur":"PROMO"},{"champ":"expediteur","operateur":"contient","valeur":"newsletter"}],"destination":"indesirables"}"#),
-            filtre(r#"{"nom":"Suivi","conditions":[{"champ":"objet","operateur":"contient","valeur":"urgent"}],"suivi":true}"#),
+            filtre(
+                r#"{"nom":"Banque","conditions":[{"champ":"expediteur","operateur":"finit","valeur":"@banque.fr"}],"lu":true,"destination":"dossier","dossier":"INBOX/banque","compte":"moi@x.fr"}"#,
+            ),
+            filtre(
+                r#"{"nom":"Promo","tout":false,"conditions":[{"champ":"objet","operateur":"commence","valeur":"PROMO"},{"champ":"expediteur","operateur":"contient","valeur":"newsletter"}],"destination":"indesirables"}"#,
+            ),
+            filtre(
+                r#"{"nom":"Suivi","conditions":[{"champ":"objet","operateur":"contient","valeur":"urgent"}],"suivi":true}"#,
+            ),
         ];
         let recus = vec![
             recu(1, "Ma Banque", "alerte@banque.fr", "Votre relevé"),
@@ -367,13 +396,25 @@ mod tests {
     #[test]
     fn ordre_arret_et_messages_deja_touches() {
         let filtres = vec![
-            filtre(r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"devis"}],"destination":"corbeille","arreter":true}"#),
-            filtre(r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"devis"}],"lu":true,"destination":"indesirables"}"#),
-            filtre(r#"{"actif":false,"conditions":[{"champ":"objet","operateur":"contient","valeur":"bonjour"}],"destination":"corbeille"}"#),
+            filtre(
+                r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"devis"}],"destination":"corbeille","arreter":true}"#,
+            ),
+            filtre(
+                r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"devis"}],"lu":true,"destination":"indesirables"}"#,
+            ),
+            filtre(
+                r#"{"actif":false,"conditions":[{"champ":"objet","operateur":"contient","valeur":"bonjour"}],"destination":"corbeille"}"#,
+            ),
             filtre(r#"{"conditions":[{"champ":"objet","operateur":"est","valeur":"facture"}],"lu":true}"#),
-            filtre(r#"{"conditions":[{"champ":"objet","operateur":"est","valeur":"facture"}],"destination":"corbeille"}"#),
+            filtre(
+                r#"{"conditions":[{"champ":"objet","operateur":"est","valeur":"facture"}],"destination":"corbeille"}"#,
+            ),
         ];
-        let recus = vec![recu(1, "", "a@b.fr", "Devis 42"), recu(2, "", "a@b.fr", "Bonjour"), recu(3, "", "a@b.fr", "  Facture ")];
+        let recus = vec![
+            recu(1, "", "a@b.fr", "Devis 42"),
+            recu(2, "", "a@b.fr", "Bonjour"),
+            recu(3, "", "a@b.fr", "  Facture "),
+        ];
         let plan = planifier(&filtres, "moi@x.fr", &recus, &|_| false);
         // « arrêter » : le second filtre ne marque pas le devis comme lu.
         assert_eq!(plan.corbeille, vec![1, 3]);
@@ -389,10 +430,14 @@ mod tests {
     #[test]
     fn destinataires_et_autre_boite() {
         let filtres = vec![
-            filtre(r#"{"compte":"moi@x.fr","conditions":[{"champ":"a","operateur":"est","valeur":"compta@x.fr"}],"destination":"dossier","compte_destination":"archives@x.fr","dossier":"Compta"}"#),
+            filtre(
+                r#"{"compte":"moi@x.fr","conditions":[{"champ":"a","operateur":"est","valeur":"compta@x.fr"}],"destination":"dossier","compte_destination":"archives@x.fr","dossier":"Compta"}"#,
+            ),
             filtre(r#"{"conditions":[{"champ":"cc","operateur":"contient","valeur":"Dupont"}],"suivi":true}"#),
             filtre(r#"{"conditions":[{"champ":"destinataires","operateur":"finit","valeur":"@client.fr"}],"lu":true}"#),
-            filtre(r#"{"compte":"moi@x.fr","conditions":[{"champ":"objet","operateur":"contient","valeur":"ici"}],"destination":"dossier","compte_destination":"MOI@x.fr","dossier":"Ici"}"#),
+            filtre(
+                r#"{"compte":"moi@x.fr","conditions":[{"champ":"objet","operateur":"contient","valeur":"ici"}],"destination":"dossier","compte_destination":"MOI@x.fr","dossier":"Ici"}"#,
+            ),
         ];
         let mut recus = vec![
             recu(1, "", "a@b.fr", "Facture"),

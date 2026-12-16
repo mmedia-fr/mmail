@@ -14,7 +14,10 @@ fn maintenant() -> DateTime<Utc> {
 }
 
 fn debuts(ical: &str, de: &str, a: &str) -> Vec<String> {
-    occurrences(ical, utc(de), utc(a)).iter().map(|o| format!("{} {}", o.debut.format("%Y-%m-%dT%H:%MZ"), o.resume)).collect()
+    occurrences(ical, utc(de), utc(a))
+        .iter()
+        .map(|o| format!("{} {}", o.debut.format("%Y-%m-%dT%H:%MZ"), o.resume))
+        .collect()
 }
 
 fn saisie(titre: &str, debut: &str, fin: &str) -> Saisie {
@@ -42,7 +45,10 @@ fn definition_de_fuseau_hiver_ete_et_fixe() {
     assert!(tokyo.contains("TZOFFSETFROM:+0900\r\nTZOFFSETTO:+0900"), "{tokyo}");
     // Hémisphère sud : l'heure d'été commence le premier dimanche d'octobre.
     let sydney = vtimezone("Australia/Sydney".parse().unwrap(), 2026).ecrire();
-    assert!(sydney.contains("RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=1SU\r\nTZOFFSETFROM:+1000\r\nTZOFFSETTO:+1100"), "{sydney}");
+    assert!(
+        sydney.contains("RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=1SU\r\nTZOFFSETFROM:+1000\r\nTZOFFSETTO:+1100"),
+        "{sydney}"
+    );
     // Une définition sous un nom inconnu est reconnue par ses décalages.
     let mut renommee = vtimezone(paris(), 2026);
     renommee.poser(Propriete::nouvelle("TZID", &[], "Fuseau maison"));
@@ -67,7 +73,12 @@ fn ecriture_pliee_relue_a_l_identique() {
 
 #[test]
 fn creation_puis_formulaire_prerempli() {
-    let s = Saisie { lieu: "Bureau, 1er étage".into(), description: "Ligne 1\nLigne 2".into(), rappel: 15, ..saisie("Réunion", "2026-10-07T09:30", "2026-10-07T11:00") };
+    let s = Saisie {
+        lieu: "Bureau, 1er étage".into(),
+        description: "Ligne 1\nLigne 2".into(),
+        rappel: 15,
+        ..saisie("Réunion", "2026-10-07T09:30", "2026-10-07T11:00")
+    };
     let (uid, ical) = creer(&s, paris(), maintenant()).unwrap();
     assert!(ical.contains(&format!("UID:{uid}")));
     assert!(ical.contains("DTSTART;TZID=Europe/Paris:20261007T093000"), "{ical}");
@@ -89,7 +100,11 @@ fn creation_journee_entiere_et_repetition() {
     assert!(!ical.contains("VTIMEZONE"));
     assert_eq!(saisie_de(&ical, None, paris()).unwrap().fin, "2026-10-10");
 
-    let s = Saisie { repetition: "WEEKLY".into(), jusqu_au: "2026-10-26".into(), ..saisie("Hebdo", "2026-10-05T08:00", "2026-10-05T08:30") };
+    let s = Saisie {
+        repetition: "WEEKLY".into(),
+        jusqu_au: "2026-10-26".into(),
+        ..saisie("Hebdo", "2026-10-05T08:00", "2026-10-05T08:30")
+    };
     let (_, ical) = creer(&s, paris(), maintenant()).unwrap();
     assert!(ical.contains("RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261026T225959Z"), "{ical}");
     // Le changement d'heure du 25 octobre est suivi : 8 h reste 8 h.
@@ -113,7 +128,10 @@ fn modification_de_la_serie() {
     assert_eq!((s.repetition.as_str(), s.rappel, s.debut.as_str()), ("WEEKLY", -1, "2026-09-21T08:00"));
     s.titre = "Point d'équipe".into();
     let ical = modifier(SERIE, &s, paris(), maintenant()).unwrap();
-    assert!(ical.contains("X-AUTRE-LOGICIEL:garde-moi") && ical.contains("SEQUENCE:4") && ical.contains("RELATED=END"), "{ical}");
+    assert!(
+        ical.contains("X-AUTRE-LOGICIEL:garde-moi") && ical.contains("SEQUENCE:4") && ical.contains("RELATED=END"),
+        "{ical}"
+    );
     assert_eq!(
         debuts(&ical, "2026-10-01T00:00:00Z", "2026-10-20T00:00:00Z"),
         ["2026-10-05T12:00Z Point déplacé", "2026-10-19T06:00Z Point d'équipe"]
@@ -173,7 +191,8 @@ fn retrait_d_une_occurrence() {
 
 #[test]
 fn regle_que_le_formulaire_ne_decrit_pas_conservee() {
-    let ical = SERIE.replace("RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261231T225959Z", "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1");
+    let ical =
+        SERIE.replace("RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261231T225959Z", "RRULE:FREQ=MONTHLY;BYDAY=MO;BYSETPOS=1");
     let mut s = saisie_de(&ical, None, paris()).unwrap();
     assert_eq!(s.repetition, "AUTRE");
     s.titre = "Premier lundi".into();
@@ -193,7 +212,12 @@ fn identifiants_au_format_uuid_et_distincts() {
 #[test]
 fn reunion_participants_et_reponses_gardees() {
     let s = Saisie {
-        participants: Some(vec!["Bob Durand <Bob@Exemple.fr>".into(), "carole@exemple.fr".into(), "alice@exemple.fr".into(), "".into()]),
+        participants: Some(vec![
+            "Bob Durand <Bob@Exemple.fr>".into(),
+            "carole@exemple.fr".into(),
+            "alice@exemple.fr".into(),
+            "".into(),
+        ]),
         organisateur: "alice@exemple.fr".into(),
         nom_organisateur: "Alice Martin".into(),
         ..saisie("Point", "2026-10-20T10:00", "2026-10-20T11:00")
@@ -208,7 +232,10 @@ fn reunion_participants_et_reponses_gardees() {
         [("Bob Durand", "bob@exemple.fr", "NEEDS-ACTION"), ("", "carole@exemple.fr", "NEEDS-ACTION")]
     );
     let relue = saisie_de(&ical, None, paris()).unwrap();
-    assert_eq!(relue.participants, Some(vec!["Bob Durand <bob@exemple.fr>".to_string(), "carole@exemple.fr".to_string()]));
+    assert_eq!(
+        relue.participants,
+        Some(vec!["Bob Durand <bob@exemple.fr>".to_string(), "carole@exemple.fr".to_string()])
+    );
     assert_eq!((relue.organisateur.as_str(), relue.nom_organisateur.as_str()), ("alice@exemple.fr", "Alice Martin"));
 
     // Bob a accepté. Un nouveau titre garde sa réponse ; un nouvel horaire la
@@ -235,6 +262,10 @@ fn reunion_participants_et_reponses_gardees() {
     let inchange = modifier(&accepte, &m, paris(), maintenant()).unwrap();
     assert_eq!(crate::invitation::reponse_de(&inchange, "bob@exemple.fr"), "ACCEPTED");
 
-    let mauvais = Saisie { participants: Some(vec!["pas une adresse".into()]), organisateur: "alice@exemple.fr".into(), ..saisie("X", "2026-10-20T10:00", "2026-10-20T11:00") };
+    let mauvais = Saisie {
+        participants: Some(vec!["pas une adresse".into()]),
+        organisateur: "alice@exemple.fr".into(),
+        ..saisie("X", "2026-10-20T10:00", "2026-10-20T11:00")
+    };
     assert!(creer(&mauvais, paris(), maintenant()).unwrap_err().contains("invalide"));
 }

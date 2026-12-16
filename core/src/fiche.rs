@@ -489,7 +489,9 @@ pub fn lire(vcard: &str) -> Option<Fiche> {
                 f.nom = c.first().cloned().unwrap_or_default();
                 f.prenom = c.get(1).cloned().unwrap_or_default();
             }
-            "ORG" if f.organisation.is_empty() => f.organisation = composantes(&l.valeur).into_iter().next().unwrap_or_default(),
+            "ORG" if f.organisation.is_empty() => {
+                f.organisation = composantes(&l.valeur).into_iter().next().unwrap_or_default()
+            }
             "TITLE" if f.fonction.is_empty() => f.fonction = texte(&l.valeur),
             "NOTE" if f.note.is_empty() => f.note = texte(&l.valeur),
             "EMAIL" => {
@@ -557,7 +559,10 @@ pub fn sans_coordonnee(f: &Fiche) -> bool {
 
 /// Ce que porte une fiche : de quoi garder la plus complète d'un doublon.
 pub fn completude(f: &Fiche) -> usize {
-    [&f.nom_affiche, &f.prenom, &f.nom, &f.organisation, &f.fonction, &f.note].iter().filter(|t| !t.trim().is_empty()).count()
+    [&f.nom_affiche, &f.prenom, &f.nom, &f.organisation, &f.fonction, &f.note]
+        .iter()
+        .filter(|t| !t.trim().is_empty())
+        .count()
         + 2 * f.courriels.len()
         + 2 * f.telephones.len()
         + if f.adresse.vide() { 0 } else { 2 }
@@ -573,7 +578,9 @@ pub fn depuis_adresse(nom: &str, adresse: &str) -> Fiche {
     let capitales = |m: &str| m.chars().filter(|c| c.is_alphabetic()).count() > 1 && !m.chars().any(char::is_lowercase);
     let (prenom, famille) = match mots.as_slice() {
         [] | [_] => (String::new(), nom.to_string()),
-        [premier, reste @ ..] if capitales(premier) && !reste.iter().all(|m| capitales(m)) => (reste.join(" "), premier.to_string()),
+        [premier, reste @ ..] if capitales(premier) && !reste.iter().all(|m| capitales(m)) => {
+            (reste.join(" "), premier.to_string())
+        }
         [premier, reste @ ..] => (premier.to_string(), reste.join(" ")),
     };
     Fiche {
@@ -630,7 +637,9 @@ fn rev(maintenant: DateTime<Utc>) -> String {
 fn verifier(f: &Fiche) -> Result<(), String> {
     for c in &f.courriels {
         let v = c.valeur.trim();
-        if !v.is_empty() && (!v.contains('@') || v.contains(char::is_whitespace) || v.starts_with('@') || v.ends_with('@')) {
+        if !v.is_empty()
+            && (!v.contains('@') || v.contains(char::is_whitespace) || v.starts_with('@') || v.ends_with('@'))
+        {
             return Err(format!("adresse de courriel invalide : {v}"));
         }
     }
@@ -644,7 +653,9 @@ fn appliquer(carte: &mut Carte, origine: &Fiche, saisie: &Fiche) {
     if fn_avant != fn_apres || carte.premiere("FN").is_none() {
         carte.poser_unique("FN", Some(echapper(&fn_apres)));
     }
-    if (origine.nom.trim(), origine.prenom.trim()) != (saisie.nom.trim(), saisie.prenom.trim()) || (!v4 && carte.premiere("N").is_none()) {
+    if (origine.nom.trim(), origine.prenom.trim()) != (saisie.nom.trim(), saisie.prenom.trim())
+        || (!v4 && carte.premiere("N").is_none())
+    {
         let mut parts = carte.premiere("N").map(|l| composantes(&l.valeur)).unwrap_or_default();
         parts.resize(parts.len().max(5), String::new());
         parts[0] = saisie.nom.trim().to_string();
@@ -673,7 +684,12 @@ fn appliquer(carte: &mut Carte, origine: &Fiche, saisie: &Fiche) {
 
 fn appliquer_adresse(carte: &mut Carte, avant: &Adresse, apres: &Adresse) {
     let norme = |a: &Adresse| {
-        (a.rue.trim().to_string(), a.code_postal.trim().to_string(), a.ville.trim().to_string(), a.pays.trim().to_string())
+        (
+            a.rue.trim().to_string(),
+            a.code_postal.trim().to_string(),
+            a.ville.trim().to_string(),
+            a.pays.trim().to_string(),
+        )
     };
     let genre_change = !apres.vide() && avant.genre != apres.genre;
     if norme(avant) == norme(apres) && !genre_change {
@@ -696,8 +712,8 @@ fn appliquer_adresse(carte: &mut Carte, avant: &Adresse, apres: &Adresse) {
         }
         None if apres.vide() => {}
         None => {
-            let parts =
-                ["", "", apres.rue.trim(), apres.ville.trim(), "", apres.code_postal.trim(), apres.pays.trim()].map(String::from);
+            let parts = ["", "", apres.rue.trim(), apres.ville.trim(), "", apres.code_postal.trim(), apres.pays.trim()]
+                .map(String::from);
             let types = types_de(&apres.genre);
             let params = if types.is_empty() { Vec::new() } else { vec![("TYPE".to_string(), types.join(","))] };
             let place = carte.place_pour("ADR");
@@ -716,9 +732,11 @@ fn appliquer_liste(carte: &mut Carte, propriete: &str, origine: &[Coordonnee], s
     let mut a_ajouter: Vec<&Coordonnee> = Vec::new();
     let trouver = |carte: &Carte, prises: &HashSet<usize>, valeur: &str| {
         let c = cle(propriete, valeur);
-        carte.lignes.iter().enumerate().position(|(i, l)| {
-            l.nom == propriete && !prises.contains(&i) && cle(propriete, &texte(&l.valeur)) == c
-        })
+        carte
+            .lignes
+            .iter()
+            .enumerate()
+            .position(|(i, l)| l.nom == propriete && !prises.contains(&i) && cle(propriete, &texte(&l.valeur)) == c)
     };
     for (k, o) in origine.iter().enumerate() {
         let s = saisie.iter().find(|s| s.cle == Some(k));
@@ -750,7 +768,9 @@ fn appliquer_liste(carte: &mut Carte, propriete: &str, origine: &[Coordonnee], s
             }
             // Retirée du serveur entre-temps : elle revient seulement si la
             // saisie l'a changée.
-            (Some(s), None) if !s.valeur.trim().is_empty() && (s.valeur.trim() != o.valeur.trim() || s.genre != o.genre) => {
+            (Some(s), None)
+                if !s.valeur.trim().is_empty() && (s.valeur.trim() != o.valeur.trim() || s.genre != o.genre) =>
+            {
                 a_ajouter.push(s)
             }
             _ => {}
@@ -797,7 +817,9 @@ pub fn reprendre(courant: &Fiche, origine: &Fiche, saisie: &Fiche) -> (Fiche, Ve
     texte_fusion("nom affiché", &courant.nom_affiche, &origine.nom_affiche, &saisie.nom_affiche, &mut f.nom_affiche);
     texte_fusion("prénom", &courant.prenom, &origine.prenom, &saisie.prenom, &mut f.prenom);
     texte_fusion("nom", &courant.nom, &origine.nom, &saisie.nom, &mut f.nom);
-    texte_fusion("organisation", &courant.organisation, &origine.organisation, &saisie.organisation, &mut f.organisation);
+    texte_fusion(
+        "organisation", &courant.organisation, &origine.organisation, &saisie.organisation, &mut f.organisation,
+    );
     texte_fusion("fonction", &courant.fonction, &origine.fonction, &saisie.fonction, &mut f.fonction);
     texte_fusion("note", &courant.note, &origine.note, &saisie.note, &mut f.note);
     if saisie.adresse != origine.adresse {
@@ -810,7 +832,8 @@ pub fn reprendre(courant: &Fiche, origine: &Fiche, saisie: &Fiche) -> (Fiche, Ve
         ("courriels", "EMAIL", &courant.courriels, &origine.courriels, &saisie.courriels, &mut f.courriels),
         ("téléphones", "TEL", &courant.telephones, &origine.telephones, &saisie.telephones, &mut f.telephones),
     ] {
-        let resume = |l: &[Coordonnee]| l.iter().map(|x| (x.genre.clone(), cle(propriete, &x.valeur))).collect::<Vec<_>>();
+        let resume =
+            |l: &[Coordonnee]| l.iter().map(|x| (x.genre.clone(), cle(propriete, &x.valeur))).collect::<Vec<_>>();
         if resume(s) == resume(o) {
             continue;
         }
@@ -824,7 +847,12 @@ pub fn reprendre(courant: &Fiche, origine: &Fiche, saisie: &Fiche) -> (Fiche, Ve
 
 /// Les coordonnées du serveur, plus ce que la saisie a changé depuis
 /// l'origine ; clés renvoyant aux coordonnées du serveur.
-fn fusion_liste(propriete: &str, courant: &[Coordonnee], origine: &[Coordonnee], saisie: &[Coordonnee]) -> Vec<Coordonnee> {
+fn fusion_liste(
+    propriete: &str,
+    courant: &[Coordonnee],
+    origine: &[Coordonnee],
+    saisie: &[Coordonnee],
+) -> Vec<Coordonnee> {
     let mut sortie: Vec<Coordonnee> = courant.to_vec();
     let mut retirees: HashSet<String> = HashSet::new();
     for (k, o) in origine.iter().enumerate() {
@@ -902,7 +930,13 @@ pub fn doublons(fiches: &[(i64, Fiche)]) -> Vec<Vec<i64>> {
         for (a, &i) in indices.iter().enumerate() {
             for &j in &indices[a + 1..] {
                 let (fi, fj) = (&fiches[i].1, &fiches[j].1);
-                let numeros = |f: &Fiche| f.telephones.iter().map(|t| cle_telephone(&t.valeur)).filter(|t| !t.is_empty()).collect::<HashSet<_>>();
+                let numeros = |f: &Fiche| {
+                    f.telephones
+                        .iter()
+                        .map(|t| cle_telephone(&t.valeur))
+                        .filter(|t| !t.is_empty())
+                        .collect::<HashSet<_>>()
+                };
                 let meme_numero = !numeros(fi).is_disjoint(&numeros(fj));
                 let sans_courriel = fi.courriels.is_empty() && fj.courriels.is_empty();
                 if meme_numero || sans_courriel {
@@ -924,7 +958,9 @@ pub fn doublons(fiches: &[(i64, Fiche)]) -> Vec<Vec<i64>> {
         .map(|mut g| {
             // La plus complète d'abord ; à égalité, la plus ancienne dans
             // l'index.
-            g.sort_by(|&a, &b| completude(&fiches[b].1).cmp(&completude(&fiches[a].1)).then(fiches[a].0.cmp(&fiches[b].0)));
+            g.sort_by(|&a, &b| {
+                completude(&fiches[b].1).cmp(&completude(&fiches[a].1)).then(fiches[a].0.cmp(&fiches[b].0))
+            });
             g.into_iter().map(|i| fiches[i].0).collect()
         })
         .collect();
@@ -962,9 +998,12 @@ pub fn fusionner(vcards: &[&str], maintenant: DateTime<Utc>) -> Result<String, S
             f.adresse = a.adresse.clone();
         }
         if !a.note.trim().is_empty() && !f.note.contains(a.note.trim()) {
-            f.note = [f.note.trim(), a.note.trim()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+            f.note =
+                [f.note.trim(), a.note.trim()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
         }
-        for (liste, ajouts, propriete) in [(&mut f.courriels, &a.courriels, "EMAIL"), (&mut f.telephones, &a.telephones, "TEL")] {
+        for (liste, ajouts, propriete) in
+            [(&mut f.courriels, &a.courriels, "EMAIL"), (&mut f.telephones, &a.telephones, "TEL")]
+        {
             for c in ajouts {
                 if !liste.iter().any(|x| cle(propriete, &x.valeur) == cle(propriete, &c.valeur)) {
                     liste.push(Coordonnee { cle: None, ..c.clone() });

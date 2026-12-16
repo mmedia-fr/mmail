@@ -31,7 +31,14 @@ pub fn envoyer(
     octets: &[u8],
     accuse: bool,
 ) -> Resultat<()> {
-    remettre(hote, &Authentification::MotDePasse { utilisateur, mot_de_passe }, expediteur, destinataires, octets, accuse)
+    remettre(
+        hote,
+        &Authentification::MotDePasse { utilisateur, mot_de_passe },
+        expediteur,
+        destinataires,
+        octets,
+        accuse,
+    )
 }
 
 /// Comme `envoyer`, avec un jeton d'accès OAuth2 au lieu d'un mot de passe
@@ -69,8 +76,7 @@ fn remettre(
     let config = configuration_tls()?;
     let nom = rustls::pki_types::ServerName::try_from(hote.to_string())
         .map_err(|_| Erreur::Reseau(format!("nom de serveur invalide : {hote}")))?;
-    let connexion = rustls::ClientConnection::new(Arc::new(config), nom)
-        .map_err(|e| Erreur::Reseau(e.to_string()))?;
+    let connexion = rustls::ClientConnection::new(Arc::new(config), nom).map_err(|e| Erreur::Reseau(e.to_string()))?;
     let tcp = joindre(hote, PORT_SOUMISSION)?;
     tcp.set_read_timeout(Some(DELAI))?;
     tcp.set_write_timeout(Some(DELAI))?;
@@ -273,9 +279,7 @@ pub fn base64(octets: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut sortie = String::with_capacity(octets.len().div_ceil(3) * 4);
     for bloc in octets.chunks(3) {
-        let n = (bloc[0] as u32) << 16
-            | (*bloc.get(1).unwrap_or(&0) as u32) << 8
-            | *bloc.get(2).unwrap_or(&0) as u32;
+        let n = (bloc[0] as u32) << 16 | (*bloc.get(1).unwrap_or(&0) as u32) << 8 | *bloc.get(2).unwrap_or(&0) as u32;
         for (i, decalage) in [18, 12, 6, 0].into_iter().enumerate() {
             if i <= bloc.len() {
                 sortie.push(TABLE[(n >> decalage & 63) as usize] as char);
@@ -331,7 +335,9 @@ mod tests {
         assert_eq!(envoye(&s), format!("AUTH XOAUTH2 {}\r\n", crate::oauth::xoauth2("jean@gmail.com", "ya29.JETON")));
 
         // Jeton refusé : le détail en 334, une ligne vide, puis le refus.
-        let mut s = session("334 eyJzdGF0dXMiOiI0MDAifQ==\r\n535-5.7.8 Username and Password not accepted.\r\n535 5.7.8 Learn more\r\n");
+        let mut s = session(
+            "334 eyJzdGF0dXMiOiI0MDAifQ==\r\n535-5.7.8 Username and Password not accepted.\r\n535 5.7.8 Learn more\r\n",
+        );
         let e = authentifier(&mut s, &gmail, &jeton).unwrap_err();
         assert!(matches!(e, Erreur::Refuse(ref m) if m.starts_with("authentification : 535")), "{e:?}");
         assert!(envoye(&s).ends_with("\r\n\r\n"), "ligne vide après le défi");

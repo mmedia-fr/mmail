@@ -306,8 +306,7 @@ fn sans_ligne_vide(entete: &[u8]) -> Vec<u8> {
 fn frontiere(entete: &[u8]) -> Option<String> {
     // Une ligne qui commence par une espace prolonge la précédente.
     let texte = String::from_utf8_lossy(entete).replace("\r\n", "\n").replace("\n ", " ").replace("\n\t", " ");
-    let ligne =
-        texte.lines().find(|l| l.get(..13).is_some_and(|debut| debut.eq_ignore_ascii_case("content-type:")))?;
+    let ligne = texte.lines().find(|l| l.get(..13).is_some_and(|debut| debut.eq_ignore_ascii_case("content-type:")))?;
     // Minuscules ASCII seulement : les positions restent celles de la ligne,
     // dont on garde la casse — une frontière la respecte.
     let debut = ligne.to_ascii_lowercase().find("boundary=")? + "boundary=".len();
@@ -406,7 +405,8 @@ mod tests {
     fn lu_entier_sans_gain() {
         let petit = STRUCTURE.replace(" 400000 ", " 100000 ");
         assert_eq!(sections(&analyser(&petit, &[]).unwrap()), None);
-        let seul = "* 1 FETCH (UID 7 BODYSTRUCTURE (\"application\" \"pdf\" NIL NIL NIL \"base64\" 900000 NIL NIL NIL NIL))\n";
+        let seul =
+            "* 1 FETCH (UID 7 BODYSTRUCTURE (\"application\" \"pdf\" NIL NIL NIL \"base64\" 900000 NIL NIL NIL NIL))\n";
         assert_eq!(sections(&analyser(seul, &[]).unwrap()), None);
     }
 
@@ -452,8 +452,14 @@ mod tests {
 
     #[test]
     fn frontieres() {
-        assert_eq!(frontiere(b"Content-Type: multipart/mixed;\r\n\tboundary=\"=_a b\"\r\n\r\n").as_deref(), Some("=_a b"));
-        assert_eq!(frontiere(b"content-type: multipart/alternative; BOUNDARY=Xyz; charset=x\r\n").as_deref(), Some("Xyz"));
+        assert_eq!(
+            frontiere(b"Content-Type: multipart/mixed;\r\n\tboundary=\"=_a b\"\r\n\r\n").as_deref(),
+            Some("=_a b")
+        );
+        assert_eq!(
+            frontiere(b"content-type: multipart/alternative; BOUNDARY=Xyz; charset=x\r\n").as_deref(),
+            Some("Xyz")
+        );
         assert_eq!(frontiere(b"Subject: multipart\r\n\r\n"), None);
     }
 
@@ -462,7 +468,8 @@ mod tests {
     #[test]
     fn lecture_en_deux_commandes() {
         use crate::simule::{echange, session};
-        let structure = "* 1 FETCH (UID 7 BODYSTRUCTURE ((\"text\" \"plain\" (\"charset\" \"utf-8\") NIL NIL \"8bit\" 9 1 \
+        let structure =
+            "* 1 FETCH (UID 7 BODYSTRUCTURE ((\"text\" \"plain\" (\"charset\" \"utf-8\") NIL NIL \"8bit\" 9 1 \
             NIL NIL NIL NIL)(\"application\" \"octet-stream\" (\"name\" \"gros.bin\") NIL NIL \"base64\" 300000 NIL \
             (\"attachment\" (\"filename\" \"gros.bin\")) NIL NIL) \"mixed\" (\"boundary\" \"b1\") NIL NIL NIL))\r\n";
         let litteral = |s: &str| format!("{{{}}}\r\n{s}", s.len());

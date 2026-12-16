@@ -237,7 +237,12 @@ pub fn motif_refus(statut: u16) -> String {
 /// identifiants de la boîte, envoyés en HTTPS à la seule adresse du réglage
 /// du compte. Bloquant : hors du fil de l'interface. L'erreur porte le statut
 /// HTTP du refus (0 sans réponse lisible) et son motif.
-pub fn demander_lien_organisateur(service: &str, nom: &str, utilisateur: &str, mot_de_passe: &str) -> Result<String, (u16, String)> {
+pub fn demander_lien_organisateur(
+    service: &str,
+    nom: &str,
+    utilisateur: &str,
+    mot_de_passe: &str,
+) -> Result<String, (u16, String)> {
     let url = adresse_organisateur_direct(service);
     let jeton = crate::smtp::base64(format!("{utilisateur}:{mot_de_passe}").as_bytes());
     let entetes = [("Authorization", format!("Basic {jeton}")), ("Content-Type", "application/json".to_string())];
@@ -252,7 +257,8 @@ pub fn demander_lien_organisateur(service: &str, nom: &str, utilisateur: &str, m
     })
     .map_err(|e| (0, format!("service de visio injoignable ({e})")))?;
     match reponse.statut {
-        200 => lien_rendu(&reponse.corps, service, nom).ok_or_else(|| (0, "réponse du service de visio illisible".to_string())),
+        200 => lien_rendu(&reponse.corps, service, nom)
+            .ok_or_else(|| (0, "réponse du service de visio illisible".to_string())),
         statut => Err((statut, motif_refus(statut))),
     }
 }
@@ -485,7 +491,8 @@ mod essais {
     #[test]
     fn organisateur_direct() {
         assert_eq!(adresse_organisateur_direct(SERVICE), "https://visio.exemple.fr/organiser/mmail");
-        let corps: serde_json::Value = serde_json::from_str(&demande_organisateur("exemple-fr-k3mz-8qhw-tp2a", "")).unwrap();
+        let corps: serde_json::Value =
+            serde_json::from_str(&demande_organisateur("exemple-fr-k3mz-8qhw-tp2a", "")).unwrap();
         assert_eq!(corps["salle"], "exemple-fr-k3mz-8qhw-tp2a");
         let nom = "exemple-fr-k3mz-8qhw-tp2a";
         let bon = br#"{"lien": "https://visio.exemple.fr/exemple-fr-k3mz-8qhw-tp2a?jwt=eyJ0.eXAi-OiJ_KV1Q"}"#;

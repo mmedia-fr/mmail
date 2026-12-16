@@ -209,8 +209,8 @@ impl Client {
         let config = configuration_tls()?;
         let nom = rustls::pki_types::ServerName::try_from(hote.to_string())
             .map_err(|_| Erreur::Reseau(format!("nom de serveur invalide : {hote}")))?;
-        let connexion = rustls::ClientConnection::new(Arc::new(config), nom)
-            .map_err(|e| Erreur::Reseau(e.to_string()))?;
+        let connexion =
+            rustls::ClientConnection::new(Arc::new(config), nom).map_err(|e| Erreur::Reseau(e.to_string()))?;
         let tcp = joindre(hote, port)?;
         tcp.set_read_timeout(Some(DELAI))?;
         tcp.set_write_timeout(Some(DELAI))?;
@@ -245,11 +245,7 @@ impl Client {
     /// Elles diffèrent de celles d'avant connexion : c'est là que Dovecot
     /// annonce QRESYNC, CONDSTORE et UIDPLUS.
     pub fn ouvrir_session(&mut self, utilisateur: &str, mot_de_passe: &str) -> Resultat<()> {
-        self.commande(&format!(
-            "LOGIN {} {}",
-            citer(utilisateur)?,
-            citer(mot_de_passe)?
-        ))?;
+        self.commande(&format!("LOGIN {} {}", citer(utilisateur)?, citer(mot_de_passe)?))?;
         self.apres_authentification()
     }
 
@@ -267,8 +263,7 @@ impl Client {
     fn authentifier(&mut self, mecanisme: &str, reponse: &str) -> Resultat<()> {
         self.compteur += 1;
         let etiquette = format!("m{:04}", self.compteur);
-        self.flux
-            .write_all(format!("{etiquette} AUTHENTICATE {mecanisme} {reponse}\r\n").as_bytes())?;
+        self.flux.write_all(format!("{etiquette} AUTHENTICATE {mecanisme} {reponse}\r\n").as_bytes())?;
         self.flux.flush()?;
         let mut motif = String::new();
         loop {
@@ -418,10 +413,9 @@ impl Client {
     /// antérieure, seul l'état est rendu.
     pub fn selectionner(&mut self, chemin: &str, reprise: Option<(u32, u64)>) -> Resultat<Selection> {
         let commande = match reprise {
-            Some((validite, modseq)) if self.qresync && validite != 0 && modseq != 0 => format!(
-                "SELECT {} (QRESYNC ({validite} {modseq}))",
-                citer(chemin)?
-            ),
+            Some((validite, modseq)) if self.qresync && validite != 0 && modseq != 0 => {
+                format!("SELECT {} (QRESYNC ({validite} {modseq}))", citer(chemin)?)
+            }
             _ => format!("SELECT {}", citer(chemin)?),
         };
         let reprise_demandee = commande.contains("QRESYNC");
@@ -434,10 +428,7 @@ impl Client {
         let validite_intacte = reprise.map(|(v, _)| v == etat.uid_validity).unwrap_or(false);
         Ok(Selection {
             disparus: protocole::analyser_vanished(&texte),
-            drapeaux: protocole::analyser_fetch(&texte, &litteraux)
-                .into_iter()
-                .map(|e| (e.uid, e.drapeaux))
-                .collect(),
+            drapeaux: protocole::analyser_fetch(&texte, &litteraux).into_iter().map(|e| (e.uid, e.drapeaux)).collect(),
             reprise: reprise_demandee && validite_intacte,
             etat,
         })
@@ -452,10 +443,7 @@ impl Client {
     /// synchronisation complète, pour un serveur sans QRESYNC.
     pub fn tous_les_drapeaux(&mut self) -> Resultat<Vec<(u32, Vec<String>)>> {
         let (texte, litteraux) = self.commande("UID FETCH 1:* (UID FLAGS)")?;
-        Ok(protocole::analyser_fetch(&texte, &litteraux)
-            .into_iter()
-            .map(|e| (e.uid, e.drapeaux))
-            .collect())
+        Ok(protocole::analyser_fetch(&texte, &litteraux).into_iter().map(|e| (e.uid, e.drapeaux)).collect())
     }
 
     /// En-têtes des messages d'un intervalle d'UID (`1:*` pour tout le dossier).
@@ -541,10 +529,7 @@ impl Client {
     /// lu à l'insu de l'utilisateur.
     pub fn corps(&mut self, uid: u32) -> Resultat<Vec<u8>> {
         let (_, litteraux) = self.commande(&format!("UID FETCH {uid} (BODY.PEEK[])"))?;
-        litteraux
-            .into_iter()
-            .next()
-            .ok_or_else(|| Erreur::Protocole(format!("aucun corps rendu pour l'UID {uid}")))
+        litteraux.into_iter().next().ok_or_else(|| Erreur::Protocole(format!("aucun corps rendu pour l'UID {uid}")))
     }
 
     /// Le message recomposé sans ses grosses pièces jointes, et ses drapeaux,
@@ -574,16 +559,11 @@ impl Client {
     /// le reposer à l'identique dans une autre boîte. `None` si le message a
     /// disparu entre-temps.
     pub fn message_complet(&mut self, uid: u32) -> Resultat<Option<MessageComplet>> {
-        let (texte, litteraux) =
-            self.commande(&format!("UID FETCH {uid} (UID FLAGS INTERNALDATE BODY.PEEK[])"))?;
+        let (texte, litteraux) = self.commande(&format!("UID FETCH {uid} (UID FLAGS INTERNALDATE BODY.PEEK[])"))?;
         Ok(protocole::analyser_fetch(&texte, &litteraux)
             .into_iter()
             .find(|e| e.uid == uid && !e.brut.is_empty())
-            .map(|e| MessageComplet {
-                drapeaux: e.drapeaux,
-                date_interne: e.date_interne,
-                octets: e.brut,
-            }))
+            .map(|e| MessageComplet { drapeaux: e.drapeaux, date_interne: e.date_interne, octets: e.brut }))
     }
 
     /// Ajoute ou retire un drapeau sur des messages du dossier sélectionné.
@@ -592,10 +572,7 @@ impl Client {
             return Ok(());
         }
         let signe = if present { '+' } else { '-' };
-        self.commande(&format!(
-            "UID STORE {} {signe}FLAGS.SILENT ({drapeau})",
-            protocole::ensemble_uid(uids)
-        ))?;
+        self.commande(&format!("UID STORE {} {signe}FLAGS.SILENT ({drapeau})", protocole::ensemble_uid(uids)))?;
         Ok(())
     }
 
@@ -679,9 +656,7 @@ impl Client {
             return Ok(());
         }
         if !self.sait("UIDPLUS") {
-            return Err(Erreur::Refuse(
-                "le serveur ne sait pas purger des messages désignés (UIDPLUS absent)".into(),
-            ));
+            return Err(Erreur::Refuse("le serveur ne sait pas purger des messages désignés (UIDPLUS absent)".into()));
         }
         let ensemble = protocole::ensemble_uid(uids);
         self.commande(&format!("UID STORE {ensemble} +FLAGS.SILENT (\\Deleted)"))?;
@@ -716,22 +691,14 @@ impl Client {
         octets: &[u8],
     ) -> Resultat<Option<u32>> {
         // \Recent est posé par le serveur et ne peut pas l'être par un client.
-        let drapeaux: Vec<&str> = drapeaux
-            .iter()
-            .map(String::as_str)
-            .filter(|d| !d.eq_ignore_ascii_case("\\Recent"))
-            .collect();
+        let drapeaux: Vec<&str> =
+            drapeaux.iter().map(String::as_str).filter(|d| !d.eq_ignore_ascii_case("\\Recent")).collect();
         let date = if date_interne.is_empty() { String::new() } else { format!(" {}", citer(date_interne)?) };
         let chemin = citer(chemin)?;
         self.compteur += 1;
         let etiquette = format!("m{:04}", self.compteur);
         self.flux.write_all(
-            format!(
-                "{etiquette} APPEND {chemin} ({}){date} {{{}}}\r\n",
-                drapeaux.join(" "),
-                octets.len()
-            )
-            .as_bytes(),
+            format!("{etiquette} APPEND {chemin} ({}){date} {{{}}}\r\n", drapeaux.join(" "), octets.len()).as_bytes(),
         )?;
         self.flux.flush()?;
         // Littéral synchronisé : le serveur doit d'abord dire qu'il accepte.
@@ -798,12 +765,7 @@ impl Client {
 
     /// `UID SEARCH` d'un texte et de catégories ; `None` : rien à chercher,
     /// ou un critère qui ne peut rien trouver.
-    fn commande_recherche(
-        &self,
-        texte: &str,
-        categories: &[Vec<String>],
-        champs: Champs,
-    ) -> Resultat<Option<String>> {
+    fn commande_recherche(&self, texte: &str, categories: &[Vec<String>], champs: Champs) -> Resultat<Option<String>> {
         // Les non-lus seuls : ni texte ni catégorie (0.6.45).
         if champs == Champs::NonLus {
             return Ok(Some("UID SEARCH UNSEEN".into()));
@@ -855,10 +817,7 @@ impl Client {
     /// UID des messages du dossier sélectionné portant un `Message-ID` donné :
     /// sert à reprendre un déplacement interrompu sans créer de doublon.
     pub fn chercher_message_id(&mut self, message_id: &str) -> Resultat<Vec<u32>> {
-        let (texte, _) = self.commande(&format!(
-            "UID SEARCH HEADER Message-ID {}",
-            citer(message_id)?
-        ))?;
+        let (texte, _) = self.commande(&format!("UID SEARCH HEADER Message-ID {}", citer(message_id)?))?;
         Ok(protocole::analyser_search(&texte))
     }
 
@@ -987,8 +946,7 @@ impl Client {
     fn commande(&mut self, commande: &str) -> Resultat<(String, Vec<Vec<u8>>)> {
         self.compteur += 1;
         let etiquette = format!("m{:04}", self.compteur);
-        self.flux
-            .write_all(format!("{etiquette} {commande}\r\n").as_bytes())?;
+        self.flux.write_all(format!("{etiquette} {commande}\r\n").as_bytes())?;
         self.flux.flush()?;
         self.echeance = Some(Instant::now() + ECHEANCE_COMMANDE);
         let reponse = self.lire_reponse(&etiquette);
@@ -1037,10 +995,7 @@ impl Client {
             let donnees = self.lire_octets(taille)?;
             let indice = litteraux.len();
             litteraux.push(donnees);
-            ligne = format!(
-                "{}{MARQUEUR}{indice}{MARQUEUR}",
-                &ligne[..ligne.rfind('{').unwrap_or(ligne.len())]
-            );
+            ligne = format!("{}{MARQUEUR}{indice}{MARQUEUR}", &ligne[..ligne.rfind('{').unwrap_or(ligne.len())]);
             ligne.push_str(&self.lire_ligne()?);
         }
         *total = total.saturating_add(ligne.len());
@@ -1186,9 +1141,7 @@ pub(crate) fn configuration_tls() -> Resultat<rustls::ClientConfig> {
 
 /// Établit la connexion TCP, adresse par adresse, avec un délai borné.
 pub(crate) fn joindre(hote: &str, port: u16) -> Resultat<TcpStream> {
-    let adresses = (hote, port)
-        .to_socket_addrs()
-        .map_err(|e| Erreur::Reseau(format!("{hote} : {e}")))?;
+    let adresses = (hote, port).to_socket_addrs().map_err(|e| Erreur::Reseau(format!("{hote} : {e}")))?;
     let mut derniere = Erreur::Reseau(format!("{hote} : aucune adresse"));
     for adresse in adresses {
         match TcpStream::connect_timeout(&adresse, DELAI_CONNEXION) {
@@ -1265,12 +1218,13 @@ fn presentation() -> Resultat<String> {
 /// Valeur admise dans une chaîne entre guillemets : ASCII imprimable, 1 024
 /// octets au plus (RFC 2971 § 3.3).
 fn valeur_id(valeur: &str) -> String {
-    let propre: String = valeur
-        .chars()
-        .map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '?' })
-        .take(1024)
-        .collect();
-    if propre.is_empty() { "?".to_string() } else { propre }
+    let propre: String =
+        valeur.chars().map(|c| if c.is_ascii_graphic() || c == ' ' { c } else { '?' }).take(1024).collect();
+    if propre.is_empty() {
+        "?".to_string()
+    } else {
+        propre
+    }
 }
 
 fn trouver(foin: &[u8], aiguille: &[u8]) -> Option<usize> {
@@ -1439,7 +1393,11 @@ mod tests {
             DOVECOT,
             vec![
                 echange("UID STORE 7 (UNCHANGEDSINCE 120) +FLAGS.SILENT (\\Draft)", "", "OK fait"),
-                echange("UID STORE 8 (UNCHANGEDSINCE 90) +FLAGS.SILENT (\\Draft)", "", "OK [MODIFIED 8] Conditional STORE failed"),
+                echange(
+                    "UID STORE 8 (UNCHANGEDSINCE 90) +FLAGS.SILENT (\\Draft)",
+                    "",
+                    "OK [MODIFIED 8] Conditional STORE failed",
+                ),
             ],
         );
         assert!(client.reserver(7, 120).unwrap());
@@ -1459,7 +1417,11 @@ mod tests {
                      * LIST (\\HasNoChildren) \"/\" \"Archives/2025\"\r\n* LIST (\\HasNoChildren) \"/\" \"Retire\"\r\n",
                     "OK fait",
                 ),
-                echange("STATUS \"INBOX\" (MESSAGES UNSEEN)", "* STATUS \"INBOX\" (MESSAGES 12 UNSEEN 3)\r\n", "OK fait"),
+                echange(
+                    "STATUS \"INBOX\" (MESSAGES UNSEEN)",
+                    "* STATUS \"INBOX\" (MESSAGES 12 UNSEEN 3)\r\n",
+                    "OK fait",
+                ),
                 echange(
                     "STATUS \"Archives/2025\" (MESSAGES UNSEEN)",
                     "* STATUS \"Archives/2025\" (MESSAGES 40 UNSEEN 0)\r\n",
@@ -1504,14 +1466,15 @@ mod tests {
                 echange("UID STORE 4,9 +FLAGS.SILENT (devis)", "", "OK fait"),
             ],
         );
-        assert_eq!(client.lire_metadonnee("Shared/contact@x.fr/INBOX", entree).unwrap().as_deref(), Some(r#"{"version":1}"#));
+        assert_eq!(
+            client.lire_metadonnee("Shared/contact@x.fr/INBOX", entree).unwrap().as_deref(),
+            Some(r#"{"version":1}"#)
+        );
         assert_eq!(client.lire_metadonnee("INBOX", entree).unwrap(), None);
         client.ecrire_metadonnee("INBOX", entree, Some(r#"{"version":1}"#)).unwrap();
         client.ecrire_metadonnee("INBOX", entree, None).unwrap();
-        let criteres = vec![
-            vec!["devis".to_string(), "$label1".to_string(), "x".to_string()],
-            vec!["saisie".to_string()],
-        ];
+        let criteres =
+            vec![vec!["devis".to_string(), "$label1".to_string(), "x".to_string()], vec!["saisie".to_string()]];
         assert_eq!(client.chercher("mars", &criteres).unwrap(), vec![4, 9]);
         // Un nom inconnu, ou un mot-clé invalide, ne trouve rien sans rien demander.
         assert!(client.chercher("mars", &[vec![]]).unwrap().is_empty());
@@ -1522,8 +1485,7 @@ mod tests {
 
     #[test]
     fn reservation_sans_condstore() {
-        let (mut client, _) =
-            session("UIDPLUS", vec![echange("UID STORE 7 +FLAGS.SILENT (\\Draft)", "", "OK fait")]);
+        let (mut client, _) = session("UIDPLUS", vec![echange("UID STORE 7 +FLAGS.SILENT (\\Draft)", "", "OK fait")]);
         assert!(client.reserver(7, 120).unwrap());
     }
 
@@ -1552,10 +1514,7 @@ mod tests {
             vec![echange("UID SEARCH CHARSET UTF-8 TEXT {7 octets}facture", "* SEARCH 4 9\r\n", "OK fait")],
         );
         assert_eq!(client.chercher_texte(" facture  été ").unwrap(), vec![4, 9]);
-        assert_eq!(
-            journal.lock().unwrap()[0],
-            "UID SEARCH CHARSET UTF-8 TEXT {7 octets}facture TEXT {5 octets}été"
-        );
+        assert_eq!(journal.lock().unwrap()[0], "UID SEARCH CHARSET UTF-8 TEXT {7 octets}facture TEXT {5 octets}été");
         // Sans LITERAL+, un mot accentué ne s'écrit pas.
         let (mut client, _) = session(DOVECOT, vec![]);
         assert!(client.chercher_texte("été").is_err());
@@ -1570,7 +1529,10 @@ mod tests {
             vec![echange("UID SEARCH CHARSET UTF-8 OR SUBJECT", "* SEARCH 7\r\n", "OK fait")],
         );
         let toujours = attente(5_000, false, true);
-        assert_eq!(client.chercher_patiemment("pages  Commande", &[], Champs::ObjetExpediteur, toujours).unwrap(), vec![7]);
+        assert_eq!(
+            client.chercher_patiemment("pages  Commande", &[], Champs::ObjetExpediteur, toujours).unwrap(),
+            vec![7]
+        );
         assert_eq!(
             journal.lock().unwrap()[0],
             "UID SEARCH CHARSET UTF-8 OR SUBJECT {5 octets}pages FROM {5 octets}pages \
@@ -1579,7 +1541,10 @@ mod tests {
         // Sans LITERAL+ : entre guillemets.
         let (mut client, journal) =
             session(DOVECOT, vec![echange("UID SEARCH CHARSET UTF-8 OR SUBJECT", "* SEARCH\r\n", "OK fait")]);
-        assert!(client.chercher_patiemment("devis", &[], Champs::ObjetExpediteur, attente(5_000, false, true)).unwrap().is_empty());
+        assert!(client
+            .chercher_patiemment("devis", &[], Champs::ObjetExpediteur, attente(5_000, false, true))
+            .unwrap()
+            .is_empty());
         assert_eq!(journal.lock().unwrap()[0], "UID SEARCH CHARSET UTF-8 OR SUBJECT \"devis\" FROM \"devis\"");
     }
 
@@ -1617,7 +1582,10 @@ mod tests {
         // « Non lus » cochée, champ vide (0.6.45) : `UNSEEN`, sans texte.
         let (mut client, journal) =
             session(DOVECOT, vec![echange("UID SEARCH UNSEEN", "* SEARCH 2 11\r\n", "OK fait")]);
-        assert_eq!(client.chercher_patiemment("", &[], Champs::NonLus, attente(5_000, false, true)).unwrap(), vec![2, 11]);
+        assert_eq!(
+            client.chercher_patiemment("", &[], Champs::NonLus, attente(5_000, false, true)).unwrap(),
+            vec![2, 11]
+        );
         assert_eq!(journal.lock().unwrap()[0], "UID SEARCH UNSEEN");
     }
 
@@ -1687,7 +1655,10 @@ mod tests {
                 echange("NOOP", "", "OK"),
             ],
         );
-        assert_eq!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(5_000, false, true)).unwrap(), vec![3, 8]);
+        assert_eq!(
+            client.chercher_patiemment("devis", &[], Champs::Texte, attente(5_000, false, true)).unwrap(),
+            vec![3, 8]
+        );
         client.noop().unwrap();
         assert_eq!(journal.lock().unwrap().len(), 2);
     }
@@ -1695,12 +1666,16 @@ mod tests {
     #[test]
     fn recherche_patiente_sans_reponse() {
         use crate::simule::lente;
-        let (mut client, _) =
-            session(DOVECOT, vec![lente("UID SEARCH", &[(usize::MAX, "* SEARCH 3\r\n")], "OK")]);
-        assert!(matches!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(30, false, true)), Err(Erreur::Delai)));
-        let (mut client, _) =
-            session(DOVECOT, vec![lente("UID SEARCH", &[(usize::MAX, "* SEARCH 3\r\n")], "OK")]);
-        assert!(matches!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(5_000, false, false)), Err(Erreur::Abandon)));
+        let (mut client, _) = session(DOVECOT, vec![lente("UID SEARCH", &[(usize::MAX, "* SEARCH 3\r\n")], "OK")]);
+        assert!(matches!(
+            client.chercher_patiemment("devis", &[], Champs::Texte, attente(30, false, true)),
+            Err(Erreur::Delai)
+        ));
+        let (mut client, _) = session(DOVECOT, vec![lente("UID SEARCH", &[(usize::MAX, "* SEARCH 3\r\n")], "OK")]);
+        assert!(matches!(
+            client.chercher_patiemment("devis", &[], Champs::Texte, attente(5_000, false, false)),
+            Err(Erreur::Abandon)
+        ));
     }
 
     #[test]
@@ -1722,7 +1697,10 @@ mod tests {
         assert_eq!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(150, true, true)).unwrap(), vec![5]);
         // Sans prolongation, la même réponse arrive trop tard.
         let (mut client, _) = session(DOVECOT, vec![lente("UID SEARCH", &morceaux, "OK Search completed")]);
-        assert!(matches!(client.chercher_patiemment("devis", &[], Champs::Texte, attente(150, false, true)), Err(Erreur::Delai)));
+        assert!(matches!(
+            client.chercher_patiemment("devis", &[], Champs::Texte, attente(150, false, true)),
+            Err(Erreur::Delai)
+        ));
     }
 
     #[test]

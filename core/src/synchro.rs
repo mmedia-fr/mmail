@@ -22,10 +22,10 @@
 use std::collections::HashSet;
 
 use crate::activite::{self, Tache};
+use crate::categories::{self, Catalogue, Changement};
 use crate::imap::{self, Client};
 use crate::index::ligne_index;
 use crate::magasin::{self, Magasin, MessageLocal};
-use crate::categories::{self, Catalogue, Changement};
 use crate::protocole::{
     adresses_partagees, boites_partagees, chemin_apres_renommage, dans_espace_partage, ensemble_uid, EtatDossier,
 };
@@ -198,18 +198,11 @@ pub fn changer_catalogue(
 
 /// Sélectionne un dossier et met son index à jour. Le dossier reste
 /// sélectionné : c'est sur lui que portent ensuite lectures et marquages.
-pub fn synchroniser(
-    client: &mut Client,
-    magasin: &Magasin,
-    compte: i64,
-    chemin: &str,
-) -> Result<Bilan, Echec> {
+pub fn synchroniser(client: &mut Client, magasin: &Magasin, compte: i64, chemin: &str) -> Result<Bilan, Echec> {
     let id = magasin.dossier_id(compte, chemin)?;
     // Ce que dit la barre d'état (0.6.22) : compte, dossier, en-têtes lus.
     let _activite = activite::commencer(compte, Tache::Messages, chemin, 0, 0);
-    let local = magasin
-        .dossier(id)?
-        .ok_or_else(|| magasin::Erreur(format!("dossier inconnu : {chemin}")))?;
+    let local = magasin.dossier(id)?.ok_or_else(|| magasin::Erreur(format!("dossier inconnu : {chemin}")))?;
     let reprise = (local.uid_validity != 0).then_some((local.uid_validity, local.highest_mod_seq));
     let selection = client.selectionner(chemin, reprise)?;
     let etat = selection.etat.clone();
@@ -222,10 +215,7 @@ pub fn synchroniser(
         // une coupure en cours de lecture laisse un état dont la visite
         // suivante repart par la réconciliation, qui ne relit que les messages
         // encore absents — au lieu de tout recommencer.
-        magasin.poser_etat(
-            id,
-            &EtatDossier { uid_validity: etat.uid_validity, ..Default::default() },
-        )?;
+        magasin.poser_etat(id, &EtatDossier { uid_validity: etat.uid_validity, ..Default::default() })?;
         let (nouveaux, retires, _) = reconcilier(client, magasin, compte, id, &etat, true)?;
         bilan.complet = true;
         bilan.reconstruit = true;
@@ -265,12 +255,8 @@ pub fn synchroniser(
 fn lire_depuis(client: &mut Client, magasin: &Magasin, id: i64, depuis: u32) -> Result<usize, Echec> {
     // « n:* » rend au moins le dernier message, même si son UID est inférieur
     // à n (RFC 3501 § 6.4.8) : on filtre.
-    let lignes: Vec<MessageLocal> = client
-        .entetes(&format!("{depuis}:*"))?
-        .iter()
-        .filter(|e| e.uid >= depuis)
-        .map(ligne_index)
-        .collect();
+    let lignes: Vec<MessageLocal> =
+        client.entetes(&format!("{depuis}:*"))?.iter().filter(|e| e.uid >= depuis).map(ligne_index).collect();
     magasin.poser_messages(id, &lignes)?;
     Ok(lignes.len())
 }
@@ -305,11 +291,8 @@ fn reconcilier(
     magasin.retirer(id, &perimes)?;
     let drapeaux = magasin.poser_drapeaux(id, &serveur)?;
 
-    let mut manquants: Vec<u32> = if tout_relire {
-        presents.iter().copied().collect()
-    } else {
-        presents.difference(&connus).copied().collect()
-    };
+    let mut manquants: Vec<u32> =
+        if tout_relire { presents.iter().copied().collect() } else { presents.difference(&connus).copied().collect() };
     // UID décroissants : les messages récents apparaissent d'abord.
     manquants.sort_unstable_by(|a, b| b.cmp(a));
     let mut nouveaux = 0;
@@ -317,8 +300,7 @@ fn reconcilier(
     // Par paquets : une commande par millier d'UID reste de taille raisonnable
     // même quand les UID sont épars.
     for paquet in manquants.chunks(1000) {
-        let lignes: Vec<MessageLocal> =
-            client.entetes(&ensemble_uid(paquet))?.iter().map(ligne_index).collect();
+        let lignes: Vec<MessageLocal> = client.entetes(&ensemble_uid(paquet))?.iter().map(ligne_index).collect();
         nouveaux += lignes.len();
         magasin.poser_messages(id, &lignes)?;
         activite::avancer(compte, nouveaux as u64, 0);
@@ -342,8 +324,7 @@ pub fn completer(magasin: &Magasin, client: &mut Client, id: i64, uids: &[u32], 
     manquants.truncate(limite);
     let mut ajoutes = 0;
     for paquet in manquants.chunks(1000) {
-        let lignes: Vec<MessageLocal> =
-            client.entetes(&ensemble_uid(paquet))?.iter().map(ligne_index).collect();
+        let lignes: Vec<MessageLocal> = client.entetes(&ensemble_uid(paquet))?.iter().map(ligne_index).collect();
         ajoutes += lignes.len();
         magasin.poser_messages(id, &lignes)?;
     }
@@ -448,8 +429,11 @@ mod tests {
             .map(|uid| MessageLocal { uid, horodatage: uid as i64, sujet: format!("m{uid}"), ..Default::default() })
             .collect();
         m.poser_messages(id, &lignes).unwrap();
-        m.poser_etat(id, &EtatDossier { messages: 3, uid_validity: 1, uid_next: 4, highest_mod_seq: 10, ..Default::default() })
-            .unwrap();
+        m.poser_etat(
+            id,
+            &EtatDossier { messages: 3, uid_validity: 1, uid_next: 4, highest_mod_seq: 10, ..Default::default() },
+        )
+        .unwrap();
         (m, compte, id)
     }
 
@@ -515,7 +499,11 @@ mod tests {
         let (m, _, id) = index_connu();
         let (mut client, journal) = session(
             DOVECOT,
-            vec![echange("UID FETCH 6:7 (UID FLAGS INTERNALDATE", &[fetch_entete(2, 7), fetch_entete(1, 6)].concat(), "OK")],
+            vec![echange(
+                "UID FETCH 6:7 (UID FLAGS INTERNALDATE",
+                &[fetch_entete(2, 7), fetch_entete(1, 6)].concat(),
+                "OK",
+            )],
         );
         let ajoutes = completer(&m, &mut client, id, &[2, 5, 6, 7], 2).unwrap();
         assert_eq!(ajoutes, 2);
@@ -570,10 +558,8 @@ mod tests {
         // Une recherche a rangé UID 3 dans un dossier jamais ouvert ; la
         // première visite relit tout, sans doublon ni perte.
         let (m, compte, id) = index_vierge();
-        let (mut client, _) = session(
-            DOVECOT,
-            vec![echange("UID FETCH 3 (UID FLAGS INTERNALDATE", &fetch_entete(1, 3), "OK")],
-        );
+        let (mut client, _) =
+            session(DOVECOT, vec![echange("UID FETCH 3 (UID FLAGS INTERNALDATE", &fetch_entete(1, 3), "OK")]);
         assert_eq!(completer(&m, &mut client, id, &[3], 500).unwrap(), 1);
         let (mut client, _) = session(
             DOVECOT,
@@ -584,7 +570,11 @@ mod tests {
                     "* 1 FETCH (UID 1 FLAGS ())\r\n* 2 FETCH (UID 2 FLAGS (\\Seen))\r\n* 3 FETCH (UID 3 FLAGS ())\r\n",
                     "OK",
                 ),
-                echange("UID FETCH 1:3 (UID FLAGS INTERNALDATE", &[fetch_entete(3, 3), fetch_entete(2, 2), fetch_entete(1, 1)].concat(), "OK"),
+                echange(
+                    "UID FETCH 1:3 (UID FLAGS INTERNALDATE",
+                    &[fetch_entete(3, 3), fetch_entete(2, 2), fetch_entete(1, 1)].concat(),
+                    "OK",
+                ),
             ],
         );
         let bilan = synchroniser(&mut client, &m, compte, "INBOX").unwrap();
@@ -595,7 +585,8 @@ mod tests {
         assert_eq!(m.dossier(id).unwrap().unwrap().uid_validity, 7);
     }
 
-    const SELECT_NEUF: &str = "* 3 EXISTS\r\n* OK [UIDVALIDITY 7] v\r\n* OK [UIDNEXT 4] n\r\n* OK [HIGHESTMODSEQ 5] m\r\n";
+    const SELECT_NEUF: &str =
+        "* 3 EXISTS\r\n* OK [UIDVALIDITY 7] v\r\n* OK [UIDNEXT 4] n\r\n* OK [HIGHESTMODSEQ 5] m\r\n";
 
     #[test]
     fn premiere_visite_par_la_reconciliation() {
@@ -609,7 +600,11 @@ mod tests {
                     "* 1 FETCH (UID 1 FLAGS ())\r\n* 2 FETCH (UID 2 FLAGS (\\Seen))\r\n* 3 FETCH (UID 3 FLAGS ())\r\n",
                     "OK",
                 ),
-                echange("UID FETCH 1:3 (UID FLAGS INTERNALDATE", &[fetch_entete(3, 3), fetch_entete(2, 2), fetch_entete(1, 1)].concat(), "OK"),
+                echange(
+                    "UID FETCH 1:3 (UID FLAGS INTERNALDATE",
+                    &[fetch_entete(3, 3), fetch_entete(2, 2), fetch_entete(1, 1)].concat(),
+                    "OK",
+                ),
             ],
         );
         let bilan = synchroniser(&mut client, &m, compte, "INBOX").unwrap();
@@ -631,7 +626,11 @@ mod tests {
             DOVECOT,
             vec![
                 echange("SELECT \"INBOX\"", SELECT_NEUF, "OK [READ-WRITE] fait"),
-                echange("UID FETCH 1:* (UID FLAGS)", "* 1 FETCH (UID 1 FLAGS ())\r\n* 2 FETCH (UID 2 FLAGS ())\r\n* 3 FETCH (UID 3 FLAGS ())\r\n", "OK"),
+                echange(
+                    "UID FETCH 1:* (UID FLAGS)",
+                    "* 1 FETCH (UID 1 FLAGS ())\r\n* 2 FETCH (UID 2 FLAGS ())\r\n* 3 FETCH (UID 3 FLAGS ())\r\n",
+                    "OK",
+                ),
                 echange("UID FETCH 1:3", "", "NO [UNAVAILABLE] coupure"),
             ],
         );
@@ -647,8 +646,16 @@ mod tests {
             DOVECOT,
             vec![
                 echange("SELECT \"INBOX\"", SELECT_NEUF, "OK [READ-WRITE] fait"),
-                echange("UID FETCH 1:* (UID FLAGS)", "* 1 FETCH (UID 1 FLAGS ())\r\n* 2 FETCH (UID 2 FLAGS ())\r\n* 3 FETCH (UID 3 FLAGS ())\r\n", "OK"),
-                echange("UID FETCH 1:2 (UID FLAGS INTERNALDATE", &[fetch_entete(2, 2), fetch_entete(1, 1)].concat(), "OK"),
+                echange(
+                    "UID FETCH 1:* (UID FLAGS)",
+                    "* 1 FETCH (UID 1 FLAGS ())\r\n* 2 FETCH (UID 2 FLAGS ())\r\n* 3 FETCH (UID 3 FLAGS ())\r\n",
+                    "OK",
+                ),
+                echange(
+                    "UID FETCH 1:2 (UID FLAGS INTERNALDATE",
+                    &[fetch_entete(2, 2), fetch_entete(1, 1)].concat(),
+                    "OK",
+                ),
             ],
         );
         let bilan = synchroniser(&mut client, &m, compte, "INBOX").unwrap();

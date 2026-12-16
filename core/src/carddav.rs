@@ -109,9 +109,8 @@ pub fn lire_carnets(xml: &str) -> Vec<CarnetDistant> {
                 // SOGo, que l'on ne modifie pas — elle se dit pourtant « all ».
                 annuaire = p.children().any(|t| est(&t, CARDDAV, "directory"));
             } else if est(&p, DAV, "current-user-privilege-set") {
-                carnet.ecriture = p.descendants().any(|d| {
-                    ["write", "write-content", "bind", "all"].iter().any(|n| est(&d, DAV, n))
-                });
+                carnet.ecriture =
+                    p.descendants().any(|d| ["write", "write-content", "bind", "all"].iter().any(|n| est(&d, DAV, n)));
             }
         }
         if est_carnet {
@@ -200,8 +199,11 @@ pub fn lire_vcard(texte: &str) -> Contact {
                 nom_structure = format!("{prenom} {nom}").trim().to_string();
             }
             "ORG" => {
-                contact.organisation =
-                    crate::fiche::composantes(valeur).into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")
+                contact.organisation = crate::fiche::composantes(valeur)
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             }
             "EMAIL" => {
                 let a = desechapper(valeur.trim_start_matches("mailto:"));
@@ -276,7 +278,14 @@ pub struct Bilan {
 
 /// Synchronise les carnets d'adresses d'un compte avec l'index. `insister` :
 /// à la demande de l'utilisateur, la découverte est retentée sans attendre.
-pub fn synchroniser(magasin: &Magasin, compte: i64, hote: &str, dav: &impl Dav, maintenant: i64, insister: bool) -> Resultat<Bilan> {
+pub fn synchroniser(
+    magasin: &Magasin,
+    compte: i64,
+    hote: &str,
+    dav: &impl Dav,
+    maintenant: i64,
+    insister: bool,
+) -> Resultat<Bilan> {
     let mut bilan = Bilan::default();
     let (mut collection, essai) = magasin.carddav(compte).map_err(index)?;
     if collection.is_empty() {
@@ -315,7 +324,8 @@ pub fn synchroniser(magasin: &Magasin, compte: i64, hote: &str, dav: &impl Dav, 
             Some(c)
         })
         .collect();
-    let descriptions: Vec<(String, String, bool)> = distants.iter().map(|c| (c.href.clone(), c.nom.clone(), c.ecriture)).collect();
+    let descriptions: Vec<(String, String, bool)> =
+        distants.iter().map(|c| (c.href.clone(), c.nom.clone(), c.ecriture)).collect();
     bilan.change |= magasin.poser_carnets(compte, &descriptions).map_err(index)?;
     bilan.carnets = distants.len();
     let locaux = magasin.carnets(compte).map_err(index)?;
@@ -440,7 +450,8 @@ mod tests {
         assert!(m.poser_carnets(compte, &carnets).unwrap());
         assert!(!m.poser_carnets(compte, &carnets).unwrap());
         let (id, _, _) = m.carnets(compte).unwrap()[0].clone();
-        let marie = lire_vcard("BEGIN:VCARD\nFN:Marie Dupont\nORG:Martinet\nEMAIL:marie@martinet.test\nTEL:0612\nEND:VCARD");
+        let marie =
+            lire_vcard("BEGIN:VCARD\nFN:Marie Dupont\nORG:Martinet\nEMAIL:marie@martinet.test\nTEL:0612\nEND:VCARD");
         m.poser_contacts(id, &[("a.vcf".into(), "\"1\"".into(), marie, "BEGIN:VCARD".into())]).unwrap();
         assert_eq!(m.etags_contacts(id).unwrap().get("a.vcf").map(String::as_str), Some("\"1\""));
         let trouves = m.fiches_contacts("martin", 10).unwrap();
@@ -472,7 +483,12 @@ mod tests {
         assert!(!carnets[2].ecriture && carnets[1].ecriture);
         assert_eq!(
             carnets[0],
-            CarnetDistant { href: "/SOGo/dav/u/Contacts/personal/".into(), nom: "Carnet personnel".into(), ctag: "42".into(), ecriture: true }
+            CarnetDistant {
+                href: "/SOGo/dav/u/Contacts/personal/".into(),
+                nom: "Carnet personnel".into(),
+                ctag: "42".into(),
+                ecriture: true
+            }
         );
         assert_eq!(carnets[1].nom, "collected");
         let fiches = r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
@@ -528,7 +544,10 @@ mod essais_ecriture {
     }
 
     fn multistatus(r: &[String]) -> String {
-        format!(r#"<?xml version="1.0"?><D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav" xmlns:A="http://calendarserver.org/ns/">{}</D:multistatus>"#, r.join(""))
+        format!(
+            r#"<?xml version="1.0"?><D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav" xmlns:A="http://calendarserver.org/ns/">{}</D:multistatus>"#,
+            r.join("")
+        )
     }
 
     fn propriete(href: &str, prop: &str) -> String {
@@ -559,7 +578,11 @@ mod essais_ecriture {
             let carnets = self.carnets.borrow();
             if profondeur == "0" {
                 return match carnets.values().find_map(|(_, f)| f.get(c)) {
-                    Some((etag, _)) => reponse(207, multistatus(&[propriete(c, &format!("<D:getetag>{}</D:getetag>", xml(etag)))]), None),
+                    Some((etag, _)) => reponse(
+                        207,
+                        multistatus(&[propriete(c, &format!("<D:getetag>{}</D:getetag>", xml(etag)))]),
+                        None,
+                    ),
                     None => reponse(404, String::new(), None),
                 };
             }
@@ -580,8 +603,11 @@ mod essais_ecriture {
                     reponse(207, multistatus(&r), None)
                 }
                 ("PROPFIND", carnet) if carnets.contains_key(carnet) => {
-                    let r: Vec<String> =
-                        carnets[carnet].1.iter().map(|(h, (e, _))| propriete(h, &format!("<D:getetag>{}</D:getetag>", xml(e)))).collect();
+                    let r: Vec<String> = carnets[carnet]
+                        .1
+                        .iter()
+                        .map(|(h, (e, _))| propriete(h, &format!("<D:getetag>{}</D:getetag>", xml(e))))
+                        .collect();
                     reponse(207, multistatus(&r), None)
                 }
                 ("REPORT", carnet) if carnets.contains_key(carnet) => {
@@ -591,7 +617,16 @@ mod essais_ecriture {
                         .filter(|n| est(n, DAV, "href"))
                         .filter_map(|n| n.text())
                         .filter_map(|h| carnets[carnet].1.get(h).map(|(e, v)| (h, e, v)))
-                        .map(|(h, e, v)| propriete(h, &format!("<D:getetag>{}</D:getetag><C:address-data>{}</C:address-data>", xml(e), xml(v))))
+                        .map(|(h, e, v)| {
+                            propriete(
+                                h,
+                                &format!(
+                                    "<D:getetag>{}</D:getetag><C:address-data>{}</C:address-data>",
+                                    xml(e),
+                                    xml(v)
+                                ),
+                            )
+                        })
                         .collect();
                     reponse(207, multistatus(&r), None)
                 }
@@ -599,7 +634,14 @@ mod essais_ecriture {
             }
         }
 
-        fn ecrire(&self, methode: &str, url: &str, type_contenu: &str, corps: &str, condition: Condition) -> Resultat<Reponse> {
+        fn ecrire(
+            &self,
+            methode: &str,
+            url: &str,
+            type_contenu: &str,
+            corps: &str,
+            condition: Condition,
+        ) -> Resultat<Reponse> {
             assert_eq!(type_contenu, TYPE_VCARD);
             let c = chemin(url).to_string();
             let etag = self.etag();
@@ -651,7 +693,11 @@ mod essais_ecriture {
         let saisie = crate::fiche::Fiche {
             prenom: "Marie".into(),
             nom: "Dupont".into(),
-            courriels: vec![crate::fiche::Coordonnee { genre: "travail".into(), valeur: "marie@exemple.fr".into(), cle: None }],
+            courriels: vec![crate::fiche::Coordonnee {
+                genre: "travail".into(),
+                valeur: "marie@exemple.fr".into(),
+                cle: None,
+            }],
             ..Default::default()
         };
         let maintenant = chrono::Utc::now();
@@ -677,7 +723,10 @@ mod essais_ecriture {
         assert!(deposer(&serveur, &url, &v2, Some(&index.etag)).is_ok());
         let e = deposer(&serveur, &url, &v2, Some(&index.etag)).unwrap_err();
         assert!(matches!(&e, Erreur::Refuse(m) if m == CONFLIT), "{e}");
-        assert!(retirer(&serveur, &format!("https://h{PERSO}"), &url, &index.etag).is_err(), "retrait d'une version dépassée");
+        assert!(
+            retirer(&serveur, &format!("https://h{PERSO}"), &url, &index.etag).is_err(),
+            "retrait d'une version dépassée"
+        );
         assert_eq!(synchro().lus, 1);
         let index = m.fiche_contact(index.id).unwrap().unwrap();
         assert!(index.vcard.contains("ORG:Exemple SA"));

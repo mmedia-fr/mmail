@@ -277,10 +277,8 @@ fn fichiers_de(dossier: &Path, liste: &mut Vec<PathBuf>) {
 /// enregistre en remplaçant le fichier (fichier temporaire renommé) lui en
 /// donne une neuve, égale à sa date de modification — constaté au banc.
 fn copie_ancienne_intacte(dossier: &Path, fichier: &Path) -> bool {
-    match (
-        std::fs::metadata(dossier).and_then(|m| m.created()),
-        std::fs::metadata(fichier).and_then(|m| m.modified()),
-    ) {
+    match (std::fs::metadata(dossier).and_then(|m| m.created()), std::fs::metadata(fichier).and_then(|m| m.modified()))
+    {
         (Ok(cree), Ok(modifie)) => {
             let ecart = modifie.duration_since(cree).or_else(|e| Ok::<_, ()>(e.duration())).unwrap_or_default();
             ecart <= ECART_COPIE

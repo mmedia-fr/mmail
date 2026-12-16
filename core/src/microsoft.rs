@@ -30,9 +30,9 @@ use std::time::Duration;
 use crate::http::{self, Demande};
 #[cfg(test)]
 use crate::imap::Erreur;
-use crate::oauth::{encoder, Fournisseur};
 #[cfg(test)]
 use crate::oauth::{base64url, defi_de, parametres, verrouiller};
+use crate::oauth::{encoder, Fournisseur};
 #[cfg(test)]
 use std::io::{Read, Write};
 #[cfg(test)]
@@ -117,7 +117,8 @@ const PORTEE_CODE: &str = "offline_access openid email https://outlook.office.co
 /// autorisation nouvelle à part) : la connexion d'un compte n'en dépend pas,
 /// et un refus n'éteint que cette fonction.
 pub const PORTEE_REGLAGES: &str = "offline_access https://graph.microsoft.com/MailboxSettings.ReadWrite";
-const PORTEE_AUTORISATION_REGLAGES: &str = "offline_access openid https://graph.microsoft.com/MailboxSettings.ReadWrite";
+const PORTEE_AUTORISATION_REGLAGES: &str =
+    "offline_access openid https://graph.microsoft.com/MailboxSettings.ReadWrite";
 
 /// Agendas (0.9.0) : lus par Graph (`agenda`), Exchange Online n'offrant pas
 /// CalDAV. Demandé à part, comme les réglages, depuis l'agenda : sans lui, un
@@ -186,17 +187,27 @@ pub fn disponible() -> bool {
 /// jeton de rafraîchissement (`memorisee`, cf. `du_coffre`) ; aucune — compte
 /// connecté avant la 0.6.19 — c'est l'ancienne inscription.
 pub fn client_du_compte(memorisee: &str) -> String {
-    if let Some(v) = std::env::var("MMAIL_MICROSOFT_CLIENT_ID").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+    if let Some(v) =
+        std::env::var("MMAIL_MICROSOFT_CLIENT_ID").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    {
         return v;
     }
-    if memorisee.is_empty() { MICROSOFT_CLIENT_ID_AVANT.to_string() } else { memorisee.to_string() }
+    if memorisee.is_empty() {
+        MICROSOFT_CLIENT_ID_AVANT.to_string()
+    } else {
+        memorisee.to_string()
+    }
 }
 
 /// Ce que le coffre garde d'un compte Microsoft : l'application, une espace,
 /// le jeton de rafraîchissement — un jeton ne vaut que pour l'application qui
 /// l'a délivré, et aucun ne contient d'espace.
 pub fn pour_le_coffre(client: &str, rafraichissement: &str) -> String {
-    if client.is_empty() { rafraichissement.to_string() } else { format!("{client} {rafraichissement}") }
+    if client.is_empty() {
+        rafraichissement.to_string()
+    } else {
+        format!("{client} {rafraichissement}")
+    }
 }
 
 /// L'inverse de `pour_le_coffre` : (application, jeton). Un jeton seul, écrit
@@ -212,7 +223,8 @@ pub fn du_coffre(texte: &str) -> (String, String) {
 /// Forme d'un identifiant d'application Entra : un GUID.
 fn est_identifiant(texte: &str) -> bool {
     let groupes: Vec<&str> = texte.split('-').collect();
-    groupes.iter().map(|g| g.len()).eq([8, 4, 4, 4, 12]) && groupes.iter().all(|g| g.chars().all(|c| c.is_ascii_hexdigit()))
+    groupes.iter().map(|g| g.len()).eq([8, 4, 4, 4, 12])
+        && groupes.iter().all(|g| g.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// Lien que l'administrateur d'une organisation ouvre une fois : MMail est
@@ -246,7 +258,15 @@ pub fn url_autorisation_contacts(client: &str, redirection: &str, defi: &str, et
     url_autorisation_de(client, redirection, defi, etat, adresse, PORTEE_AUTORISATION_CONTACTS, "")
 }
 
-fn url_autorisation_de(client: &str, redirection: &str, defi: &str, etat: &str, indice: &str, portee: &str, invite: &str) -> String {
+fn url_autorisation_de(
+    client: &str,
+    redirection: &str,
+    defi: &str,
+    etat: &str,
+    indice: &str,
+    portee: &str,
+    invite: &str,
+) -> String {
     let mut url = format!(
         "{}/authorize?client_id={}&response_type=code&redirect_uri={}&response_mode=query\
          &scope={}&state={}&code_challenge={}&code_challenge_method=S256{invite}",
@@ -265,23 +285,47 @@ fn url_autorisation_de(client: &str, redirection: &str, defi: &str, etat: &str, 
 
 /// Échange le code reçu par l'écoute locale contre les premiers jetons.
 /// `adresse` : celle de la connexion, pour le même point d'entrée.
-pub fn echanger_code(client: &str, code: &str, verificateur: &str, redirection: &str, adresse: &str) -> Result<ReponseJeton, ErreurOAuth> {
+pub fn echanger_code(
+    client: &str,
+    code: &str,
+    verificateur: &str,
+    redirection: &str,
+    adresse: &str,
+) -> Result<ReponseJeton, ErreurOAuth> {
     echanger_code_pour(client, code, verificateur, redirection, adresse, PORTEE_CODE)
 }
 
 /// Comme `echanger_code`, pour le jeton de lecture des réglages
 /// (`PORTEE_REGLAGES`), après l'autorisation demandée à part.
-pub fn echanger_code_reglages(client: &str, code: &str, verificateur: &str, redirection: &str, adresse: &str) -> Result<ReponseJeton, ErreurOAuth> {
+pub fn echanger_code_reglages(
+    client: &str,
+    code: &str,
+    verificateur: &str,
+    redirection: &str,
+    adresse: &str,
+) -> Result<ReponseJeton, ErreurOAuth> {
     echanger_code_pour(client, code, verificateur, redirection, adresse, PORTEE_REGLAGES)
 }
 
 /// Comme `echanger_code`, pour le jeton des agendas (`PORTEE_AGENDA`).
-pub fn echanger_code_agenda(client: &str, code: &str, verificateur: &str, redirection: &str, adresse: &str) -> Result<ReponseJeton, ErreurOAuth> {
+pub fn echanger_code_agenda(
+    client: &str,
+    code: &str,
+    verificateur: &str,
+    redirection: &str,
+    adresse: &str,
+) -> Result<ReponseJeton, ErreurOAuth> {
     echanger_code_pour(client, code, verificateur, redirection, adresse, PORTEE_AGENDA)
 }
 
 /// Comme `echanger_code`, pour le jeton des contacts (`PORTEE_CONTACTS`).
-pub fn echanger_code_contacts(client: &str, code: &str, verificateur: &str, redirection: &str, adresse: &str) -> Result<ReponseJeton, ErreurOAuth> {
+pub fn echanger_code_contacts(
+    client: &str,
+    code: &str,
+    verificateur: &str,
+    redirection: &str,
+    adresse: &str,
+) -> Result<ReponseJeton, ErreurOAuth> {
     echanger_code_pour(client, code, verificateur, redirection, adresse, PORTEE_CONTACTS)
 }
 
@@ -293,14 +337,17 @@ fn echanger_code_pour(
     adresse: &str,
     portee: &str,
 ) -> Result<ReponseJeton, ErreurOAuth> {
-    crate::oauth::demander_jeton(&format!("{}/token", autorite(adresse)), &format!(
-        "client_id={}&grant_type=authorization_code&code={}&redirect_uri={}&code_verifier={}&scope={}",
-        encoder(client),
-        encoder(code),
-        encoder(redirection),
-        encoder(verificateur),
-        encoder(portee),
-    ))
+    crate::oauth::demander_jeton(
+        &format!("{}/token", autorite(adresse)),
+        &format!(
+            "client_id={}&grant_type=authorization_code&code={}&redirect_uri={}&code_verifier={}&scope={}",
+            encoder(client),
+            encoder(code),
+            encoder(redirection),
+            encoder(verificateur),
+            encoder(portee),
+        ),
+    )
 }
 
 /// Jeton d'accès à une ressource (`PORTEE_IMAP`, `PORTEE_ENVOI`), par le jeton
@@ -386,12 +433,10 @@ fn completer(
             .map(|a| a.trim().to_lowercase())
             .collect()
     };
-    let presents: Vec<String> = ["toRecipients", "ccRecipients", "bccRecipients"].iter().flat_map(|c| liste(c)).collect();
-    let manquants: Vec<String> = destinataires
-        .iter()
-        .map(|d| d.trim().to_lowercase())
-        .filter(|d| !presents.contains(d))
-        .collect();
+    let presents: Vec<String> =
+        ["toRecipients", "ccRecipients", "bccRecipients"].iter().flat_map(|c| liste(c)).collect();
+    let manquants: Vec<String> =
+        destinataires.iter().map(|d| d.trim().to_lowercase()).filter(|d| !presents.contains(d)).collect();
     if !manquants.is_empty() {
         let cci: Vec<serde_json::Value> = liste("bccRecipients")
             .into_iter()
@@ -430,7 +475,15 @@ fn joindre(t: &mut Transport, jeton: &str, brouillon: &str, p: &Piece) -> Result
         }
     })
     .to_string();
-    let r = appeler(t, jeton, "POST", &format!("{pieces}/createUploadSession"), "application/json", corps.as_bytes(), REPONSE_MAX)?;
+    let r = appeler(
+        t,
+        jeton,
+        "POST",
+        &format!("{pieces}/createUploadSession"),
+        "application/json",
+        corps.as_bytes(),
+        REPONSE_MAX,
+    )?;
     let session = reponse_json(&r)?;
     let depot = session
         .get("uploadUrl")
@@ -666,9 +719,22 @@ fn dossier_graph_par(t: &mut Transport, jeton: &str, chemin: &str, separateur: &
         // identifiant : c'est lui que les messages portent dans
         // `parentFolderId`, auquel `poser_categorie` les compare.
         if i == 0 && nom.eq_ignore_ascii_case("INBOX") {
-            let dossier = reponse_json(&appeler(t, jeton, "GET", &format!("{GRAPH}/mailFolders/inbox?$select=id"), "", b"", REPONSE_MAX)?)?;
+            let dossier = reponse_json(&appeler(
+                t,
+                jeton,
+                "GET",
+                &format!("{GRAPH}/mailFolders/inbox?$select=id"),
+                "",
+                b"",
+                REPONSE_MAX,
+            )?)?;
             let id = dossier.get("id").and_then(|v| v.as_str()).filter(|v| !v.is_empty());
-            parent = Some(id.ok_or_else(|| ErreurOAuth::refus("DossierInconnu", "boîte de réception sans identifiant dans Graph"))?.to_string());
+            parent = Some(
+                id.ok_or_else(|| {
+                    ErreurOAuth::refus("DossierInconnu", "boîte de réception sans identifiant dans Graph")
+                })?
+                .to_string(),
+            );
             continue;
         }
         let url = match &parent {
@@ -680,14 +746,22 @@ fn dossier_graph_par(t: &mut Transport, jeton: &str, chemin: &str, separateur: &
         while let (Some(url), None) = (suivante.take(), trouve.as_ref()) {
             let page = reponse_json(&appeler(t, jeton, "GET", &url, "", b"", REPONSE_MAX)?)?;
             trouve = page.get("value").and_then(|v| v.as_array()).and_then(|l| {
-                l.iter().find(|f| f.get("displayName").and_then(|n| n.as_str()).is_some_and(|n| n.eq_ignore_ascii_case(nom)))
+                l.iter()
+                    .find(|f| {
+                        f.get("displayName").and_then(|n| n.as_str()).is_some_and(|n| n.eq_ignore_ascii_case(nom))
+                    })
                     .and_then(|f| f.get("id").and_then(|v| v.as_str()).map(str::to_string))
             });
             suivante = page.get("@odata.nextLink").and_then(|v| v.as_str()).map(str::to_string);
         }
         match trouve {
             Some(id) => parent = Some(id),
-            None => return Err(ErreurOAuth::refus("DossierInconnu", &format!("dossier « {chemin} » introuvable dans Graph"))),
+            None => {
+                return Err(ErreurOAuth::refus(
+                    "DossierInconnu",
+                    &format!("dossier « {chemin} » introuvable dans Graph"),
+                ))
+            }
         }
     }
     parent.ok_or_else(|| ErreurOAuth::refus("DossierInconnu", "chemin vide"))
@@ -705,7 +779,11 @@ const PAGES_DELTA: usize = 20;
 /// vus — un message sans catégorie en rend une liste vide, pour effacer celles
 /// qu'il avait — et le lien du prochain passage. Un lien périmé
 /// (`SyncStateNotFound`, HTTP 410) fait repartir de zéro.
-pub fn categories_delta(jeton: &str, dossier: &str, lien: &str) -> Result<(Vec<(String, Vec<String>)>, String), ErreurOAuth> {
+pub fn categories_delta(
+    jeton: &str,
+    dossier: &str,
+    lien: &str,
+) -> Result<(Vec<(String, Vec<String>)>, String), ErreurOAuth> {
     categories_delta_par(&mut |d: &Demande| http::envoyer(d), jeton, dossier, lien)
 }
 
@@ -715,12 +793,14 @@ fn categories_delta_par(
     dossier: &str,
     lien: &str,
 ) -> Result<(Vec<(String, Vec<String>)>, String), ErreurOAuth> {
-    let depart = format!("{GRAPH}/mailFolders/{}/messages/delta?$select=internetMessageId,categories", encoder(dossier));
+    let depart =
+        format!("{GRAPH}/mailFolders/{}/messages/delta?$select=internetMessageId,categories", encoder(dossier));
     let mut url = if lien.is_empty() { depart.clone() } else { lien.to_string() };
     let mut vus = Vec::new();
     let mut repris = lien.is_empty();
     for _ in 0..PAGES_DELTA {
-        let r = appeler_avec(t, jeton, "GET", &url, "", b"", REPONSE_MAX, &[("Prefer", "odata.maxpagesize=200".into())])?;
+        let r =
+            appeler_avec(t, jeton, "GET", &url, "", b"", REPONSE_MAX, &[("Prefer", "odata.maxpagesize=200".into())])?;
         if !repris && (r.statut == 410 || lien_perime(&r)) {
             repris = true;
             vus.clear();
@@ -732,7 +812,9 @@ fn categories_delta_par(
             if m.get("@removed").is_some() {
                 continue;
             }
-            let Some(id) = m.get("internetMessageId").and_then(|v| v.as_str()).map(sans_chevrons).filter(|v| !v.is_empty()) else {
+            let Some(id) =
+                m.get("internetMessageId").and_then(|v| v.as_str()).map(sans_chevrons).filter(|v| !v.is_empty())
+            else {
                 continue;
             };
             let noms = m
@@ -843,7 +925,12 @@ fn terme_kql(mot: &str) -> String {
 
 /// Cherche `requete` (KQL, cf. `requete_recherche`) dans le dossier Graph
 /// `dossier`, ou dans toute la boîte : `limite` messages au plus.
-pub fn chercher(jeton: &str, dossier: Option<&str>, requete: &str, limite: usize) -> Result<Vec<TrouveGraph>, ErreurOAuth> {
+pub fn chercher(
+    jeton: &str,
+    dossier: Option<&str>,
+    requete: &str,
+    limite: usize,
+) -> Result<Vec<TrouveGraph>, ErreurOAuth> {
     chercher_par(&mut |d: &Demande| http::envoyer(d), jeton, dossier, requete, limite)
 }
 
@@ -869,7 +956,8 @@ fn chercher_par(
         pages += 1;
         let page = reponse_json(&appeler(t, jeton, "GET", &adresse, "", b"", REPONSE_MAX)?)?;
         for m in page.get("value").and_then(|v| v.as_array()).into_iter().flatten() {
-            let Some(id) = m.get("internetMessageId").and_then(|v| v.as_str()).map(sans_chevrons).filter(|v| !v.is_empty())
+            let Some(id) =
+                m.get("internetMessageId").and_then(|v| v.as_str()).map(sans_chevrons).filter(|v| !v.is_empty())
             else {
                 continue;
             };
@@ -907,7 +995,8 @@ impl ArbreGraph {
                 parent = Some(Some(self.boite_de_reception.as_str()).filter(|p| !p.is_empty())?);
                 continue;
             }
-            let (id, ..) = self.dossiers.iter().find(|(_, p, n)| p.as_deref() == parent && n.eq_ignore_ascii_case(nom))?;
+            let (id, ..) =
+                self.dossiers.iter().find(|(_, p, n)| p.as_deref() == parent && n.eq_ignore_ascii_case(nom))?;
             parent = Some(id.as_str());
         }
         parent.map(str::to_string)
@@ -922,7 +1011,15 @@ pub fn arborescence(jeton: &str) -> Result<ArbreGraph, ErreurOAuth> {
 }
 
 fn arborescence_par(t: &mut Transport, jeton: &str) -> Result<ArbreGraph, ErreurOAuth> {
-    let reception = reponse_json(&appeler(t, jeton, "GET", &format!("{GRAPH}/mailFolders/inbox?$select=id"), "", b"", REPONSE_MAX)?)?;
+    let reception = reponse_json(&appeler(
+        t,
+        jeton,
+        "GET",
+        &format!("{GRAPH}/mailFolders/inbox?$select=id"),
+        "",
+        b"",
+        REPONSE_MAX,
+    )?)?;
     let mut arbre = ArbreGraph {
         boite_de_reception: reception.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
         dossiers: Vec::new(),
@@ -944,7 +1041,10 @@ fn arborescence_par(t: &mut Transport, jeton: &str) -> Result<ArbreGraph, Erreur
             let nom = f.get("displayName").and_then(|v| v.as_str()).unwrap_or_default();
             arbre.dossiers.push((id.to_string(), parent.clone(), nom.to_string()));
             if f.get("childFolderCount").and_then(|v| v.as_u64()).unwrap_or(0) > 0 {
-                a_lire.push_back((Some(id.to_string()), format!("{GRAPH}/mailFolders/{}/childFolders?{champs}", encoder(id))));
+                a_lire.push_back((
+                    Some(id.to_string()),
+                    format!("{GRAPH}/mailFolders/{}/childFolders?{champs}", encoder(id)),
+                ));
             }
         }
         if let Some(suite) = page.get("@odata.nextLink").and_then(|v| v.as_str()) {
@@ -958,7 +1058,13 @@ fn arborescence_par(t: &mut Transport, jeton: &str) -> Result<ArbreGraph, Erreur
 /// `message_id`, dans le dossier Graph `dossier` s'il est donné (le même
 /// message peut être en deux exemplaires, ailleurs). Rend combien de messages
 /// ont changé.
-pub fn poser_categorie(jeton: &str, message_id: &str, dossier: Option<&str>, nom: &str, present: bool) -> Result<usize, ErreurOAuth> {
+pub fn poser_categorie(
+    jeton: &str,
+    message_id: &str,
+    dossier: Option<&str>,
+    nom: &str,
+    present: bool,
+) -> Result<usize, ErreurOAuth> {
     poser_categorie_par(&mut |d: &Demande| http::envoyer(d), jeton, message_id, dossier, nom, present)
 }
 
@@ -999,7 +1105,15 @@ fn poser_categorie_par(
             nouvelles.push(nom.to_string());
         }
         let corps = serde_json::json!({ "categories": nouvelles }).to_string();
-        let r = appeler(t, jeton, "PATCH", &format!("{GRAPH}/messages/{}", encoder(id)), "application/json", corps.as_bytes(), REPONSE_MAX)?;
+        let r = appeler(
+            t,
+            jeton,
+            "PATCH",
+            &format!("{GRAPH}/messages/{}", encoder(id)),
+            "application/json",
+            corps.as_bytes(),
+            REPONSE_MAX,
+        )?;
         succes(&r)?;
         changes += 1;
     }
@@ -1050,7 +1164,15 @@ fn renommer_categorie_par(t: &mut Transport, jeton: &str, ancien: &str, nouveau:
             }
         }
         let corps = serde_json::json!({ "categories": nouvelles }).to_string();
-        let r = appeler(t, jeton, "PATCH", &format!("{GRAPH}/messages/{}", encoder(&id)), "application/json", corps.as_bytes(), REPONSE_MAX)?;
+        let r = appeler(
+            t,
+            jeton,
+            "PATCH",
+            &format!("{GRAPH}/messages/{}", encoder(&id)),
+            "application/json",
+            corps.as_bytes(),
+            REPONSE_MAX,
+        )?;
         succes(&r)?;
         changes += 1;
     }
@@ -1069,32 +1191,32 @@ pub fn couleur_outlook(preset: &str) -> Option<&'static str> {
 
 /// Couleurs des `preset0` à `preset24` d'Outlook (cf. `couleur_outlook`).
 const COULEURS_OUTLOOK: [&str; 25] = [
-        "#E81123", // rouge
-        "#F7630C", // orange
-        "#8E562E", // marron
-        "#FFB900", // jaune
-        "#13A10E", // vert
-        "#00B7C3", // sarcelle
-        "#7E8C3D", // olive
-        "#0078D4", // bleu
-        "#8764B8", // violet
-        "#C30052", // canneberge
-        "#69797E", // acier
-        "#4A5459", // acier foncé
-        "#A0A0A0", // gris
-        "#6E6E6E", // gris foncé
-        "#1F1F1F", // noir
-        "#A4262C", // rouge foncé
-        "#CA5010", // orange foncé
-        "#603D30", // marron foncé
-        "#C19C00", // jaune foncé
-        "#107C10", // vert foncé
-        "#038387", // sarcelle foncée
-        "#5C6B2E", // olive foncé
-        "#004E8C", // bleu foncé
-        "#5C2E91", // violet foncé
-        "#77004D", // canneberge foncée
-    ];
+    "#E81123", // rouge
+    "#F7630C", // orange
+    "#8E562E", // marron
+    "#FFB900", // jaune
+    "#13A10E", // vert
+    "#00B7C3", // sarcelle
+    "#7E8C3D", // olive
+    "#0078D4", // bleu
+    "#8764B8", // violet
+    "#C30052", // canneberge
+    "#69797E", // acier
+    "#4A5459", // acier foncé
+    "#A0A0A0", // gris
+    "#6E6E6E", // gris foncé
+    "#1F1F1F", // noir
+    "#A4262C", // rouge foncé
+    "#CA5010", // orange foncé
+    "#603D30", // marron foncé
+    "#C19C00", // jaune foncé
+    "#107C10", // vert foncé
+    "#038387", // sarcelle foncée
+    "#5C6B2E", // olive foncé
+    "#004E8C", // bleu foncé
+    "#5C2E91", // violet foncé
+    "#77004D", // canneberge foncée
+];
 
 /// La couleur d'Outlook (`presetN`) la plus proche d'une couleur de MMail
 /// (`#RRGGBB`) : Outlook n'en connaît que vingt-cinq. Distance pondérée selon
@@ -1130,7 +1252,8 @@ struct CategorieOutlook {
 }
 
 fn liste_outlook_par(t: &mut Transport, jeton: &str) -> Result<Vec<CategorieOutlook>, ErreurOAuth> {
-    let liste = reponse_json(&appeler(t, jeton, "GET", &format!("{GRAPH}/outlook/masterCategories"), "", b"", REPONSE_MAX)?)?;
+    let liste =
+        reponse_json(&appeler(t, jeton, "GET", &format!("{GRAPH}/outlook/masterCategories"), "", b"", REPONSE_MAX)?)?;
     Ok(liste
         .get("value")
         .and_then(|v| v.as_array())
@@ -1138,7 +1261,11 @@ fn liste_outlook_par(t: &mut Transport, jeton: &str) -> Result<Vec<CategorieOutl
         .flatten()
         .filter_map(|c| {
             let texte = |cle: &str| c.get(cle).and_then(|v| v.as_str()).map(str::to_string);
-            Some(CategorieOutlook { id: texte("id")?, nom: texte("displayName")?, preset: texte("color").unwrap_or_default() })
+            Some(CategorieOutlook {
+                id: texte("id")?,
+                nom: texte("displayName")?,
+                preset: texte("color").unwrap_or_default(),
+            })
         })
         .collect())
 }
@@ -1153,7 +1280,11 @@ fn liste_outlook_par(t: &mut Transport, jeton: &str) -> Result<Vec<CategorieOutl
 /// d'Outlook, comme Outlook le fait quand on y supprime une catégorie : les
 /// messages gardent son nom (décision du mainteneur du 06/11). Rend le nombre
 /// d'écritures faites.
-pub fn reporter_categorie(jeton: &str, avant: Option<(&str, Option<&str>)>, apres: Option<(&str, Option<&str>)>) -> Result<usize, ErreurOAuth> {
+pub fn reporter_categorie(
+    jeton: &str,
+    avant: Option<(&str, Option<&str>)>,
+    apres: Option<(&str, Option<&str>)>,
+) -> Result<usize, ErreurOAuth> {
     reporter_categorie_par(&mut |d: &Demande| http::envoyer(d), jeton, avant, apres)
 }
 
@@ -1198,7 +1329,8 @@ fn reporter_categorie_par(
             }
         }
         None => {
-            let corps = serde_json::json!({ "displayName": nom, "color": preset.as_deref().unwrap_or("none") }).to_string();
+            let corps =
+                serde_json::json!({ "displayName": nom, "color": preset.as_deref().unwrap_or("none") }).to_string();
             let url = format!("{GRAPH}/outlook/masterCategories");
             succes(&appeler(t, jeton, "POST", &url, "application/json", corps.as_bytes(), REPONSE_MAX)?)?;
             ecritures += 1;
@@ -1223,7 +1355,11 @@ pub fn completer_liste(jeton: &str, voulues: &[(String, Option<String>)]) -> Res
     completer_liste_par(&mut |d: &Demande| http::envoyer(d), jeton, voulues)
 }
 
-fn completer_liste_par(t: &mut Transport, jeton: &str, voulues: &[(String, Option<String>)]) -> Result<usize, ErreurOAuth> {
+fn completer_liste_par(
+    t: &mut Transport,
+    jeton: &str,
+    voulues: &[(String, Option<String>)],
+) -> Result<usize, ErreurOAuth> {
     if voulues.is_empty() {
         return Ok(0);
     }
@@ -1237,7 +1373,15 @@ fn completer_liste_par(t: &mut Transport, jeton: &str, voulues: &[(String, Optio
         }
         let preset = couleur.as_deref().and_then(preset_proche);
         let corps = serde_json::json!({ "displayName": nom, "color": preset.as_deref().unwrap_or("none") }).to_string();
-        succes(&appeler(t, jeton, "POST", &format!("{GRAPH}/outlook/masterCategories"), "application/json", corps.as_bytes(), REPONSE_MAX)?)?;
+        succes(&appeler(
+            t,
+            jeton,
+            "POST",
+            &format!("{GRAPH}/outlook/masterCategories"),
+            "application/json",
+            corps.as_bytes(),
+            REPONSE_MAX,
+        )?)?;
         vues.push(nom.to_lowercase());
         ajoutees += 1;
     }
@@ -1271,8 +1415,7 @@ pub fn avec_cci(octets: &[u8], destinataires: &[String]) -> Vec<u8> {
             presents.extend(liste.iter().filter_map(|a| a.address()).map(|a| a.to_lowercase()));
         }
     }
-    let caches: Vec<&String> =
-        destinataires.iter().filter(|d| !presents.contains(&d.trim().to_lowercase())).collect();
+    let caches: Vec<&String> = destinataires.iter().filter(|d| !presents.contains(&d.trim().to_lowercase())).collect();
     if caches.is_empty() {
         return octets.to_vec();
     }
@@ -1422,7 +1565,12 @@ pub fn accorder_regles(jeton: &str, voulues: &[Regle], separateur: &str) -> Resu
     accorder_regles_par(&mut |d: &Demande| http::envoyer(d), jeton, voulues, separateur)
 }
 
-fn accorder_regles_par(t: &mut Transport, jeton: &str, voulues: &[Regle], separateur: &str) -> Result<usize, ErreurOAuth> {
+fn accorder_regles_par(
+    t: &mut Transport,
+    jeton: &str,
+    voulues: &[Regle],
+    separateur: &str,
+) -> Result<usize, ErreurOAuth> {
     let base = format!("{GRAPH}/mailFolders/inbox/messageRules");
     let mut tenues: Vec<(String, String)> = Vec::new();
     let mut suivante = Some(format!("{base}?$select=id,displayName"));
@@ -1444,7 +1592,15 @@ fn accorder_regles_par(t: &mut Transport, jeton: &str, voulues: &[Regle], separa
         let mut c = r.corps.clone();
         if let Some(chemin) = &r.dossier {
             let id = if chemin == "indesirables" {
-                let d = reponse_json(&appeler(t, jeton, "GET", &format!("{GRAPH}/mailFolders/junkemail?$select=id"), "", b"", REPONSE_MAX)?)?;
+                let d = reponse_json(&appeler(
+                    t,
+                    jeton,
+                    "GET",
+                    &format!("{GRAPH}/mailFolders/junkemail?$select=id"),
+                    "",
+                    b"",
+                    REPONSE_MAX,
+                )?)?;
                 d.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string()
             } else {
                 dossier_graph_par(t, jeton, chemin, separateur)?
@@ -1456,7 +1612,15 @@ fn accorder_regles_par(t: &mut Transport, jeton: &str, voulues: &[Regle], separa
     let mut ecritures = 0;
     for (nom, c) in &corps {
         match tenues.iter().find(|(_, n)| n.eq_ignore_ascii_case(nom)) {
-            Some((id, _)) => succes(&appeler(t, jeton, "PATCH", &format!("{base}/{}", encoder(id)), "application/json", c.as_bytes(), REPONSE_MAX)?)?,
+            Some((id, _)) => succes(&appeler(
+                t,
+                jeton,
+                "PATCH",
+                &format!("{base}/{}", encoder(id)),
+                "application/json",
+                c.as_bytes(),
+                REPONSE_MAX,
+            )?)?,
             None => succes(&appeler(t, jeton, "POST", &base, "application/json", c.as_bytes(), REPONSE_MAX)?)?,
         }
         ecritures += 1;
@@ -1509,7 +1673,10 @@ mod tests {
         assert!(url.starts_with("https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?"));
         assert!(url.ends_with("&login_hint=jean%40exemple.fr"));
         // Points d'entrée : organisation, particuliers, commun.
-        assert_eq!(autorite("fabienne.velozo@pollenergie.fr"), "https://login.microsoftonline.com/organizations/oauth2/v2.0");
+        assert_eq!(
+            autorite("fabienne.velozo@pollenergie.fr"),
+            "https://login.microsoftonline.com/organizations/oauth2/v2.0"
+        );
         assert_eq!(autorite("Paul@Hotmail.fr"), "https://login.microsoftonline.com/consumers/oauth2/v2.0");
         assert_eq!(autorite("p@outlook.com"), "https://login.microsoftonline.com/consumers/oauth2/v2.0");
         assert_eq!(autorite("p@live.fr"), "https://login.microsoftonline.com/consumers/oauth2/v2.0");
@@ -1525,10 +1692,7 @@ mod tests {
     fn chaine_xoauth2() {
         let attendu = crate::smtp::base64(b"user=jean@exemple.fr\x01auth=Bearer JETON\x01\x01");
         assert_eq!(xoauth2("jean@exemple.fr", "JETON"), attendu);
-        assert_eq!(
-            crate::rendu::base64(&xoauth2("a@b.fr", "t")).unwrap(),
-            b"user=a@b.fr\x01auth=Bearer t\x01\x01"
-        );
+        assert_eq!(crate::rendu::base64(&xoauth2("a@b.fr", "t")).unwrap(), b"user=a@b.fr\x01auth=Bearer t\x01\x01");
     }
 
     #[test]
@@ -1589,7 +1753,10 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             refus,
-            ErreurOAuth::Refus { code: "access_denied".into(), description: "AADSTS65004: User declined to consent.".into() }
+            ErreurOAuth::Refus {
+                code: "access_denied".into(),
+                description: "AADSTS65004: User declined to consent.".into()
+            }
         );
         let admin = lire_requete(
             "GET /?error=consent_required&error_description=AADSTS90094%3A+Admin+approval&state=E1 HTTP/1.1",
@@ -1609,7 +1776,8 @@ mod tests {
         let port = ecoute.redirection.rsplit(':').next().unwrap().parse::<u16>().unwrap();
         let navigateur = std::thread::spawn(move || {
             let mut pages = Vec::new();
-            for requete in ["GET /favicon.ico HTTP/1.1\r\n\r\n", "GET /?code=CODE&state=E1 HTTP/1.1\r\nHost: x\r\n\r\n"] {
+            for requete in ["GET /favicon.ico HTTP/1.1\r\n\r\n", "GET /?code=CODE&state=E1 HTTP/1.1\r\nHost: x\r\n\r\n"]
+            {
                 let mut flux = TcpStream::connect(("127.0.0.1", port)).unwrap();
                 flux.write_all(requete.as_bytes()).unwrap();
                 let mut page = String::new();
@@ -1689,7 +1857,10 @@ mod tests {
         ]);
         let (reduit, pieces) = alleger(&message).unwrap();
         // La plus grosse part, et elle seule : le reste tient.
-        assert_eq!(pieces, vec![Piece { nom: "a.bin".into(), type_mime: "application/octet-stream".into(), contenu: a }]);
+        assert_eq!(
+            pieces,
+            vec![Piece { nom: "a.bin".into(), type_mime: "application/octet-stream".into(), contenu: a }]
+        );
         assert!(longueur_base64(reduit.len()) <= ENVOI_MAX);
         assert_eq!(noms_des_pieces(&reduit), ["b.pdf", "c.txt"]);
         let lu = mail_parser::MessageParser::default().parse(&reduit).unwrap();
@@ -1724,16 +1895,21 @@ mod tests {
             --B--\r\n";
         let lu = mail_parser::MessageParser::default().parse(message).unwrap();
         let a = piece(message, lu.attachment(0).unwrap()).unwrap();
-        assert_eq!((a.nom.as_str(), a.type_mime.as_str(), a.contenu.as_slice()), ("a.txt", "text/plain", b"d\xe9j\xe0".as_slice()));
+        assert_eq!(
+            (a.nom.as_str(), a.type_mime.as_str(), a.contenu.as_slice()),
+            ("a.txt", "text/plain", b"d\xe9j\xe0".as_slice())
+        );
         let b = piece(message, lu.attachment(1).unwrap()).unwrap();
         assert_eq!((b.nom.as_str(), b.contenu.as_slice()), ("b.csv", b"x;y\r\n1;2".as_slice()));
 
         // Retirer les deux laisse un multipart bien formé.
-        let (r1, r2) = (plage(message, lu.attachment(0).unwrap()).unwrap(), plage(message, lu.attachment(1).unwrap()).unwrap());
+        let (r1, r2) =
+            (plage(message, lu.attachment(0).unwrap()).unwrap(), plage(message, lu.attachment(1).unwrap()).unwrap());
         let mut reste = message[..r1.start].to_vec();
         reste.extend_from_slice(&message[r1.end..r2.start]);
         reste.extend_from_slice(&message[r2.end..]);
-        assert!(String::from_utf8_lossy(&reste).ends_with("\r\n\r\n--B\r\nContent-Type: text/plain; charset=utf-8\r\n\r\ncorps\r\n--B--\r\n"));
+        assert!(String::from_utf8_lossy(&reste)
+            .ends_with("\r\n\r\n--B\r\nContent-Type: text/plain; charset=utf-8\r\n\r\ncorps\r\n--B--\r\n"));
         assert!(noms_des_pieces(&reste).is_empty());
     }
 
@@ -1763,7 +1939,10 @@ mod tests {
 
     /// Un faux Graph : il note les requêtes et répond comme le vrai — sauf
     /// au dépôt des morceaux, s'il doit échouer.
-    fn graph(journal: &mut Vec<Requete>, depot_refuse: bool) -> impl FnMut(&Demande) -> crate::imap::Resultat<http::Reponse> + '_ {
+    fn graph(
+        journal: &mut Vec<Requete>,
+        depot_refuse: bool,
+    ) -> impl FnMut(&Demande) -> crate::imap::Resultat<http::Reponse> + '_ {
         move |d: &Demande| {
             journal.push(Requete {
                 methode: d.methode.into(),
@@ -1777,10 +1956,13 @@ mod tests {
                     201,
                     r#"{"id":"AAMk/x=","toRecipients":[{"emailAddress":{"name":"Paul","address":"Paul@exemple.fr"}}],"bccRecipients":[]}"#,
                 ),
-                "POST" if d.url.ends_with("/createUploadSession") => {
-                    reponse(201, r#"{"uploadUrl":"https://outlook.office.com/api/v2.0/Users('u')/Messages('m')/AttachmentSessions('s')?authtoken=abc"}"#)
+                "POST" if d.url.ends_with("/createUploadSession") => reponse(
+                    201,
+                    r#"{"uploadUrl":"https://outlook.office.com/api/v2.0/Users('u')/Messages('m')/AttachmentSessions('s')?authtoken=abc"}"#,
+                ),
+                "PUT" if depot_refuse => {
+                    reponse(500, r#"{"error":{"code":"ErrorInternalServerError","message":"panne"}}"#)
                 }
-                "PUT" if depot_refuse => reponse(500, r#"{"error":{"code":"ErrorInternalServerError","message":"panne"}}"#),
                 "PUT" => reponse(200, r#"{"nextExpectedRanges":[]}"#),
                 "POST" if d.url.ends_with("/send") => reponse(202, ""),
                 "PATCH" | "DELETE" => reponse(200, "{}"),
@@ -1795,7 +1977,10 @@ mod tests {
         let mut journal = Vec::new();
         envoyer_par(&mut graph(&mut journal, false), "JETON", &message, &["paul@exemple.fr".into()]).unwrap();
         assert_eq!(journal.len(), 1);
-        assert_eq!((journal[0].methode.as_str(), journal[0].url.as_str()), ("POST", "https://graph.microsoft.com/v1.0/me/sendMail"));
+        assert_eq!(
+            (journal[0].methode.as_str(), journal[0].url.as_str()),
+            ("POST", "https://graph.microsoft.com/v1.0/me/sendMail")
+        );
         assert_eq!(journal[0].entete("Authorization"), Some("Bearer JETON"));
         assert_eq!(crate::rendu::base64(std::str::from_utf8(&journal[0].corps).unwrap()).unwrap(), message);
     }
@@ -1813,7 +1998,8 @@ mod tests {
 
         let brouillon = format!("{GRAPH}/messages/AAMk%2Fx%3D");
         let etapes: Vec<(&str, &str)> = journal.iter().map(|r| (r.methode.as_str(), r.url.as_str())).collect();
-        let depot = "https://outlook.office.com/api/v2.0/Users('u')/Messages('m')/AttachmentSessions('s')?authtoken=abc";
+        let depot =
+            "https://outlook.office.com/api/v2.0/Users('u')/Messages('m')/AttachmentSessions('s')?authtoken=abc";
         assert_eq!(
             etapes,
             [
@@ -1831,7 +2017,10 @@ mod tests {
         assert!(String::from_utf8_lossy(&cree).starts_with("Bcc: cache@exemple.fr\r\n"));
         // Graph ne l'a pas reprise : elle est ajoutée.
         let cci: serde_json::Value = serde_json::from_slice(&journal[1].corps).unwrap();
-        assert_eq!(cci, serde_json::json!({ "bccRecipients": [{ "emailAddress": { "address": "cache@exemple.fr" } }] }));
+        assert_eq!(
+            cci,
+            serde_json::json!({ "bccRecipients": [{ "emailAddress": { "address": "cache@exemple.fr" } }] })
+        );
         let session: serde_json::Value = serde_json::from_slice(&journal[2].corps).unwrap();
         assert_eq!(
             session,
@@ -1842,17 +2031,24 @@ mod tests {
         assert_eq!(journal[4].entete("Content-Range"), Some("bytes 3276800-4999999/5000000"));
         assert!(journal[3..5].iter().all(|r| r.entete("Authorization").is_none()));
         assert_eq!([journal[3].corps.as_slice(), journal[4].corps.as_slice()].concat(), gros);
-        assert!(journal.iter().filter(|r| r.methode != "PUT").all(|r| r.entete("Authorization") == Some("Bearer JETON")));
+        assert!(journal
+            .iter()
+            .filter(|r| r.methode != "PUT")
+            .all(|r| r.entete("Authorization") == Some("Bearer JETON")));
     }
 
     #[test]
     fn brouillon_supprime_quand_l_envoi_echoue() {
         let message = message_avec_pieces(&[("photo.jpg", "image/jpeg", octets(5_000_000, 9))]);
         let mut journal = Vec::new();
-        let e = envoyer_par(&mut graph(&mut journal, true), "JETON", &message, &["paul@exemple.fr".into()]).unwrap_err();
+        let e =
+            envoyer_par(&mut graph(&mut journal, true), "JETON", &message, &["paul@exemple.fr".into()]).unwrap_err();
         assert_eq!(e, ErreurOAuth::Refus { code: "ErrorInternalServerError".into(), description: "panne".into() });
         let derniere = journal.last().unwrap();
-        assert_eq!((derniere.methode.as_str(), derniere.url.as_str()), ("DELETE", format!("{GRAPH}/messages/AAMk%2Fx%3D").as_str()));
+        assert_eq!(
+            (derniere.methode.as_str(), derniere.url.as_str()),
+            ("DELETE", format!("{GRAPH}/messages/AAMk%2Fx%3D").as_str())
+        );
         assert!(!journal.iter().any(|r| r.url.ends_with("/send")));
     }
 
@@ -1871,7 +2067,10 @@ mod tests {
         // La variable d'environnement prime ; vide, c'est la constante.
         std::env::remove_var("MMAIL_MICROSOFT_CLIENT_ID");
         assert_eq!(identifiant_client(), MICROSOFT_CLIENT_ID);
-        assert_eq!(MICROSOFT_CLIENT_ID, "6f263490-3351-4167-908b-10d701fc2f1c", "nouvelles connexions : l'appli vérifiée");
+        assert_eq!(
+            MICROSOFT_CLIENT_ID, "6f263490-3351-4167-908b-10d701fc2f1c",
+            "nouvelles connexions : l'appli vérifiée"
+        );
         // Un compte d'avant la 0.6.19 rafraîchit par l'ancienne inscription,
         // un compte connecté depuis par celle qui a délivré son jeton.
         assert_eq!(client_du_compte(""), "7b6c8863-79ca-42b3-8149-313df37a3993");
@@ -1946,7 +2145,10 @@ mod tests {
             )
         );
         assert_eq!(requete_recherche("OR", Champs::Texte).as_deref(), Some(r#"(\"OR\" OR attachment:\"OR\")"#));
-        assert_eq!(requete_recherche("l'offre", Champs::Texte).as_deref(), Some(r#"(\"l'offre\" OR attachment:\"l'offre\")"#));
+        assert_eq!(
+            requete_recherche("l'offre", Champs::Texte).as_deref(),
+            Some(r#"(\"l'offre\" OR attachment:\"l'offre\")"#)
+        );
         assert_eq!(requete_recherche(r#""été""#, Champs::Texte).as_deref(), Some("(été OR attachment:été)"));
         // Rien à chercher ; les non-lus restent à IMAP.
         assert_eq!(requete_recherche(r#" "" "#, Champs::Texte), None);
@@ -1958,14 +2160,26 @@ mod tests {
     fn recherche_par_graph_page_a_page() {
         let mut journal = Vec::new();
         let reponses = [
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/I/messages?", 200,
-             r#"{"value":[{"internetMessageId":"<a@x>","parentFolderId":"I"},{"internetMessageId":"","parentFolderId":"I"},
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders/I/messages?",
+                200,
+                r#"{"value":[{"internetMessageId":"<a@x>","parentFolderId":"I"},{"internetMessageId":"","parentFolderId":"I"},
                           {"parentFolderId":"I"}],
-                 "@odata.nextLink":"https://graph.microsoft.com/v1.0/me/suite-recherche?p=2"}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/suite-recherche?p=2", 200,
-             r#"{"value":[{"internetMessageId":" <b@x> ","parentFolderId":"S1"}]}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/messages?", 400,
-             r#"{"error":{"code":"BadRequest","message":"syntaxe"}}"#),
+                 "@odata.nextLink":"https://graph.microsoft.com/v1.0/me/suite-recherche?p=2"}"#,
+            ),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/suite-recherche?p=2",
+                200,
+                r#"{"value":[{"internetMessageId":" <b@x> ","parentFolderId":"S1"}]}"#,
+            ),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/messages?",
+                400,
+                r#"{"error":{"code":"BadRequest","message":"syntaxe"}}"#,
+            ),
         ];
         let mut t = graph_categories(&mut journal, &reponses);
         let trouves = chercher_par(&mut t, "J", Some("I"), "(devis OR attachment:devis)", 500).unwrap();
@@ -1996,16 +2210,32 @@ mod tests {
         let mut journal = Vec::new();
         let reponses = [
             ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox?", 200, r#"{"id":"I"}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders?", 200,
-             r#"{"value":[{"id":"I","displayName":"Boîte de réception","childFolderCount":1},
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders?",
+                200,
+                r#"{"value":[{"id":"I","displayName":"Boîte de réception","childFolderCount":1},
                           {"id":"P1","displayName":"Projets","childFolderCount":1}],
-                 "@odata.nextLink":"https://graph.microsoft.com/v1.0/me/suite-racine?p=2"}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/suite-racine?p=2", 200,
-             r#"{"value":[{"id":"A","displayName":"Archive","childFolderCount":0}]}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/I/childFolders", 200,
-             r#"{"value":[{"id":"S1","displayName":"Suivi","childFolderCount":0}]}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/P1/childFolders", 200,
-             r#"{"value":[{"id":"C1","displayName":"Clients été"}]}"#),
+                 "@odata.nextLink":"https://graph.microsoft.com/v1.0/me/suite-racine?p=2"}"#,
+            ),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/suite-racine?p=2",
+                200,
+                r#"{"value":[{"id":"A","displayName":"Archive","childFolderCount":0}]}"#,
+            ),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders/I/childFolders",
+                200,
+                r#"{"value":[{"id":"S1","displayName":"Suivi","childFolderCount":0}]}"#,
+            ),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders/P1/childFolders",
+                200,
+                r#"{"value":[{"id":"C1","displayName":"Clients été"}]}"#,
+            ),
         ];
         let arbre = arborescence_par(&mut graph_categories(&mut journal, &reponses), "J").unwrap();
         assert_eq!(journal.len(), 5, "boîte de réception, racine en deux pages, deux dossiers à sous-dossiers");
@@ -2027,13 +2257,25 @@ mod tests {
     fn dossier_graph_par_les_noms() {
         let mut journal = Vec::new();
         let reponses = [
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders?", 200,
-             r#"{"value":[{"id":"I","displayName":"Boîte de réception"},{"id":"P1","displayName":"Projets"}]}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/P1/childFolders", 200,
-             r#"{"value":[{"id":"C1","displayName":"Clients été"}]}"#),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders?",
+                200,
+                r#"{"value":[{"id":"I","displayName":"Boîte de réception"},{"id":"P1","displayName":"Projets"}]}"#,
+            ),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders/P1/childFolders",
+                200,
+                r#"{"value":[{"id":"C1","displayName":"Clients été"}]}"#,
+            ),
             ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox?", 200, r#"{"id":"I"}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/I/childFolders", 200,
-             r#"{"value":[{"id":"S1","displayName":"Suivi"}]}"#),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders/I/childFolders",
+                200,
+                r#"{"value":[{"id":"S1","displayName":"Suivi"}]}"#,
+            ),
         ];
         let mut t = graph_categories(&mut journal, &reponses);
         // Le vrai identifiant, celui des `parentFolderId` des messages.
@@ -2050,14 +2292,23 @@ mod tests {
     fn categories_par_delta_page_a_page() {
         let mut journal = Vec::new();
         let reponses = [
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta", 200,
-             r#"{"value":[{"id":"m1","internetMessageId":"<a@x>","categories":["Devis"]},{"id":"m2","internetMessageId":"<b@x>","categories":[]}],
-                 "@odata.nextLink":"https://graph.microsoft.com/v1.0/me/suite?page=2"}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/suite?page=2", 200,
-             r#"{"value":[{"id":"m3","@removed":{"reason":"deleted"}},{"id":"m4","internetMessageId":"<c@x>","categories":["Urgent","Devis"]}],
-                 "@odata.deltaLink":"https://graph.microsoft.com/v1.0/me/delta?jeton=D1"}"#),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta",
+                200,
+                r#"{"value":[{"id":"m1","internetMessageId":"<a@x>","categories":["Devis"]},{"id":"m2","internetMessageId":"<b@x>","categories":[]}],
+                 "@odata.nextLink":"https://graph.microsoft.com/v1.0/me/suite?page=2"}"#,
+            ),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/suite?page=2",
+                200,
+                r#"{"value":[{"id":"m3","@removed":{"reason":"deleted"}},{"id":"m4","internetMessageId":"<c@x>","categories":["Urgent","Devis"]}],
+                 "@odata.deltaLink":"https://graph.microsoft.com/v1.0/me/delta?jeton=D1"}"#,
+            ),
         ];
-        let (vus, lien) = categories_delta_par(&mut graph_categories(&mut journal, &reponses), "J", "inbox", "").unwrap();
+        let (vus, lien) =
+            categories_delta_par(&mut graph_categories(&mut journal, &reponses), "J", "inbox", "").unwrap();
         assert_eq!(
             vus,
             vec![
@@ -2075,10 +2326,18 @@ mod tests {
     fn delta_perime_repart_de_zero() {
         let mut journal = Vec::new();
         let reponses = [
-            ("GET", "https://graph.microsoft.com/v1.0/me/delta?jeton=VIEUX", 410,
-             r#"{"error":{"code":"SyncStateNotFound","message":"périmé"}}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta", 200,
-             r#"{"value":[{"id":"m1","internetMessageId":"<a@x>","categories":["Devis"]}],"@odata.deltaLink":"https://graph.microsoft.com/v1.0/me/delta?jeton=NEUF"}"#),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/delta?jeton=VIEUX",
+                410,
+                r#"{"error":{"code":"SyncStateNotFound","message":"périmé"}}"#,
+            ),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages/delta",
+                200,
+                r#"{"value":[{"id":"m1","internetMessageId":"<a@x>","categories":["Devis"]}],"@odata.deltaLink":"https://graph.microsoft.com/v1.0/me/delta?jeton=NEUF"}"#,
+            ),
         ];
         let (vus, lien) = categories_delta_par(
             &mut graph_categories(&mut journal, &reponses),
@@ -2096,12 +2355,23 @@ mod tests {
     fn categorie_posee_par_message_id() {
         let mut journal = Vec::new();
         let reponses = [
-            ("GET", "https://graph.microsoft.com/v1.0/me/messages?$filter=", 200,
-             r#"{"value":[{"id":"M/1=","categories":["Urgent"],"parentFolderId":"inbox-id"},{"id":"M2","categories":[],"parentFolderId":"autre"}]}"#),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/messages?$filter=",
+                200,
+                r#"{"value":[{"id":"M/1=","categories":["Urgent"],"parentFolderId":"inbox-id"},{"id":"M2","categories":[],"parentFolderId":"autre"}]}"#,
+            ),
             ("PATCH", "https://graph.microsoft.com/v1.0/me/messages/", 200, "{}"),
         ];
-        let n = poser_categorie_par(&mut graph_categories(&mut journal, &reponses), "J", "a'b@x", Some("inbox-id"), "Devis", true)
-            .unwrap();
+        let n = poser_categorie_par(
+            &mut graph_categories(&mut journal, &reponses),
+            "J",
+            "a'b@x",
+            Some("inbox-id"),
+            "Devis",
+            true,
+        )
+        .unwrap();
         assert_eq!(n, 1);
         // Chevrons rendus à l'identifiant de l'index, apostrophe doublée,
         // filtre encodé.
@@ -2114,12 +2384,24 @@ mod tests {
         // Déjà posée : rien n'est écrit ; retirée : la liste sans elle.
         let mut journal = Vec::new();
         let reponses = [
-            ("GET", "https://graph.microsoft.com/v1.0/me/messages?$filter=", 200,
-             r#"{"value":[{"id":"M1","categories":["Urgent","devis"],"parentFolderId":"inbox-id"}]}"#),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/messages?$filter=",
+                200,
+                r#"{"value":[{"id":"M1","categories":["Urgent","devis"],"parentFolderId":"inbox-id"}]}"#,
+            ),
             ("PATCH", "https://graph.microsoft.com/v1.0/me/messages/", 200, "{}"),
         ];
-        assert_eq!(poser_categorie_par(&mut graph_categories(&mut journal, &reponses), "J", "<a@x>", None, "Devis", true).unwrap(), 0);
-        assert_eq!(poser_categorie_par(&mut graph_categories(&mut journal, &reponses), "J", "<a@x>", None, "Devis", false).unwrap(), 1);
+        assert_eq!(
+            poser_categorie_par(&mut graph_categories(&mut journal, &reponses), "J", "<a@x>", None, "Devis", true)
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            poser_categorie_par(&mut graph_categories(&mut journal, &reponses), "J", "<a@x>", None, "Devis", false)
+                .unwrap(),
+            1
+        );
         let corps: serde_json::Value = serde_json::from_slice(&journal.last().unwrap().corps).unwrap();
         assert_eq!(corps, serde_json::json!({"categories": ["Urgent"]}));
     }
@@ -2128,13 +2410,22 @@ mod tests {
     fn categorie_renommee_sur_tous_les_messages() {
         let mut journal = Vec::new();
         let reponses = [
-            ("GET", "https://graph.microsoft.com/v1.0/me/messages?$filter=", 200,
-             r#"{"value":[{"id":"M1","categories":["Devis","Urgent"]}],"@odata.nextLink":"https://graph.microsoft.com/v1.0/me/messages?$skiptoken=2"}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=2", 200,
-             r#"{"value":[{"id":"M2","categories":["devis","Commande"]}]}"#),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/messages?$filter=",
+                200,
+                r#"{"value":[{"id":"M1","categories":["Devis","Urgent"]}],"@odata.nextLink":"https://graph.microsoft.com/v1.0/me/messages?$skiptoken=2"}"#,
+            ),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=2",
+                200,
+                r#"{"value":[{"id":"M2","categories":["devis","Commande"]}]}"#,
+            ),
             ("PATCH", "https://graph.microsoft.com/v1.0/me/messages/", 200, "{}"),
         ];
-        let n = renommer_categorie_par(&mut graph_categories(&mut journal, &reponses), "J", "Devis", "Commande").unwrap();
+        let n =
+            renommer_categorie_par(&mut graph_categories(&mut journal, &reponses), "J", "Devis", "Commande").unwrap();
         assert_eq!(n, 2);
         assert!(journal[0].url.contains(&encoder("categories/any(c:c eq 'Devis')")), "{}", journal[0].url);
         // Les deux pages sont lues avant le premier changement.
@@ -2165,13 +2456,24 @@ mod tests {
         const LISTE: &str = "https://graph.microsoft.com/v1.0/me/outlook/masterCategories";
         let liste = r#"{"value":[{"id":"id-devis","displayName":"Devis","color":"preset7"},
                                  {"id":"id-ancien","displayName":"Ancien","color":"preset1"}]}"#;
-        let reponses = [("GET", LISTE, 200, liste), ("POST", LISTE, 201, "{}"), ("PATCH", LISTE, 200, "{}"), ("DELETE", LISTE, 204, "")];
+        let reponses = [
+            ("GET", LISTE, 200, liste),
+            ("POST", LISTE, 201, "{}"),
+            ("PATCH", LISTE, 200, "{}"),
+            ("DELETE", LISTE, 204, ""),
+        ];
         let jouer = |avant: Option<(&str, Option<&str>)>, apres: Option<(&str, Option<&str>)>| {
             let mut journal = Vec::new();
             let n = reporter_categorie_par(&mut graph_categories(&mut journal, &reponses), "J", avant, apres).unwrap();
             let vu: Vec<(String, String, String)> = journal
                 .iter()
-                .map(|r| (r.methode.clone(), r.url.trim_start_matches(LISTE).to_string(), String::from_utf8_lossy(&r.corps).to_string()))
+                .map(|r| {
+                    (
+                        r.methode.clone(),
+                        r.url.trim_start_matches(LISTE).to_string(),
+                        String::from_utf8_lossy(&r.corps).to_string(),
+                    )
+                })
                 .collect();
             (n, vu)
         };
@@ -2214,13 +2516,18 @@ mod tests {
         // Refus de Graph : l'erreur remonte.
         let refus = [("GET", LISTE, 403, r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#)];
         let mut journal = Vec::new();
-        assert!(reporter_categorie_par(&mut graph_categories(&mut journal, &refus), "J", None, Some(("X", None))).is_err());
+        assert!(
+            reporter_categorie_par(&mut graph_categories(&mut journal, &refus), "J", None, Some(("X", None))).is_err()
+        );
     }
 
     #[test]
     fn liste_d_outlook_completee() {
         const LISTE: &str = "https://graph.microsoft.com/v1.0/me/outlook/masterCategories";
-        let reponses = [("GET", LISTE, 200, r#"{"value":[{"id":"1","displayName":"Devis","color":"preset7"}]}"#), ("POST", LISTE, 201, "{}")];
+        let reponses = [
+            ("GET", LISTE, 200, r#"{"value":[{"id":"1","displayName":"Devis","color":"preset7"}]}"#),
+            ("POST", LISTE, 201, "{}"),
+        ];
         let mut journal = Vec::new();
         let voulues = vec![
             ("devis".to_string(), Some("#13A10E".to_string())),
@@ -2229,11 +2536,15 @@ mod tests {
             ("Relance".to_string(), None),
         ];
         assert_eq!(completer_liste_par(&mut graph_categories(&mut journal, &reponses), "J", &voulues).unwrap(), 2);
-        let corps: Vec<serde_json::Value> = journal.iter().filter(|r| r.methode == "POST").map(|r| serde_json::from_slice(&r.corps).unwrap()).collect();
-        assert_eq!(corps, vec![
-            serde_json::json!({"displayName": "Litige", "color": "preset0"}),
-            serde_json::json!({"displayName": "Relance", "color": "none"}),
-        ]);
+        let corps: Vec<serde_json::Value> =
+            journal.iter().filter(|r| r.methode == "POST").map(|r| serde_json::from_slice(&r.corps).unwrap()).collect();
+        assert_eq!(
+            corps,
+            vec![
+                serde_json::json!({"displayName": "Litige", "color": "preset0"}),
+                serde_json::json!({"displayName": "Relance", "color": "none"}),
+            ]
+        );
         // Rien à ajouter : pas même la lecture.
         let mut journal = Vec::new();
         assert_eq!(completer_liste_par(&mut graph_categories(&mut journal, &reponses), "J", &[]).unwrap(), 0);
@@ -2257,8 +2568,12 @@ mod tests {
         let couleurs = couleurs_categories_par(&mut graph_categories(&mut journal, &reponses), "J").unwrap();
         assert_eq!(couleurs, vec![("Devis".to_string(), "#0078D4".to_string())]);
         // Refus faute d'autorisation : l'erreur de Graph remonte.
-        let reponses = [("GET", "https://graph.microsoft.com/v1.0/me/outlook/masterCategories", 403,
-                         r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#)];
+        let reponses = [(
+            "GET",
+            "https://graph.microsoft.com/v1.0/me/outlook/masterCategories",
+            403,
+            r#"{"error":{"code":"ErrorAccessDenied","message":"Access is denied."}}"#,
+        )];
         assert!(couleurs_categories_par(&mut graph_categories(&mut journal, &reponses), "J").is_err());
     }
 
@@ -2274,7 +2589,10 @@ mod tests {
         // Les agendas : leur portée seule, demandée à part.
         let url = url_autorisation_agenda("C", "http://localhost:1", "D", "E", "a@exemple.fr");
         assert!(url.contains(&format!("scope={}", encoder(PORTEE_AUTORISATION_AGENDA))), "{url}");
-        assert!(url.contains("Calendars.ReadWrite") && !url.contains("MailboxSettings") && !url.contains("prompt="), "{url}");
+        assert!(
+            url.contains("Calendars.ReadWrite") && !url.contains("MailboxSettings") && !url.contains("prompt="),
+            "{url}"
+        );
         let url = url_autorisation_contacts("C", "http://localhost:1", "D", "E", "a@exemple.fr");
         assert!(url.contains(&format!("scope={}", encoder(PORTEE_AUTORISATION_CONTACTS))), "{url}");
         assert!(url.contains("Contacts.ReadWrite") && !url.contains("Calendars") && !url.contains("prompt="), "{url}");
@@ -2288,49 +2606,79 @@ mod tests {
 
     #[test]
     fn filtre_traduit_en_regle_d_outlook() {
-        let f = filtre_json(r#"{"nom":"Factures","compte":"a@exemple.fr","conditions":[
+        let f = filtre_json(
+            r#"{"nom":"Factures","compte":"a@exemple.fr","conditions":[
             {"champ":"expediteur","operateur":"contient","valeur":" compta "},
             {"champ":"objet","operateur":"contient","valeur":"Facture"}],
-            "lu":true,"destination":"dossier","dossier":"INBOX/Factures","arreter":true,"serveur":true}"#);
+            "lu":true,"destination":"dossier","dossier":"INBOX/Factures","arreter":true,"serveur":true}"#,
+        );
         let r = regle_de(&f, "a@exemple.fr").unwrap();
         assert_eq!(r.nom, "MMail : Factures");
         assert_eq!(r.dossier.as_deref(), Some("INBOX/Factures"));
-        assert_eq!(r.corps, serde_json::json!({
-            "isEnabled": true,
-            "conditions": { "senderContains": ["compta"], "subjectContains": ["Facture"] },
-            "actions": { "markAsRead": true, "stopProcessingRules": true },
-        }));
+        assert_eq!(
+            r.corps,
+            serde_json::json!({
+                "isEnabled": true,
+                "conditions": { "senderContains": ["compta"], "subjectContains": ["Facture"] },
+                "actions": { "markAsRead": true, "stopProcessingRules": true },
+            })
+        );
         // « Une au moins » sur un même champ : l'une ou l'autre valeur.
-        let f = filtre_json(r#"{"nom":"","tout":false,"conditions":[
+        let f = filtre_json(
+            r#"{"nom":"","tout":false,"conditions":[
             {"champ":"destinataires","operateur":"contient","valeur":"ventes"},
-            {"champ":"destinataires","operateur":"contient","valeur":"devis"}],"destination":"corbeille","actif":false}"#);
+            {"champ":"destinataires","operateur":"contient","valeur":"devis"}],"destination":"corbeille","actif":false}"#,
+        );
         let r = regle_de(&f, "").unwrap();
         assert_eq!(r.nom, "MMail : filtre");
         assert_eq!(r.corps["conditions"], serde_json::json!({ "recipientContains": ["ventes", "devis"] }));
         assert_eq!(r.corps["actions"], serde_json::json!({ "delete": true }));
         assert_eq!(r.corps["isEnabled"], false);
         // Une adresse exacte ; les indésirables.
-        let f = filtre_json(r#"{"conditions":[{"champ":"expediteur","operateur":"est","valeur":"pub@exemple.com"}],
-            "destination":"indesirables"}"#);
+        let f = filtre_json(
+            r#"{"conditions":[{"champ":"expediteur","operateur":"est","valeur":"pub@exemple.com"}],
+            "destination":"indesirables"}"#,
+        );
         let r = regle_de(&f, "a@exemple.fr").unwrap();
         assert_eq!(r.corps["conditions"]["fromAddresses"][0]["emailAddress"]["address"], "pub@exemple.com");
         assert_eq!(r.dossier.as_deref(), Some("indesirables"));
         // Ce qu'Outlook ne sait pas faire.
         let refus = |json: &str| regle_de(&filtre_json(json), "a@exemple.fr").unwrap_err();
-        assert!(refus(r#"{"conditions":[{"champ":"objet","operateur":"commence","valeur":"RE"}],"lu":true}"#).contains("commence"));
-        assert!(refus(r#"{"conditions":[{"champ":"a","operateur":"contient","valeur":"x"}],"lu":true}"#).contains("À ou Cc"));
-        assert!(refus(r#"{"conditions":[{"champ":"expediteur","operateur":"est","valeur":"Jean"}],"lu":true}"#).contains("adresse"));
-        assert!(refus(r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"},
-            {"champ":"objet","operateur":"contient","valeur":"b"}],"lu":true}"#).contains("même champ"));
-        assert!(refus(r#"{"tout":false,"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"},
-            {"champ":"expediteur","operateur":"contient","valeur":"b"}],"lu":true}"#).contains("une au moins"));
-        assert!(refus(r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"}],"suivi":true}"#).contains("drapeau"));
-        assert!(refus(r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"}],"destination":"dossier",
-            "dossier":"Archives","compte_destination":"b@exemple.fr"}"#).contains("sa boîte"));
-        assert!(refus(r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"}]}"#).contains("sans action"));
+        assert!(refus(r#"{"conditions":[{"champ":"objet","operateur":"commence","valeur":"RE"}],"lu":true}"#)
+            .contains("commence"));
+        assert!(refus(r#"{"conditions":[{"champ":"a","operateur":"contient","valeur":"x"}],"lu":true}"#)
+            .contains("À ou Cc"));
+        assert!(refus(r#"{"conditions":[{"champ":"expediteur","operateur":"est","valeur":"Jean"}],"lu":true}"#)
+            .contains("adresse"));
+        assert!(refus(
+            r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"},
+            {"champ":"objet","operateur":"contient","valeur":"b"}],"lu":true}"#
+        )
+        .contains("même champ"));
+        assert!(refus(
+            r#"{"tout":false,"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"},
+            {"champ":"expediteur","operateur":"contient","valeur":"b"}],"lu":true}"#
+        )
+        .contains("une au moins"));
+        assert!(refus(r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"}],"suivi":true}"#)
+            .contains("drapeau"));
+        assert!(refus(
+            r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"}],"destination":"dossier",
+            "dossier":"Archives","compte_destination":"b@exemple.fr"}"#
+        )
+        .contains("sa boîte"));
+        assert!(
+            refus(r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"}]}"#).contains("sans action")
+        );
         // La boîte de destination nommée, mais c'est la sienne : accepté.
-        assert!(regle_de(&filtre_json(r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"}],
-            "destination":"dossier","dossier":"Archives","compte_destination":"A@exemple.fr"}"#), "a@exemple.fr").is_ok());
+        assert!(regle_de(
+            &filtre_json(
+                r#"{"conditions":[{"champ":"objet","operateur":"contient","valeur":"a"}],
+            "destination":"dossier","dossier":"Archives","compte_destination":"A@exemple.fr"}"#
+            ),
+            "a@exemple.fr"
+        )
+        .is_ok());
     }
 
     #[test]
@@ -2361,7 +2709,12 @@ mod tests {
         let reponses = [
             ("GET", BASE, 200, existantes),
             ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders/junkemail", 200, r#"{"id":"JUNK"}"#),
-            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders?", 200, r#"{"value":[{"id":"A1","displayName":"Archives"}]}"#),
+            (
+                "GET",
+                "https://graph.microsoft.com/v1.0/me/mailFolders?",
+                200,
+                r#"{"value":[{"id":"A1","displayName":"Archives"}]}"#,
+            ),
             ("PATCH", BASE, 200, "{}"),
             ("POST", BASE, 201, "{}"),
             ("DELETE", BASE, 204, ""),
@@ -2376,17 +2729,26 @@ mod tests {
         assert_eq!(n, 3);
         let vu: Vec<(String, String)> =
             journal.iter().map(|r| (r.methode.clone(), r.url.trim_start_matches(BASE).to_string())).collect();
-        let ecrites: Vec<(&str, &str)> = vu.iter().filter(|(m, _)| m != "GET").map(|(m, u)| (m.as_str(), u.as_str())).collect();
+        let ecrites: Vec<(&str, &str)> =
+            vu.iter().filter(|(m, _)| m != "GET").map(|(m, u)| (m.as_str(), u.as_str())).collect();
         // Mise à jour de la sienne, création de la nouvelle, retrait de celle
         // qui ne part plus ; la règle d'Outlook n'est pas touchée.
         assert_eq!(ecrites, [("PATCH", "/R-pub"), ("POST", ""), ("DELETE", "/R-vieux")]);
-        let corps = |i: usize| serde_json::from_slice::<serde_json::Value>(&journal.iter().filter(|r| r.methode != "GET").nth(i).unwrap().corps).unwrap();
+        let corps = |i: usize| {
+            serde_json::from_slice::<serde_json::Value>(
+                &journal.iter().filter(|r| r.methode != "GET").nth(i).unwrap().corps,
+            )
+            .unwrap()
+        };
         assert_eq!(corps(0)["actions"]["moveToFolder"], "JUNK");
         assert_eq!(corps(1)["actions"]["moveToFolder"], "A1");
         assert_eq!(corps(1)["displayName"], "MMail : Archives");
         // Un dossier introuvable : rien d'écrit.
         let mut journal = Vec::new();
-        let sans = [("GET", BASE, 200, existantes), ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders?", 200, r#"{"value":[]}"#)];
+        let sans = [
+            ("GET", BASE, 200, existantes),
+            ("GET", "https://graph.microsoft.com/v1.0/me/mailFolders?", 200, r#"{"value":[]}"#),
+        ];
         assert!(accorder_regles_par(&mut graph_categories(&mut journal, &sans), "J", &voulues[1..], "/").is_err());
         assert!(journal.iter().all(|r| r.methode == "GET"));
     }

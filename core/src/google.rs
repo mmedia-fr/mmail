@@ -164,10 +164,9 @@ pub fn echanger_code(
 /// Gmail le refuse en IMAP (« Invalid credentials », constaté le 15/10).
 pub fn verifier_portee(r: ReponseJeton) -> Result<ReponseJeton, ErreurOAuth> {
     match r.portees.as_deref() {
-        Some(portees) if !portees.split_whitespace().any(|p| p == PORTEE_MAIL) => Err(ErreurOAuth::refus(
-            "portee",
-            "l'accès à la messagerie n'a pas été accordé",
-        )),
+        Some(portees) if !portees.split_whitespace().any(|p| p == PORTEE_MAIL) => {
+            Err(ErreurOAuth::refus("portee", "l'accès à la messagerie n'a pas été accordé"))
+        }
         _ => Ok(r),
     }
 }
@@ -267,7 +266,10 @@ mod tests {
     fn refus_expliques() {
         let annule = ErreurOAuth::Refus { code: "access_denied".into(), description: String::new() };
         assert!(message_refus(&annule).contains("utilisateurs de test"));
-        let expire = ErreurOAuth::Refus { code: "invalid_grant".into(), description: "Token has been expired or revoked.".into() };
+        let expire = ErreurOAuth::Refus {
+            code: "invalid_grant".into(),
+            description: "Token has been expired or revoked.".into(),
+        };
         assert!(message_refus(&expire).contains("reconnectez-vous à Google"));
         let sans_gmail = ErreurOAuth::Refus { code: "portee".into(), description: String::new() };
         assert!(message_refus(&sans_gmail).contains("cochez"));
@@ -317,7 +319,10 @@ mod tests {
         std::env::remove_var("MMAIL_GOOGLE_CLIENT_SECRET");
         if GOOGLE_CLIENT_ID.is_empty() {
             let e = rafraichir_compte("RT").unwrap_err();
-            assert!(matches!(e, ErreurOAuth::Refus { ref code, .. } if code == "client"), "sans client, aucune demande");
+            assert!(
+                matches!(e, ErreurOAuth::Refus { ref code, .. } if code == "client"),
+                "sans client, aucune demande"
+            );
         }
     }
 }

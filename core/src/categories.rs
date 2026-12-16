@@ -353,7 +353,9 @@ mod tests {
     #[test]
     fn lecture_tolerante_et_aller_retour() {
         assert_eq!(Catalogue::lire("pas du json"), Catalogue::default());
-        let lu = Catalogue::lire(r#"{"categories":[{"motCle":"ok","nom":"Ok","couleur":"bleu"},{"motCle":"a b","nom":"Non"}]}"#);
+        let lu = Catalogue::lire(
+            r#"{"categories":[{"motCle":"ok","nom":"Ok","couleur":"bleu"},{"motCle":"a b","nom":"Non"}]}"#,
+        );
         assert_eq!(lu.categories, vec![cat("ok", "Ok", COULEUR_INCONNUE)]);
         let mut catalogue = Catalogue::default();
         catalogue.appliquer(&Changement::Poser(cat("devis_a_faire", "Devis à faire", "#0B8043"))).unwrap();

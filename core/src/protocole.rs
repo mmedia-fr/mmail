@@ -33,10 +33,9 @@ pub fn porte(drapeaux: &[String], noms: &[&str]) -> bool {
 /// catégories (0.6.15) : réponse, transfert, accusé de réception, tri des
 /// indésirables, pièces jointes, envoi en attente, couleurs du drapeau d'Apple.
 const NON_CATEGORIES: &[&str] = &[
-    "$Answered", "$Forwarded", "Forwarded", "$ReplyAll", "$MDNSent", "$Junk", "$NotJunk", "Junk",
-    "NonJunk", "NotJunk", "$AutoJunk", "$AutoNotJunk", "$Phishing", "$HasAttachment",
-    "$HasNoAttachment", "$SubmitPending", "$Submitted", "$MailFlagBit0", "$MailFlagBit1",
-    "$MailFlagBit2", "$IsTrusted", "$Notify", "$Muted", "$Important",
+    "$Answered", "$Forwarded", "Forwarded", "$ReplyAll", "$MDNSent", "$Junk", "$NotJunk", "Junk", "NonJunk", "NotJunk",
+    "$AutoJunk", "$AutoNotJunk", "$Phishing", "$HasAttachment", "$HasNoAttachment", "$SubmitPending", "$Submitted",
+    "$MailFlagBit0", "$MailFlagBit1", "$MailFlagBit2", "$IsTrusted", "$Notify", "$Muted", "$Important",
 ];
 
 /// Mots-clés d'un message qui peuvent être des catégories (0.6.15) : ni
@@ -92,10 +91,7 @@ impl Dossier {
     /// Faux pour un nœud de hiérarchie qui ne contient pas de messages : il
     /// s'affiche, mais ne s'ouvre pas et ne reçoit rien.
     pub fn selectionnable(&self) -> bool {
-        !self
-            .attributs
-            .iter()
-            .any(|a| a.eq_ignore_ascii_case("\\Noselect") || a.eq_ignore_ascii_case("\\NonExistent"))
+        !self.attributs.iter().any(|a| a.eq_ignore_ascii_case("\\Noselect") || a.eq_ignore_ascii_case("\\NonExistent"))
     }
 
     /// Profondeur dans l'arborescence, 0 pour un dossier de premier niveau.
@@ -110,8 +106,7 @@ impl Dossier {
     pub fn role(&self) -> Option<&str> {
         for attribut in &self.attributs {
             if let Some(nom) = attribut.strip_prefix('\\') {
-                if matches!(nom, "Sent" | "Drafts" | "Trash" | "Junk" | "Archive" | "All" | "Flagged")
-                {
+                if matches!(nom, "Sent" | "Drafts" | "Trash" | "Junk" | "Archive" | "All" | "Flagged") {
                     return Some(nom);
                 }
             }
@@ -196,17 +191,10 @@ pub struct Statut {
 pub fn analyser_list(ligne: &str) -> Option<Dossier> {
     let reste = ligne.strip_prefix("* LIST ")?;
     let (attributs, reste) = entre_parentheses(reste)?;
-    let attributs = attributs
-        .split_whitespace()
-        .map(str::to_string)
-        .collect::<Vec<_>>();
+    let attributs = attributs.split_whitespace().map(str::to_string).collect::<Vec<_>>();
     let (separateur, reste) = jeton(reste.trim_start())?;
     let (chemin, _) = jeton(reste.trim_start())?;
-    Some(Dossier {
-        chemin,
-        separateur,
-        attributs,
-    })
+    Some(Dossier { chemin, separateur, attributs })
 }
 
 /// Espaces des boîtes d'autres utilisateurs, second groupe d'une réponse
@@ -410,8 +398,7 @@ pub fn analyser_fetch(reponse: &str, litteraux: &[Vec<u8>]) -> Vec<Entete> {
         if !ligne.starts_with("* ") || !ligne.contains(" FETCH ") {
             continue;
         }
-        let Some((corps, _)) = ligne.find(" FETCH ").and_then(|i| entre_parentheses(&ligne[i + 7..]))
-        else {
+        let Some((corps, _)) = ligne.find(" FETCH ").and_then(|i| entre_parentheses(&ligne[i + 7..])) else {
             continue;
         };
         let mut entete = Entete::default();
@@ -650,8 +637,18 @@ pub fn secondes_date_interne(date: &str) -> Option<i64> {
     let mut jma = jour_mois_an.trim().split('-');
     let jour: i64 = jma.next()?.trim().parse().ok()?;
     let mois = match jma.next()? {
-        "Jan" => 1, "Feb" => 2, "Mar" => 3, "Apr" => 4, "May" => 5, "Jun" => 6,
-        "Jul" => 7, "Aug" => 8, "Sep" => 9, "Oct" => 10, "Nov" => 11, "Dec" => 12,
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
         _ => return None,
     };
     let an: i64 = jma.next()?.parse().ok()?;
@@ -791,9 +788,8 @@ pub fn encoder_utf7(nom: &str) -> String {
         let octets: Vec<u8> = attente.iter().flat_map(|u| u.to_be_bytes()).collect();
         sortie.push('&');
         for bloc in octets.chunks(3) {
-            let n = (bloc[0] as u32) << 16
-                | (*bloc.get(1).unwrap_or(&0) as u32) << 8
-                | *bloc.get(2).unwrap_or(&0) as u32;
+            let n =
+                (bloc[0] as u32) << 16 | (*bloc.get(1).unwrap_or(&0) as u32) << 8 | *bloc.get(2).unwrap_or(&0) as u32;
             let utiles = bloc.len() + 1;
             for (i, decalage) in [18, 12, 6, 0].into_iter().enumerate() {
                 if i < utiles {
@@ -843,18 +839,13 @@ fn base64_utf7(code: &str) -> Option<String> {
             bits &= (1 << nb_bits) - 1;
         }
     }
-    let unites: Vec<u16> = octets
-        .chunks_exact(2)
-        .map(|p| u16::from_be_bytes([p[0], p[1]]))
-        .collect();
+    let unites: Vec<u16> = octets.chunks_exact(2).map(|p| u16::from_be_bytes([p[0], p[1]])).collect();
     String::from_utf16(&unites).ok()
 }
 
 fn nombre_apres(texte: &str, clef: &str) -> Option<u64> {
     let reste = texte.split_once(clef)?.1;
-    let fin = reste
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(reste.len());
+    let fin = reste.find(|c: char| !c.is_ascii_digit()).unwrap_or(reste.len());
     reste[..fin].parse().ok()
 }
 
@@ -910,10 +901,14 @@ mod tests {
 
     #[test]
     fn permanentflags_et_mots_cles() {
-        let libres = analyser_select("* OK [PERMANENTFLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*)] Flags permitted.\r\n");
+        let libres = analyser_select(
+            "* OK [PERMANENTFLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft \\*)] Flags permitted.\r\n",
+        );
         assert!(!libres.sans_mots_cles);
         // Exchange Online : pas de « \* ».
-        let fermes = analyser_select("* OK [PERMANENTFLAGS (\\Seen \\Answered \\Flagged \\Deleted \\Draft $MDNSent)] Permanent flags\r\n");
+        let fermes = analyser_select(
+            "* OK [PERMANENTFLAGS (\\Seen \\Answered \\Flagged \\Deleted \\Draft $MDNSent)] Permanent flags\r\n",
+        );
         assert!(fermes.sans_mots_cles);
         assert!(!analyser_select("* 3 EXISTS\r\n").sans_mots_cles, "sans PERMANENTFLAGS : tout est permis");
     }
@@ -926,7 +921,10 @@ mod tests {
             Some((1, "administratif@exemple.fr".to_string()))
         );
         // L'adresse telle que relevée, quelle que soit la casse du chemin.
-        assert_eq!(boite_partagee("Shared/contact@x.fr/Trash/2025", "/", &partagees), Some((1, "Contact@x.fr".to_string())));
+        assert_eq!(
+            boite_partagee("Shared/contact@x.fr/Trash/2025", "/", &partagees),
+            Some((1, "Contact@x.fr".to_string()))
+        );
         assert_eq!(boite_partagee("Shared/contact@x.fr", "/", &partagees), Some((1, "Contact@x.fr".to_string())));
         // Un dossier du compte, l'espace lui-même, un séparateur inconnu : rien.
         assert_eq!(boite_partagee("contact@x.fr/INBOX", "/", &partagees), None);
@@ -952,7 +950,10 @@ mod tests {
         assert_eq!(analyser_metadata(&reponse, &litteraux, entree).as_deref(), Some(r#"{"version":1}"#));
         let cite = "* METADATA INBOX (/shared/vendor/mmedia/mmail/categories \"{\\\"a\\\":1}\")\r\n";
         assert_eq!(analyser_metadata(cite, &[], entree).as_deref(), Some(r#"{"a":1}"#));
-        assert_eq!(analyser_metadata("* METADATA INBOX (/shared/vendor/mmedia/mmail/categories NIL)\r\n", &[], entree), None);
+        assert_eq!(
+            analyser_metadata("* METADATA INBOX (/shared/vendor/mmedia/mmail/categories NIL)\r\n", &[], entree),
+            None
+        );
         assert_eq!(analyser_metadata("m1 OK\r\n", &[], entree), None);
     }
 
@@ -1068,10 +1069,7 @@ mod tests {
         );
         assert_eq!(chemin_de_sous_dossier("Clients", "/", "A & B").unwrap(), "Clients/A &- B");
         assert!(chemin_de_sous_dossier("INBOX", "/", "  ").is_err());
-        assert_eq!(
-            chemin_de_sous_dossier("INBOX", ".", "v1.2").unwrap_err(),
-            "le nom ne peut pas contenir « . »"
-        );
+        assert_eq!(chemin_de_sous_dossier("INBOX", ".", "v1.2").unwrap_err(), "le nom ne peut pas contenir « . »");
         assert!(chemin_de_sous_dossier("INBOX", "/", "a/b").is_err());
         assert!(chemin_de_sous_dossier("INBOX", "/", "tout*").is_err());
         assert!(chemin_de_sous_dossier("INBOX", "/", "50%").is_err());
@@ -1084,10 +1082,7 @@ mod tests {
     fn chemins_renommes() {
         assert_eq!(chemin_renomme("INBOX/Clients", "/", " Partenaires ").unwrap(), "INBOX/Partenaires");
         assert_eq!(chemin_renomme("Clients", "/", "Réglés").unwrap(), "R&AOk-gl&AOk-s");
-        assert_eq!(
-            chemin_renomme("INBOX.Archives.2025", ".", "Année 2025").unwrap(),
-            "INBOX.Archives.Ann&AOk-e 2025"
-        );
+        assert_eq!(chemin_renomme("INBOX.Archives.2025", ".", "Année 2025").unwrap(), "INBOX.Archives.Ann&AOk-e 2025");
         // Un seul niveau de dossiers : le nom remplace tout le chemin.
         assert_eq!(chemin_renomme("Clients", "NIL", "a.b").unwrap(), "a.b");
         assert_eq!(chemin_renomme("INBOX/Clients", "/", "a/b").unwrap_err(), "le nom ne peut pas contenir « / »");
@@ -1173,7 +1168,8 @@ mod tests {
     #[test]
     fn copyuid_de_move_et_de_copy() {
         // MOVE (RFC 6851) : réponse non étiquetée, avant les EXPUNGE.
-        let deplace = "* OK [COPYUID 38505 304,319:320 3956:3958] Moved UIDs.\r\n* 2 EXPUNGE\r\nm0009 OK Move completed.\r\n";
+        let deplace =
+            "* OK [COPYUID 38505 304,319:320 3956:3958] Moved UIDs.\r\n* 2 EXPUNGE\r\nm0009 OK Move completed.\r\n";
         assert_eq!(analyser_copyuid(deplace), Some((38505, vec![(304, 3956), (319, 3957), (320, 3958)])));
         // COPY : dans la réponse étiquetée.
         assert_eq!(analyser_copyuid("m0010 OK [COPYUID 7 12 40] Copy completed.\r\n"), Some((7, vec![(12, 40)])));
@@ -1208,7 +1204,8 @@ mod tests {
         assert!(analyser_namespace("* NAMESPACE ((\"\" \"/\")) NIL NIL\r\n").is_empty());
         assert!(analyser_namespace("m0003 BAD Unknown command\r\n").is_empty());
         // Plusieurs espaces, extensions (RFC 4466), séparateur « . », NIL en minuscules.
-        let divers = "* NAMESPACE ((\"INBOX.\" \".\")) ((\"Autres.\" \".\" \"X-PARAM\" (\"a\" \"b\"))(\"Moi.\" nil)) nil\r\n";
+        let divers =
+            "* NAMESPACE ((\"INBOX.\" \".\")) ((\"Autres.\" \".\" \"X-PARAM\" (\"a\" \"b\"))(\"Moi.\" nil)) nil\r\n";
         assert_eq!(
             analyser_namespace(divers),
             vec![("Autres.".to_string(), ".".to_string()), ("Moi.".to_string(), String::new())]

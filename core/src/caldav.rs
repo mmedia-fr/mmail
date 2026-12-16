@@ -102,13 +102,8 @@ pub(crate) fn est(noeud: &roxmltree::Node, espace: &str, nom: &str) -> bool {
 pub(crate) fn reponses<'a, 'b>(doc: &'b roxmltree::Document<'a>) -> Vec<(String, Vec<roxmltree::Node<'a, 'b>>)> {
     let mut sortie = Vec::new();
     for reponse in doc.descendants().filter(|n| est(n, DAV, "response")) {
-        let href = reponse
-            .children()
-            .find(|n| est(n, DAV, "href"))
-            .and_then(|n| n.text())
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let href =
+            reponse.children().find(|n| est(n, DAV, "href")).and_then(|n| n.text()).unwrap_or("").trim().to_string();
         let mut proprietes = Vec::new();
         for propstat in reponse.children().filter(|n| est(n, DAV, "propstat")) {
             let statut = propstat.children().find(|n| est(n, DAV, "status")).and_then(|n| n.text()).unwrap_or("");
@@ -131,12 +126,14 @@ pub(crate) fn reponses<'a, 'b>(doc: &'b roxmltree::Document<'a>) -> Vec<(String,
 pub fn lire_href(xml: &str, espace_dav: bool, nom: &str) -> Option<String> {
     let doc = roxmltree::Document::parse(xml).ok()?;
     let espace = if espace_dav { DAV } else { CALDAV };
-    reponses(&doc).into_iter().find_map(|(_, proprietes)| {
-        proprietes.iter().find(|p| est(p, espace, nom)).and_then(|p| {
-            p.children().find(|n| est(n, DAV, "href")).and_then(|n| n.text()).map(|t| t.trim().to_string())
+    reponses(&doc)
+        .into_iter()
+        .find_map(|(_, proprietes)| {
+            proprietes.iter().find(|p| est(p, espace, nom)).and_then(|p| {
+                p.children().find(|n| est(n, DAV, "href")).and_then(|n| n.text()).map(|t| t.trim().to_string())
+            })
         })
-    })
-    .filter(|h| !h.is_empty())
+        .filter(|h| !h.is_empty())
 }
 
 /// Agendas d'une réponse PROPFIND sur la collection : les collections de type
@@ -145,7 +142,8 @@ pub fn lire_agendas(xml: &str) -> Vec<AgendaDistant> {
     let Ok(doc) = roxmltree::Document::parse(xml) else { return Vec::new() };
     let mut agendas = Vec::new();
     for (href, proprietes) in reponses(&doc) {
-        let mut agenda = AgendaDistant { href, nom: String::new(), couleur: String::new(), ctag: String::new(), ecriture: true };
+        let mut agenda =
+            AgendaDistant { href, nom: String::new(), couleur: String::new(), ctag: String::new(), ecriture: true };
         let mut calendrier = false;
         // Sans la propriété, la RFC dit : tous les composants acceptés.
         let mut evenements = true;
@@ -266,7 +264,14 @@ pub trait Dav {
 
     /// Dépose (PUT) ou retire (DELETE) un objet — événement iCalendar ou
     /// fiche vCard, selon `type_contenu` —, sous `condition`.
-    fn ecrire(&self, methode: &str, url: &str, type_contenu: &str, corps: &str, condition: Condition) -> Resultat<Reponse>;
+    fn ecrire(
+        &self,
+        methode: &str,
+        url: &str,
+        type_contenu: &str,
+        corps: &str,
+        condition: Condition,
+    ) -> Resultat<Reponse>;
 }
 
 impl Dav for Acces<'_> {
@@ -287,7 +292,14 @@ impl Dav for Acces<'_> {
         })
     }
 
-    fn ecrire(&self, methode: &str, url: &str, type_contenu: &str, corps: &str, condition: Condition) -> Resultat<Reponse> {
+    fn ecrire(
+        &self,
+        methode: &str,
+        url: &str,
+        type_contenu: &str,
+        corps: &str,
+        condition: Condition,
+    ) -> Resultat<Reponse> {
         let jeton = crate::smtp::base64(format!("{}:{}", self.utilisateur, self.mot_de_passe).as_bytes());
         let mut entetes = vec![("Authorization", format!("Basic {jeton}")), ("Content-Type", type_contenu.to_string())];
         match condition {
@@ -295,7 +307,14 @@ impl Dav for Acces<'_> {
             Condition::SiEtag(etag) => entetes.push(("If-Match", etag.to_string())),
             Condition::SiAbsent => entetes.push(("If-None-Match", "*".to_string())),
         }
-        http::envoyer(&Demande { methode, url, accepte: "*/*", entetes: &entetes, corps: corps.as_bytes(), taille_max: TAILLE_MAX })
+        http::envoyer(&Demande {
+            methode,
+            url,
+            accepte: "*/*",
+            entetes: &entetes,
+            corps: corps.as_bytes(),
+            taille_max: TAILLE_MAX,
+        })
     }
 }
 
@@ -338,8 +357,8 @@ pub fn decouvrir(hote: &str, dav: &impl Dav) -> Resultat<Option<String>> {
 /// Du point de départ au principal, du principal à la collection des agendas.
 fn collection_depuis(depart: &str, dav: &impl Dav) -> Resultat<Option<String>> {
     let reponse = demander(dav, "PROPFIND", depart, "0", DEMANDE_PRINCIPAL)?;
-    let Some(principal) = lire_href(&texte(&reponse), true, "current-user-principal")
-        .and_then(|href| adresse(&reponse.adresse, &href))
+    let Some(principal) =
+        lire_href(&texte(&reponse), true, "current-user-principal").and_then(|href| adresse(&reponse.adresse, &href))
     else {
         return Ok(None);
     };
@@ -354,7 +373,9 @@ pub fn planification(dav: &impl Dav, url: &str) -> Resultat<bool> {
     if !(200..300).contains(&reponse.statut) {
         return Err(Erreur::Protocole(format!("OPTIONS {url} : HTTP {}", reponse.statut)));
     }
-    Ok(reponse.entete("dav").is_some_and(|v| v.split(',').any(|c| c.trim().eq_ignore_ascii_case("calendar-auto-schedule"))))
+    Ok(reponse
+        .entete("dav")
+        .is_some_and(|v| v.split(',').any(|c| c.trim().eq_ignore_ascii_case("calendar-auto-schedule"))))
 }
 
 /// Ce qu'a fait une synchronisation.
@@ -452,11 +473,8 @@ fn synchroniser_agenda(magasin: &Magasin, agenda: i64, url: &str, dav: &impl Dav
     let locaux = magasin.etags(agenda).map_err(index)?;
     let presents: HashSet<&str> = distants.iter().map(|o| o.href.as_str()).collect();
     let a_retirer: Vec<String> = locaux.keys().filter(|h| !presents.contains(h.as_str())).cloned().collect();
-    let a_lire: Vec<(String, String)> = distants
-        .into_iter()
-        .filter(|o| locaux.get(&o.href) != Some(&o.etag))
-        .map(|o| (o.href, o.etag))
-        .collect();
+    let a_lire: Vec<(String, String)> =
+        distants.into_iter().filter(|o| locaux.get(&o.href) != Some(&o.etag)).map(|o| (o.href, o.etag)).collect();
     magasin.retirer_evenements(agenda, &a_retirer).map_err(index)?;
     let mut lus = 0;
     for lot in a_lire.chunks(LOT) {
@@ -481,7 +499,9 @@ fn lire_lot(magasin: &Magasin, agenda: i64, url: &str, lot: &[(String, String)],
         }
         Err(Erreur::Refuse(motif)) if motif == http::TROP_VOLUMINEUSE => {
             if let [(href, etag)] = lot {
-                magasin.poser_evenements(agenda, &[ranger(href.clone(), etag.clone(), String::new())]).map_err(index)?;
+                magasin
+                    .poser_evenements(agenda, &[ranger(href.clone(), etag.clone(), String::new())])
+                    .map_err(index)?;
                 return Ok(1);
             }
             let (premiers, derniers) = lot.split_at(lot.len() / 2);

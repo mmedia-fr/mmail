@@ -36,7 +36,13 @@ fn lecture_d_une_fiche() {
     assert_eq!(f.courriels[1].cle, Some(1));
     assert_eq!(
         f.adresse,
-        Adresse { genre: "travail".into(), rue: "1 rue du Port".into(), code_postal: "12345".into(), ville: "Villeneuve".into(), pays: "France".into() }
+        Adresse {
+            genre: "travail".into(),
+            rue: "1 rue du Port".into(),
+            code_postal: "12345".into(),
+            ville: "Villeneuve".into(),
+            pays: "France".into()
+        }
     );
     // vCard 2.1 : paramètres nus.
     let f = lire("BEGIN:VCARD\nVERSION:2.1\nN:Martin;Paul\nTEL;CELL:0612\nTEL;WORK;FAX:0553\nEND:VCARD").unwrap();
@@ -146,7 +152,14 @@ fn creation() {
     };
     let ecrit = creer(&f, "abc-123", le_26_octobre()).unwrap();
     let l = lignes(&ecrit);
-    assert_eq!(&l[..3], &["VERSION:3.0".to_string(), format!("PRODID:-//MMEDIA//MMail {}//FR", env!("CARGO_PKG_VERSION")), "UID:abc-123".into()]);
+    assert_eq!(
+        &l[..3],
+        &[
+            "VERSION:3.0".to_string(),
+            format!("PRODID:-//MMEDIA//MMail {}//FR", env!("CARGO_PKG_VERSION")),
+            "UID:abc-123".into()
+        ]
+    );
     for attendue in [
         "FN:Jean Martin",
         "N:Martin;Jean;;;",
@@ -168,12 +181,22 @@ fn creation() {
     assert_eq!(relue.adresse, f.adresse);
     // Sans rien, ou avec une adresse fausse : refusée.
     assert!(creer(&Fiche::default(), "x", le_26_octobre()).is_err());
-    let fausse = Fiche { courriels: vec![Coordonnee { genre: "autre".into(), valeur: "pas une adresse".into(), cle: None }], ..Default::default() };
+    let fausse = Fiche {
+        courriels: vec![Coordonnee { genre: "autre".into(), valeur: "pas une adresse".into(), cle: None }],
+        ..Default::default()
+    };
     assert!(creer(&fausse, "x", le_26_octobre()).unwrap_err().contains("invalide"));
     // Un nom seul ou une adresse seule suffit ; le nom affiché suit.
-    let seule = Fiche { courriels: vec![Coordonnee { genre: "autre".into(), valeur: "x@y.fr".into(), cle: None }], ..Default::default() };
+    let seule = Fiche {
+        courriels: vec![Coordonnee { genre: "autre".into(), valeur: "x@y.fr".into(), cle: None }],
+        ..Default::default()
+    };
     let l = lignes(&creer(&seule, "x", le_26_octobre()).unwrap());
-    assert!(l.contains(&"FN:x@y.fr".to_string()) && l.contains(&"N:;;;;".to_string()) && l.contains(&"EMAIL:x@y.fr".to_string()));
+    assert!(
+        l.contains(&"FN:x@y.fr".to_string())
+            && l.contains(&"N:;;;;".to_string())
+            && l.contains(&"EMAIL:x@y.fr".to_string())
+    );
 }
 
 #[test]

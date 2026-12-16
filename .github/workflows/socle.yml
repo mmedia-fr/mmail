@@ -304,7 +304,9 @@ jobs:
             $i = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $f).Path)
             $chiffres = "$($i.ProductMajorPart).$($i.ProductMinorPart).$($i.ProductBuildPart)"
             Write-Host "$f : produit « $($i.ProductName) » $($i.ProductVersion) ($chiffres.$($i.ProductPrivatePart)) | fichier $($i.FileVersion) | « $($i.FileDescription) »"
-            if ($i.ProductName -ne 'MMail' -or $i.ProductVersion -ne $version -or $chiffres -ne $version) { $ecarts++ }
+            # Inno Setup écrit les textes de l'installeur à la place de modèles
+            # de longueur fixe, complétés par des espaces : ils comptent sans.
+            if ("$($i.ProductName)".Trim() -ne 'MMail' -or "$($i.ProductVersion)".Trim() -ne $version -or $chiffres -ne $version) { $ecarts++ }
           }
           if ($ecarts -gt 0) { throw "$ecarts fichier(s) sans le nom de produit MMail ou la version $version" }
           # La page de l'installeur lit ce fichier : marque UTF-8 en tête.

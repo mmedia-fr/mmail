@@ -43,14 +43,45 @@ jobs:
           # La clé par défaut ne distingue pas les versions d'Ubuntu : des objets
           # compilés sous glibc 2.39 (__isoc23_*) ne se lient pas sous 2.35.
           key: ${{ matrix.os }}
-      - uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+      # Installation de Qt : l'action passe par apt (dépendances du système),
+      # dont un dépôt refuse parfois les runners (403, code 100). Trois
+      # tentatives, avec une pause de 60 puis 120 s ; seule la dernière arrête
+      # le job.
+      - name: Qt
+        id: qt_1
+        continue-on-error: true
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: ""
+          cache: true
+      - name: Qt — pause de 60 s avant la 2e tentative
+        if: steps.qt_1.outcome == 'failure'
+        run: sleep 60
+      - name: Qt — 2e tentative
+        id: qt_2
+        if: steps.qt_1.outcome == 'failure'
+        continue-on-error: true
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: ""
+          cache: true
+      - name: Qt — pause de 120 s avant la 3e tentative
+        if: steps.qt_2.outcome == 'failure'
+        run: sleep 120
+      - name: Qt — 3e tentative
+        if: steps.qt_2.outcome == 'failure'
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ""
           cache: true
       - name: Dépendances Linux
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev ninja-build libsecret-1-dev
+        run: |
+          bash .github/reessayer.sh sudo apt-get update
+          bash .github/reessayer.sh sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev ninja-build libsecret-1-dev
       - name: MSVC
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
@@ -89,7 +120,7 @@ jobs:
           # serveur comme chez un utilisateur. Hors champ : l'envoi SMTP et
           # l'agenda (SOGo), toujours éprouvés à la main.
           set -euo pipefail
-          sudo apt-get install -y -q dovecot-imapd > /dev/null
+          bash .github/reessayer.sh sudo apt-get install -y -q dovecot-imapd > /dev/null
           sudo systemctl stop dovecot
           D=/tmp/mmail-dovecot
           mkdir -p $D/boites
@@ -680,8 +711,8 @@ jobs:
           # l'amont : linuxdeploy au sommet 07333c6e, le greffon Qt au sommet
           # 9b9fca17.
           outils=https://github.com/mmedia-fr/mmail/releases/download/outils-linuxdeploy-2026-12-01
-          curl -sSfL -o linuxdeploy.AppImage "$outils/linuxdeploy-x86_64.AppImage"
-          curl -sSfL -o linuxdeploy-plugin-qt.AppImage "$outils/linuxdeploy-plugin-qt-x86_64.AppImage"
+          bash .github/reessayer.sh curl -sSfL -o linuxdeploy.AppImage "$outils/linuxdeploy-x86_64.AppImage"
+          bash .github/reessayer.sh curl -sSfL -o linuxdeploy-plugin-qt.AppImage "$outils/linuxdeploy-plugin-qt-x86_64.AppImage"
           # Empreintes des versions éprouvées : un fichier changé arrête la
           # fabrication au lieu d'entrer dans un paquet publié. Changer d'outil
           # = nouvelle préversion, puis cette adresse et ces deux lignes.
@@ -751,13 +782,44 @@ jobs:
           workspaces: core
           key: qualite
       # cxx-qt compile ses ponts C++ contre Qt, même pour une simple analyse.
-      - uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+      # Installation de Qt : l'action passe par apt (dépendances du système),
+      # dont un dépôt refuse parfois les runners (403, code 100). Trois
+      # tentatives, avec une pause de 60 puis 120 s ; seule la dernière arrête
+      # le job.
+      - name: Qt
+        id: qt_1
+        continue-on-error: true
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: ""
+          cache: true
+      - name: Qt — pause de 60 s avant la 2e tentative
+        if: steps.qt_1.outcome == 'failure'
+        run: sleep 60
+      - name: Qt — 2e tentative
+        id: qt_2
+        if: steps.qt_1.outcome == 'failure'
+        continue-on-error: true
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: ""
+          cache: true
+      - name: Qt — pause de 120 s avant la 3e tentative
+        if: steps.qt_2.outcome == 'failure'
+        run: sleep 120
+      - name: Qt — 3e tentative
+        if: steps.qt_2.outcome == 'failure'
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ""
           cache: true
       - name: Dépendances Linux
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libsecret-1-dev
+        run: |
+          bash .github/reessayer.sh sudo apt-get update
+          bash .github/reessayer.sh sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libsecret-1-dev
       - name: Analyse statique (clippy)
         run: cargo clippy --manifest-path core/Cargo.toml --all-targets --locked -- -D warnings
       # Après clippy, et même s'il a échoué : les deux constats d'un coup.
@@ -815,7 +877,33 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           targets: ${{ matrix.cible }}
+      # Installation de Qt : l'action passe par apt (dépendances du système),
+      # dont un dépôt refuse parfois les runners (403, code 100). Trois
+      # tentatives, avec une pause de 60 puis 120 s ; seule la dernière arrête
+      # le job.
       - name: Qt hôte (bureau Linux)
+        id: qt_hote_1
+        continue-on-error: true
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+      - name: Qt hôte (bureau Linux) — pause de 60 s avant la 2e tentative
+        if: steps.qt_hote_1.outcome == 'failure'
+        run: sleep 60
+      - name: Qt hôte (bureau Linux) — 2e tentative
+        id: qt_hote_2
+        if: steps.qt_hote_1.outcome == 'failure'
+        continue-on-error: true
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+      - name: Qt hôte (bureau Linux) — pause de 120 s avant la 3e tentative
+        if: steps.qt_hote_2.outcome == 'failure'
+        run: sleep 120
+      - name: Qt hôte (bureau Linux) — 3e tentative
+        if: steps.qt_hote_2.outcome == 'failure'
         uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
         with:
           version: ${{ env.QT_VERSION }}
@@ -824,6 +912,38 @@ jobs:
         shell: bash
         run: echo "QT_HOST_DIR=$QT_ROOT_DIR" >> "$GITHUB_ENV"
       - name: Qt Android
+        id: qt_android_1
+        continue-on-error: true
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: all_os
+          target: android
+          arch: android_${{ matrix.abi }}
+          # La page de connexion Microsoft intégrée (cf. ConnexionIntegree.qml).
+          modules: qtwebview
+          cache: true
+      - name: Qt Android — pause de 60 s avant la 2e tentative
+        if: steps.qt_android_1.outcome == 'failure'
+        run: sleep 60
+      - name: Qt Android — 2e tentative
+        id: qt_android_2
+        if: steps.qt_android_1.outcome == 'failure'
+        continue-on-error: true
+        uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: all_os
+          target: android
+          arch: android_${{ matrix.abi }}
+          # La page de connexion Microsoft intégrée (cf. ConnexionIntegree.qml).
+          modules: qtwebview
+          cache: true
+      - name: Qt Android — pause de 120 s avant la 3e tentative
+        if: steps.qt_android_2.outcome == 'failure'
+        run: sleep 120
+      - name: Qt Android — 3e tentative
+        if: steps.qt_android_2.outcome == 'failure'
         uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
         with:
           version: ${{ env.QT_VERSION }}
@@ -851,8 +971,22 @@ jobs:
           "$QT_ROOT_DIR/bin/qt-cmake" -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$NDK" \
             -DQT_HOST_PATH="$HOST"
+      # Bibliothèques que Gradle télécharge pour le paquet (plugin Android,
+      # Kotlin…) et Gradle lui-même : gardées d'une exécution à l'autre. Elles
+      # dépendent du modèle Gradle de Qt, donc de sa version. Une branche ne
+      # lit que ses propres caches et ceux de main.
+      - name: Cache Gradle
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-qt${{ env.QT_VERSION }}-jdk17
+      # Gradle télécharge depuis Maven Central, qui refuse parfois les runners
+      # (429) : la construction est reprise jusqu'à trois fois. Ce qui est
+      # déjà compilé n'est pas refait.
       - name: Construction APK
-        run: cmake --build _build --target apk
+        run: bash .github/reessayer.sh cmake --build _build --target apk
       - name: Icône de l'APK
         shell: bash
         run: |

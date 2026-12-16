@@ -93,11 +93,13 @@ pub fn nouvel_uid() -> String {
 // ------------------------------------------------------------- dates
 
 fn lire_jour(texte: &str) -> Result<NaiveDate, String> {
-    NaiveDate::parse_from_str(texte.trim().get(..10).unwrap_or(""), "%Y-%m-%d").map_err(|_| format!("date invalide : {texte}"))
+    NaiveDate::parse_from_str(texte.trim().get(..10).unwrap_or(""), "%Y-%m-%d")
+        .map_err(|_| format!("date invalide : {texte}"))
 }
 
 fn lire_local(texte: &str) -> Result<NaiveDateTime, String> {
-    NaiveDateTime::parse_from_str(texte.trim(), "%Y-%m-%dT%H:%M").map_err(|_| format!("date et heure invalides : {texte}"))
+    NaiveDateTime::parse_from_str(texte.trim(), "%Y-%m-%dT%H:%M")
+        .map_err(|_| format!("date et heure invalides : {texte}"))
 }
 
 const JOURS_ICAL: [&str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
@@ -148,7 +150,8 @@ pub fn vtimezone(tz: chrono_tz::Tz, annee: i32) -> Composant {
             .map(|d| (d - Duration::days(1)).day())
             .unwrap_or(31);
         let rang: i32 = if jour + 7 > dans_le_mois { -1 } else { ((jour - 1) / 7 + 1) as i32 };
-        let mut c = Composant { nom: if vers > de { "DAYLIGHT".into() } else { "STANDARD".into() }, ..Default::default() };
+        let mut c =
+            Composant { nom: if vers > de { "DAYLIGHT".into() } else { "STANDARD".into() }, ..Default::default() };
         // Premier changement selon cette règle en 1970, comme l'écrivent les
         // logiciels courants : la définition vaut pour toutes les années.
         let premier = nieme_jour(1970, local.month(), local.weekday(), rang).unwrap_or(local.date());
@@ -171,7 +174,8 @@ fn nieme_jour(annee: i32, mois: u32, jour: Weekday, rang: i32) -> Option<NaiveDa
     if rang > 0 {
         NaiveDate::from_weekday_of_month_opt(annee, mois, jour, rang as u8)
     } else {
-        let mut d = NaiveDate::from_ymd_opt(annee, mois, 1)?.checked_add_months(chrono::Months::new(1))? - Duration::days(1);
+        let mut d =
+            NaiveDate::from_ymd_opt(annee, mois, 1)?.checked_add_months(chrono::Months::new(1))? - Duration::days(1);
         while d.weekday() != jour {
             d -= Duration::days(1);
         }
@@ -263,9 +267,8 @@ pub(crate) fn origine_de(racine: &Composant, c: &Composant) -> Option<i64> {
 pub fn saisie_de(ical: &str, occurrence: Option<i64>, tz: chrono_tz::Tz) -> Option<Saisie> {
     let racine = analyser(ical)?;
     let m = &racine.enfants[maitre(&racine)?];
-    let remplacante = occurrence.and_then(|o| {
-        racine.enfants.iter().find(|c| c.nom == "VEVENT" && origine_de(&racine, c) == Some(o))
-    });
+    let remplacante =
+        occurrence.and_then(|o| racine.enfants.iter().find(|c| c.nom == "VEVENT" && origine_de(&racine, c) == Some(o)));
     let source = remplacante.unwrap_or(m);
     let (mut debut, duree) = bornes(&racine, source)?;
     if let (None, Some(o)) = (remplacante, occurrence) {
@@ -399,8 +402,16 @@ fn regle_de(s: &Saisie, bornes: &Bornes, tz: chrono_tz::Tz) -> Result<Option<Str
 fn rappel_valarm(titre: &str, minutes: i64) -> Composant {
     let mut a = Composant { nom: "VALARM".into(), ..Default::default() };
     a.proprietes.push(Propriete::nouvelle("ACTION", &[], "DISPLAY"));
-    a.proprietes.push(Propriete::nouvelle("DESCRIPTION", &[], &echapper(if titre.is_empty() { "Rappel" } else { titre })));
-    a.proprietes.push(Propriete::nouvelle("TRIGGER", &[], &if minutes == 0 { "PT0S".to_string() } else { format!("-PT{minutes}M") }));
+    a.proprietes.push(Propriete::nouvelle(
+        "DESCRIPTION",
+        &[],
+        &echapper(if titre.is_empty() { "Rappel" } else { titre }),
+    ));
+    a.proprietes.push(Propriete::nouvelle(
+        "TRIGGER",
+        &[],
+        &if minutes == 0 { "PT0S".to_string() } else { format!("-PT{minutes}M") },
+    ));
     a
 }
 
@@ -412,7 +423,9 @@ pub(crate) fn lire_adresse(texte: &str) -> Option<(String, String)> {
         _ => ("", t),
     };
     let adresse = adresse.to_lowercase();
-    let valide = adresse.contains('@') && !adresse.starts_with('@') && !adresse.ends_with('@')
+    let valide = adresse.contains('@')
+        && !adresse.starts_with('@')
+        && !adresse.ends_with('@')
         && !adresse.chars().any(|c| c.is_whitespace() || c == ',' || c == ';');
     valide.then(|| (nom.to_string(), adresse))
 }
@@ -510,9 +523,11 @@ pub fn creer(s: &Saisie, tz: chrono_tz::Tz, maintenant: DateTime<Utc>) -> Result
     let uid = nouvel_uid();
     let mut racine = Composant { nom: "VCALENDAR".into(), ..Default::default() };
     racine.proprietes.push(Propriete::nouvelle("VERSION", &[], "2.0"));
-    racine
-        .proprietes
-        .push(Propriete::nouvelle("PRODID", &[], &format!("-//M-Media//MMail {}//FR", env!("CARGO_PKG_VERSION"))));
+    racine.proprietes.push(Propriete::nouvelle(
+        "PRODID",
+        &[],
+        &format!("-//M-Media//MMail {}//FR", env!("CARGO_PKG_VERSION")),
+    ));
     racine.proprietes.push(Propriete::nouvelle("CALSCALE", &[], "GREGORIAN"));
     let mut e = Composant { nom: "VEVENT".into(), ..Default::default() };
     e.proprietes.push(Propriete::nouvelle("UID", &[], &uid));
@@ -583,7 +598,8 @@ pub fn modifier(ical: &str, s: &Saisie, tz: chrono_tz::Tz, maintenant: DateTime<
     } else {
         let origine: i64 = s.occurrence.parse().map_err(|_| "occurrence invalide")?;
         let instant = Utc.timestamp_opt(origine, 0).single().ok_or("occurrence invalide")?;
-        let existante = racine.enfants.iter().position(|c| c.nom == "VEVENT" && origine_de(&racine, c) == Some(origine));
+        let existante =
+            racine.enfants.iter().position(|c| c.nom == "VEVENT" && origine_de(&racine, c) == Some(origine));
         let j = match existante {
             Some(j) => j,
             None => {

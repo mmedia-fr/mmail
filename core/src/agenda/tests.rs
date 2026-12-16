@@ -212,9 +212,11 @@ fn grille_colonnes_des_chevauchements_et_bandeau() {
     let paris: chrono_tz::Tz = "Europe/Paris".parse().unwrap();
     let lundi = NaiveDate::from_ymd_opt(2026, 10, 5).unwrap();
     let mut salon = occ("2026-10-09T00:00:00Z", "2026-10-11T00:00:00Z", "Salon");
-    salon.journee = Some((NaiveDate::from_ymd_opt(2026, 10, 9).unwrap(), NaiveDate::from_ymd_opt(2026, 10, 11).unwrap()));
+    salon.journee =
+        Some((NaiveDate::from_ymd_opt(2026, 10, 9).unwrap(), NaiveDate::from_ymd_opt(2026, 10, 11).unwrap()));
     let mut ferie = occ("2026-10-10T00:00:00Z", "2026-10-11T00:00:00Z", "Férié");
-    ferie.journee = Some((NaiveDate::from_ymd_opt(2026, 10, 10).unwrap(), NaiveDate::from_ymd_opt(2026, 10, 11).unwrap()));
+    ferie.journee =
+        Some((NaiveDate::from_ymd_opt(2026, 10, 10).unwrap(), NaiveDate::from_ymd_opt(2026, 10, 11).unwrap()));
     let liste = vec![
         // Mardi : A 9 h–11 h, B 10 h–12 h, C 11 h–12 h (A libéré : colonne 0), D 14 h seul.
         occ("2026-10-06T07:00:00Z", "2026-10-06T09:00:00Z", "A"),
@@ -250,7 +252,10 @@ fn grille_colonnes_des_chevauchements_et_bandeau() {
     assert_eq!((bande("Salon").de, bande("Salon").a, bande("Salon").ligne), (4, 6, 0));
     assert_eq!((bande("Férié").de, bande("Férié").a, bande("Férié").ligne), (5, 6, 1));
     assert_eq!(g.lignes, 2);
-    assert_eq!(g.fiches[g.cases.iter().find(|c| g.fiches[c.fiche].titre == "A").unwrap().fiche].quand, "mardi 6 octobre 2026, 09:00 – 11:00");
+    assert_eq!(
+        g.fiches[g.cases.iter().find(|c| g.fiches[c.fiche].titre == "A").unwrap().fiche].quand,
+        "mardi 6 octobre 2026, 09:00 – 11:00"
+    );
     assert_eq!(g.fiches[bande("Salon").fiche].quand, "du vendredi 9 au samedi 10 octobre 2026, toute la journée");
 }
 
@@ -259,7 +264,8 @@ fn vue_mois_journees_entieres_d_abord() {
     let paris: chrono_tz::Tz = "Europe/Paris".parse().unwrap();
     let premier = NaiveDate::from_ymd_opt(2026, 9, 28).unwrap();
     let mut ferie = occ("2026-10-06T00:00:00Z", "2026-10-07T00:00:00Z", "Férié");
-    ferie.journee = Some((NaiveDate::from_ymd_opt(2026, 10, 6).unwrap(), NaiveDate::from_ymd_opt(2026, 10, 7).unwrap()));
+    ferie.journee =
+        Some((NaiveDate::from_ymd_opt(2026, 10, 6).unwrap(), NaiveDate::from_ymd_opt(2026, 10, 7).unwrap()));
     let liste = vec![
         occ("2026-10-06T07:00:00Z", "2026-10-06T09:00:00Z", "Matin"),
         ferie,
@@ -270,13 +276,19 @@ fn vue_mois_journees_entieres_d_abord() {
         m.jours[i].iter().map(|e| (e.heure.clone(), m.fiches[e.fiche].titre.clone())).collect()
     };
     // Mardi 6 octobre : 8e case.
-    assert_eq!(titres(8), vec![("".into(), "Férié".into()), ("09:00".into(), "Matin".into()), ("23:00".into(), "Nuit".into())]);
+    assert_eq!(
+        titres(8),
+        vec![("".into(), "Férié".into()), ("09:00".into(), "Matin".into()), ("23:00".into(), "Nuit".into())]
+    );
     // Mercredi 7 : la suite de la nuit, sans heure.
     assert_eq!(titres(9), vec![("".into(), "Nuit".into())]);
     assert_eq!(date_longue(NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()), "jeudi 1er octobre 2026");
     let j = |a, m, d| NaiveDate::from_ymd_opt(a, m, d).unwrap();
     assert_eq!(plage_de_jours(j(2026, 9, 30), j(2026, 10, 2)), "du mercredi 30 septembre au vendredi 2 octobre 2026");
-    assert_eq!(plage_de_jours(j(2026, 12, 31), j(2027, 1, 1)), "du jeudi 31 décembre 2026 au vendredi 1er janvier 2027");
+    assert_eq!(
+        plage_de_jours(j(2026, 12, 31), j(2027, 1, 1)),
+        "du jeudi 31 décembre 2026 au vendredi 1er janvier 2027"
+    );
 }
 
 #[test]
@@ -288,7 +300,10 @@ fn vue_semaine_et_mois_depuis_l_index() {
     magasin
         .poser_agendas(
             compte,
-            &[("https://h/p/".into(), "Personnel".into(), "".into(), true), ("https://h/t/".into(), "Travail".into(), "#112233".into(), false)],
+            &[
+                ("https://h/p/".into(), "Personnel".into(), "".into(), true),
+                ("https://h/t/".into(), "Travail".into(), "#112233".into(), false),
+            ],
         )
         .unwrap();
     let agendas = magasin.agendas().unwrap();
@@ -312,7 +327,10 @@ fn vue_semaine_et_mois_depuis_l_index() {
     assert_eq!(v["cases"].as_array().unwrap().len(), 3);
     assert_eq!(v["bandes"].as_array().unwrap().len(), 1);
     let salon = &v["fiches"][v["bandes"][0]["fiche"].as_u64().unwrap() as usize];
-    assert_eq!((salon["titre"].as_str(), salon["couleur"].as_str(), salon["nomAgenda"].as_str()), (Some("Salon"), Some("#112233"), Some("Travail")));
+    assert_eq!(
+        (salon["titre"].as_str(), salon["couleur"].as_str(), salon["nomAgenda"].as_str()),
+        (Some("Salon"), Some("#112233"), Some("Travail"))
+    );
     // L'agenda sans couleur en reçoit une de la palette.
     assert!(v["fiches"].as_array().unwrap().iter().all(|f| f["couleur"].as_str().is_some_and(|c| c.starts_with('#'))));
 
@@ -361,9 +379,19 @@ TRIGGER:-PT1H\r\nEND:VALARM\r\nEND:VEVENT\r\n",
     assert!(echus("2026-10-07T07:14:00Z").is_empty());
     let r = echus("2026-10-07T07:16:00Z");
     assert_eq!(r.len(), 1);
-    assert_eq!((r[0].titre.as_str(), r[0].quand.as_str(), r[0].date.as_str()), ("Réunion", "mercredi 7 octobre 2026, 09:30 – 11:00", "2026-10-07"));
+    assert_eq!(
+        (r[0].titre.as_str(), r[0].quand.as_str(), r[0].date.as_str()),
+        ("Réunion", "mercredi 7 octobre 2026, 09:30 – 11:00", "2026-10-07")
+    );
     // Repoussé de cinq minutes : absent jusque-là, de retour ensuite.
-    magasin.poser_rappel(&r[0].cle, false, utc("2026-10-07T07:21:00Z").timestamp(), utc("2026-10-07T07:16:00Z").timestamp()).unwrap();
+    magasin
+        .poser_rappel(
+            &r[0].cle,
+            false,
+            utc("2026-10-07T07:21:00Z").timestamp(),
+            utc("2026-10-07T07:16:00Z").timestamp(),
+        )
+        .unwrap();
     assert!(echus("2026-10-07T07:20:00Z").is_empty());
     assert_eq!(echus("2026-10-07T07:22:00Z").len(), 1);
     // Vu : ne revient plus.

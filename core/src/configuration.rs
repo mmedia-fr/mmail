@@ -160,17 +160,10 @@ pub fn analyser_autoconfig(xml: &str, adresse: &str) -> Option<ServeurImap> {
     // Pas de DTD : roxmltree la refuse par défaut, et avec elle les entités.
     let document = roxmltree::Document::parse(xml).ok()?;
     let domaine = domaine(adresse)?;
-    document
-        .descendants()
-        .filter(|n| n.has_tag_name("incomingServer") && n.attribute("type") == Some("imap"))
-        .find_map(|serveur| {
-            let champ = |nom: &str| {
-                serveur
-                    .children()
-                    .find(|c| c.has_tag_name(nom))
-                    .and_then(|c| c.text())
-                    .map(str::trim)
-            };
+    document.descendants().filter(|n| n.has_tag_name("incomingServer") && n.attribute("type") == Some("imap")).find_map(
+        |serveur| {
+            let champ =
+                |nom: &str| serveur.children().find(|c| c.has_tag_name(nom)).and_then(|c| c.text()).map(str::trim);
             if !champ("socketType")?.eq_ignore_ascii_case("SSL") {
                 return None;
             }
@@ -184,10 +177,10 @@ pub fn analyser_autoconfig(xml: &str, adresse: &str) -> Option<ServeurImap> {
                 Some(_) => return None,
             }
             let hote = champ("hostname")?.replace("%EMAILDOMAIN%", domaine).to_ascii_lowercase();
-            let valide = !hote.is_empty()
-                && hote.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+            let valide = !hote.is_empty() && hote.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
             valide.then_some(ServeurImap { hote, port })
-        })
+        },
+    )
 }
 
 /// Adresse des liens de configuration du service de M-Media. `MMAIL_LIENS` la

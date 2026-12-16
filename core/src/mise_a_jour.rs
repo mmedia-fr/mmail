@@ -95,6 +95,10 @@ use cxx_qt_lib::QString;
 use crate::http;
 use crate::imap::Erreur;
 
+// Installation reprise au démarrage, d'un paquet qu'aucune fermeture n'a pu
+// installer (cf. le module, et cpp/installeur.h).
+pub(crate) mod reprise;
+
 /// Dernière publication du dépôt : ni préversion ni brouillon.
 const PUBLICATIONS: &str = "https://api.github.com/repos/mmedia-fr/mmail/releases/latest";
 
@@ -117,12 +121,16 @@ fn derniere_version() -> Result<(String, String), String> {
     let jeton = std::env::var("MMAIL_JETON_GITHUB").unwrap_or_default();
     let entetes: Vec<(&str, String)> =
         if jeton.is_empty() { Vec::new() } else { vec![("Authorization", format!("Bearer {jeton}"))] };
-    let demande = http::Demande { entetes: &entetes, ..http::Demande::simple("GET", PUBLICATIONS, "application/vnd.github+json") };
+    let demande = http::Demande {
+        entetes: &entetes,
+        ..http::Demande::simple("GET", PUBLICATIONS, "application/vnd.github+json")
+    };
     let reponse = http::envoyer(&demande).map_err(|e| format!("GitHub injoignable : {e}"))?;
     if reponse.statut != 200 {
         return Err(format!("GitHub répond {}", reponse.statut));
     }
-    let v: serde_json::Value = serde_json::from_slice(&reponse.corps).map_err(|e| format!("réponse illisible : {e}"))?;
+    let v: serde_json::Value =
+        serde_json::from_slice(&reponse.corps).map_err(|e| format!("réponse illisible : {e}"))?;
     let version = v["tag_name"].as_str().ok_or("réponse sans tag_name")?.trim_start_matches('v').to_string();
     let page = v["html_url"].as_str().ok_or("réponse sans html_url")?.to_string();
     // Une page ailleurs que sur le dépôt ne s'ouvre pas depuis MMail.
@@ -175,8 +183,8 @@ fn nom_du_paquet(version: &str, genre: &str) -> Option<String> {
 /// à jour », créée le 17/10/2026). En changer impose une version installée à la
 /// main sur chaque poste.
 const CLE_EMPREINTES: [u8; 32] = [
-    0xd7, 0x94, 0xc2, 0x9e, 0x42, 0x4b, 0xb0, 0xdb, 0xe9, 0x8d, 0x6a, 0x36, 0xc3, 0xb1, 0x7a, 0x24,
-    0x08, 0x18, 0xdc, 0x75, 0xf2, 0x1d, 0xaa, 0x26, 0x01, 0x80, 0xbc, 0xd3, 0x41, 0x61, 0xa1, 0x23,
+    0xd7, 0x94, 0xc2, 0x9e, 0x42, 0x4b, 0xb0, 0xdb, 0xe9, 0x8d, 0x6a, 0x36, 0xc3, 0xb1, 0x7a, 0x24, 0x08, 0x18, 0xdc,
+    0x75, 0xf2, 0x1d, 0xaa, 0x26, 0x01, 0x80, 0xbc, 0xd3, 0x41, 0x61, 0xa1, 0x23,
 ];
 
 /// Vrai si `signature` est la signature Ed25519 de `contenu` par la clé `cle`.
@@ -278,9 +286,10 @@ fn telecharger_paquet(
         return Err(format!("empreintes de la publication introuvables (statut {})", sommes.statut));
     }
     let adresse_signature = format!("{TELECHARGEMENTS}/v{version}/SHA256SUMS-{version}.txt.sig");
-    let signature =
-        avec_reprises(&PAUSES, &mut || http::requete_bornee("GET", &adresse_signature, "application/octet-stream", 1024))
-            .map_err(|e| format!("signature des empreintes illisible — {e}"))?;
+    let signature = avec_reprises(&PAUSES, &mut || {
+        http::requete_bornee("GET", &adresse_signature, "application/octet-stream", 1024)
+    })
+    .map_err(|e| format!("signature des empreintes illisible — {e}"))?;
     if signature.statut != 200 {
         return Err(format!("signature des empreintes introuvable (statut {})", signature.statut));
     }
@@ -289,6 +298,7 @@ fn telecharger_paquet(
     }
     let attendue = empreinte_publiee(&String::from_utf8_lossy(&sommes.corps), &nom)
         .ok_or_else(|| format!("la publication ne donne pas l'empreinte de {nom}"))?;
+    reprise::conserver_empreintes(genre, destination, version, &sommes.corps, &signature.corps);
     if empreinte_du_fichier(destination).as_deref() == Some(attendue.as_str()) {
         progression(100);
         return Ok(());
@@ -365,7 +375,7 @@ fn version_du_paquet(chemin: &Path) -> Option<String> {
 fn a_effacer(genre: &str, nom: &str) -> bool {
     let partiel = nom.starts_with(".MMail-") && nom.ends_with(".part");
     let paquet = genre == "setup" && nom.starts_with("MMail-") && nom.ends_with("-setup.exe");
-    partiel || paquet
+    partiel || paquet || (genre == "setup" && reprise::annexe(nom))
 }
 
 #[derive(Default)]
@@ -437,7 +447,7 @@ impl qobject::MiseAJour {
         for entree in entrees.flatten() {
             let chemin = entree.path();
             let nom = entree.file_name().to_string_lossy().into_owned();
-            if chemin != garder && a_effacer(&genre, &nom) && chemin.is_file() {
+            if chemin != garder && !reprise::annexe_de(&garder, &nom) && a_effacer(&genre, &nom) && chemin.is_file() {
                 let _ = fs::remove_file(&chemin);
             }
         }
@@ -494,9 +504,8 @@ mod tests {
     /// 17/10/2026 avec la clé privée, sur « mmail-empreintes\n ».
     #[test]
     fn cle_des_empreintes_de_mmedia() {
-        let temoin: Vec<u8> = (0..64)
-            .map(|i| u8::from_str_radix(&SIGNATURE_TEMOIN[2 * i..2 * i + 2], 16).unwrap())
-            .collect();
+        let temoin: Vec<u8> =
+            (0..64).map(|i| u8::from_str_radix(&SIGNATURE_TEMOIN[2 * i..2 * i + 2], 16).unwrap()).collect();
         assert!(signature_valide(b"mmail-empreintes\n", &temoin, &CLE_EMPREINTES));
         assert!(!signature_valide(b"mmail-empreintes", &temoin, &CLE_EMPREINTES));
     }
@@ -551,7 +560,8 @@ mod tests {
     }
 
     /// Le fichier publié avec la 0.5.7.
-    const SOMMES: &str = "8da62e93d0ef176b0013d6742a71fde5c6ef687e58a037259707d7bab6c44534  MMail-0.5.7-android-arm64.apk
+    const SOMMES: &str =
+        "8da62e93d0ef176b0013d6742a71fde5c6ef687e58a037259707d7bab6c44534  MMail-0.5.7-android-arm64.apk
 43b157b96a4a34adba6948c723648bd169a8cba6728d782642c35cbf2251bec9  MMail-0.5.7-setup.exe
 06adfd5e9a0cdf9e8b111abb0c9b40e1acf1b405097f0fc1cf1d81fe76b1c5dc  MMail-0.5.7-x86_64.AppImage
 ";

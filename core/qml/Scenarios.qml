@@ -6449,6 +6449,20 @@ QtObject {
         })
     }
 
+    /// Scénario « connexions » (0.8.0) : l'état des deux connexions
+    /// automatiques (cf. ConnexionsAutomatiques.qml), puis fermeture. Lancé
+    /// avec MMAIL_VERSION_ESSAI ancienne, une recherche de version partie
+    /// aurait proposé la dernière publication : « version proposée aucune »
+    /// dit qu'aucune réponse de GitHub n'est venue.
+    function etapeScenarioConnexions() {
+        console.log("scenario: connexions | sauvegarde " + connexionsAuto.sauvegardeAutomatique
+                    + " | sauvegarde coupée pour le poste " + connexionsAuto.sauvegardeCoupeePoste
+                    + " | versions " + connexionsAuto.rechercheVersions
+                    + " | versions coupées pour le poste " + connexionsAuto.versionsCoupeesPoste
+                    + " | version proposée " + (fenetre.versionNouvelle.length > 0 ? fenetre.versionNouvelle : "aucune"))
+        Qt.quit()
+    }
+
     /// Scénario « personnalisation » (0.8.6). MMAIL_DOSSIER :
     /// - « imposer » ou « libre » : le dossier de MMAIL_PERSONNALISATION donne
     ///   une apparence au nom de l'organisation, ses couleurs, son logo en

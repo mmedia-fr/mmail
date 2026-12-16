@@ -69,7 +69,14 @@ Dialog {
                 + "(« Carnet d'adresses… », « Nouveau contact… », « Fiches vides et doublons… »), "
                 + "« Vider les corbeilles et indésirables… » de tous les comptes, et la sauvegarde de "
                 + "la configuration (comptes, mots de passe, signatures, réglages), à restaurer sur ce "
-                + "poste ou un autre par « Restaurer une configuration sauvegardée… ».<br><br>"
+                + "poste ou un autre par « Restaurer une configuration sauvegardée… ». "
+                + "Deux connexions partent d'elles-mêmes, chacune avec sa case dans ce menu : "
+                + "« Sauvegarder la configuration automatiquement » (une copie chiffrée sur le poste, "
+                + "que le service de M-Media range sans pouvoir la lire, chaque minute où la "
+                + "configuration a changé) et « Rechercher les nouvelles versions » (une demande par "
+                + "jour à GitHub). Décochées, aucune demande ne part d'elle-même vers ces services ; "
+                + "la sauvegarde et la restauration se font encore par le menu. Ce que MMail envoie, et à qui : "
+                + "« Politique de confidentialité », dans « À propos de MMail ».<br><br>"
                 + "<b>Rédaction</b><br>"
                 + "« Nouveau message » (Ctrl+N), « Répondre » (Ctrl+R), « Répondre à tous » "
                 + "(Ctrl+Maj+R), « Transférer » (Ctrl+F) — boutons au-dessus du message, ou clic "
@@ -210,8 +217,9 @@ Dialog {
                 + "autre logiciel, pour cette fois ou pour tous les fichiers du même type (menu "
                 + "Affichage, « Logiciels d'ouverture… », pour les revoir) ; un type que le système ne "
                 + "sait pas ouvrir fait choisir le logiciel, retenu d'emblée ; « Joindre au message en "
-                + "cours » ou « Joindre à un nouveau message ». Un programme ou un script ne s'ouvre "
-                + "pas depuis MMail, il s'enregistre.")
+                + "cours » ou « Joindre à un nouveau message ». Ce qui peut lancer un programme ou un "
+                + "script — programme, script, page web, document Office à macros, connexion "
+                + "Bureau à distance — ne s'ouvre pas depuis MMail, il s'enregistre.")
         }
     }
 }

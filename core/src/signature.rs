@@ -23,7 +23,11 @@ pub fn nom_de_dossier(adresse: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c.to_ascii_lowercase() } else { '_' })
         .collect();
-    if nom.trim_matches(['_', '.']).is_empty() { "signature".to_string() } else { nom }
+    if nom.trim_matches(['_', '.']).is_empty() {
+        "signature".to_string()
+    } else {
+        nom
+    }
 }
 
 /// Importe une signature HTML (celle d'Outlook, typiquement) : le HTML est
@@ -41,7 +45,12 @@ pub fn importer(fichier: &Path, dossier: &Path, prefixe: &str) -> Result<String,
 type Telecharger<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
 
 /// `importer`, les images distantes demandées à `telecharger`.
-fn importer_avec(fichier: &Path, dossier: &Path, prefixe: &str, telecharger: Telecharger<'_>) -> Result<String, String> {
+fn importer_avec(
+    fichier: &Path,
+    dossier: &Path,
+    prefixe: &str,
+    telecharger: Telecharger<'_>,
+) -> Result<String, String> {
     let octets = std::fs::read(fichier).map_err(|e| format!("lecture de {} : {e}", fichier.display()))?;
     let source = decoder_html(&octets);
     let base = fichier
@@ -181,7 +190,8 @@ fn image_relative(base: &Path, adresse: &str) -> Option<Image> {
 /// et rend le fichier copié.
 pub fn copier_image(source: &Path, dossier: &Path, prefixe: &str) -> Result<PathBuf, String> {
     let nom = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let type_mime = type_image(&nom).ok_or_else(|| format!("« {nom} » n'est pas une image (PNG, JPEG, GIF, BMP, WebP)"))?;
+    let type_mime =
+        type_image(&nom).ok_or_else(|| format!("« {nom} » n'est pas une image (PNG, JPEG, GIF, BMP, WebP)"))?;
     let taille = std::fs::metadata(source).map_err(|e| format!("{nom} : {e}"))?.len();
     if taille > TAILLE_MAX {
         return Err(format!("« {nom} » dépasse 5 Mo : trop lourd pour une signature"));
@@ -229,8 +239,8 @@ pub fn decoder_html(octets: &[u8]) -> String {
 /// tirets, € et Œ… de la plage 0x80-0x9F.
 fn windows_1252(o: u8) -> char {
     const PLAGE: [char; 32] = [
-        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
-        '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘',
+        '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
     ];
     match o {
         0x80..=0x9F => PLAGE[(o - 0x80) as usize],
@@ -304,7 +314,11 @@ mod tests {
         assert_eq!(std::fs::read(&gif).unwrap(), b"GIF89a anime");
         assert!(html.contains(&format!("src=\"{}\"", url_fichier(&gif))), "{html}");
         assert!(!html.contains("hub.exemple.fr"), "{html}");
-        assert!(demandes.borrow().contains(&"https://hub.exemple.fr/sig/anime.gif?t=1&v=2".to_string()), "{:?}", demandes.borrow());
+        assert!(
+            demandes.borrow().contains(&"https://hub.exemple.fr/sig/anime.gif?t=1&v=2".to_string()),
+            "{:?}",
+            demandes.borrow()
+        );
         assert!(html.contains("Société"), "{html}");
         assert!(html.contains("p.MsoNormal{margin:0}"), "{html}");
         assert!(!html.contains("secret") && !html.contains("passwd") && !html.contains("script"), "{html}");
@@ -341,7 +355,10 @@ mod tests {
         assert_eq!(std::fs::read_dir(&cible).unwrap().count(), 2);
         // Rien de distant : le HTML revient tel quel, sans rien demander.
         let rien = |_: &str| -> Option<Vec<u8>> { panic!("rien à télécharger") };
-        assert_eq!(rapatrier_avec("<p>a</p><img src=\"file:///x.png\">", &cible, "s3", &rien), "<p>a</p><img src=\"file:///x.png\">");
+        assert_eq!(
+            rapatrier_avec("<p>a</p><img src=\"file:///x.png\">", &cible, "s3", &rien),
+            "<p>a</p><img src=\"file:///x.png\">"
+        );
         assert_eq!(type_par_contenu(b"GIF87a"), Some("image/gif"));
         assert_eq!(type_par_contenu(b"\xFF\xD8\xFF\xE0"), Some("image/jpeg"));
         assert_eq!(type_par_contenu(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));

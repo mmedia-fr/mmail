@@ -111,9 +111,7 @@ pub fn importance(message: &Message<'_>) -> i8 {
 
 /// Clef de tri : la date de réception du serveur, à défaut celle de l'en-tête.
 fn horodatage(entete: &Entete, date_entete: Option<i64>) -> i64 {
-    crate::protocole::secondes_date_interne(&entete.date_interne)
-        .or(date_entete)
-        .unwrap_or(0)
+    crate::protocole::secondes_date_interne(&entete.date_interne).or(date_entete).unwrap_or(0)
 }
 
 /// Corps lisible d'un message entier : le texte, ou le HTML réduit au texte.
@@ -209,7 +207,9 @@ fn cid_affiches(message: &Message<'_>) -> std::collections::HashSet<String> {
         let mut reste = minuscule.as_str();
         while let Some(i) = reste.find("cid:") {
             let apres = &reste[i + 4..];
-            let fin = apres.find(|c: char| c == '"' || c == '\'' || c == ')' || c == '>' || c.is_whitespace()).unwrap_or(apres.len());
+            let fin = apres
+                .find(|c: char| c == '"' || c == '\'' || c == ')' || c == '>' || c.is_whitespace())
+                .unwrap_or(apres.len());
             cids.insert(crate::rendu::normaliser_cid(&apres[..fin]));
             reste = &apres[fin..];
         }
@@ -241,16 +241,25 @@ fn type_de(partie: &mail_parser::MessagePart<'_>) -> String {
 /// chemin, qui pourrait faire écrire hors du dossier choisi —, sans caractère
 /// de contrôle ni caractère interdit sous Windows, et borné en longueur. Un
 /// nom absent ou vide devient « piece-jointe-N » avec l'extension du type.
+///
+/// Le nom rendu est celui que le fichier portera réellement sur le disque :
+/// c'est sur lui que portent le refus d'ouvrir un programme
+/// (`ouverture_risquee`) et la marque « provenant d'Internet ».
 pub fn nom_sur(nom: &str, indice: usize, type_mime: &str) -> String {
     let dernier = nom.rsplit(['/', '\\']).next().unwrap_or("");
-    let propre: String = dernier
-        .chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
-        .collect();
-    let propre = propre.trim().trim_matches('.').trim().to_string();
+    let propre: String =
+        dernier.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).collect();
+    // Windows retire les points et les espaces de fin à la création d'un
+    // fichier : « facture.exe . . » s'y écrit « facture.exe ». Une seule passe
+    // de nettoyage laissait « facture.exe . », d'extension vide, donc jugé
+    // sans risque, alors que le fichier écrit était un programme. Points et
+    // espaces partent donc tous, mêlés dans n'importe quel ordre, en tête
+    // comme en fin.
+    let propre = sans_points_ni_espaces(&propre, true).to_string();
     // Noms réservés de Windows : « CON », « NUL.txt »… y désignent un
-    // périphérique, pas un fichier.
-    let racine = propre.split('.').next().unwrap_or("").to_ascii_uppercase();
+    // périphérique, pas un fichier ; « CON .txt » aussi, Windows ignorant les
+    // espaces qui précèdent l'extension d'un nom de périphérique.
+    let racine = propre.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     let reserve = matches!(racine.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (racine.len() == 4
             && (racine.starts_with("COM") || racine.starts_with("LPT"))
@@ -267,7 +276,22 @@ pub fn nom_sur(nom: &str, indice: usize, type_mime: &str) -> String {
     let extension = propre.rfind('.').map(|i| propre[i..].to_string()).unwrap_or_default();
     let extension: String = extension.chars().take(16).collect();
     let tronque: String = propre.chars().take(150 - extension.chars().count()).collect();
-    format!("{tronque}{extension}")
+    // Une extension coupée peut finir à son tour par des espaces
+    // (« .exe      x » ramené à « .exe      ») : même nettoyage.
+    sans_points_ni_espaces(&format!("{tronque}{extension}"), false).to_string()
+}
+
+/// `nom` sans les points ni les espaces de fin — ni ceux de tête si `tete` —,
+/// que Windows ignore à la création d'un fichier. Les autres blancs (espace
+/// insécable…) partent aussi : un nom ne gagne rien à les garder.
+fn sans_points_ni_espaces(nom: &str, tete: bool) -> &str {
+    let ignore = |c: char| c == '.' || c.is_whitespace();
+    let nom = nom.trim_end_matches(ignore);
+    if tete {
+        nom.trim_start_matches(ignore)
+    } else {
+        nom
+    }
 }
 
 fn extension_de(type_mime: &str) -> &'static str {
@@ -287,20 +311,35 @@ fn extension_de(type_mime: &str) -> &'static str {
 /// Vrai si ouvrir ce fichier d'un double clic lancerait un programme ou un
 /// script. Ces pièces jointes ne s'ouvrent pas depuis MMail : on les
 /// enregistre, et l'on décide ensuite en connaissance de cause.
+///
+/// Points et espaces de fin sont ignorés, comme Windows le fait à la création
+/// du fichier : « facture.exe . » est un programme (cf. `nom_sur`).
 pub fn ouverture_risquee(nom: &str) -> bool {
     const EXECUTABLES: &[&str] = &[
-        "exe", "com", "bat", "cmd", "scr", "pif", "msi", "msp", "mst", "jar", "js", "jse",
-        "vbs", "vbe", "wsf", "wsh", "wsc", "ps1", "psm1", "psd1", "hta", "cpl", "lnk", "url",
-        "reg", "inf", "dll", "sys", "msc", "application", "appref-ms", "gadget", "appx",
-        "appxbundle", "msix", "msixbundle", "iso", "img", "vhd", "vhdx", "scf", "sct",
-        "settingcontent-ms", "sh", "run", "desktop", "appimage", "apk", "py", "pl",
-        "command", "app", "pkg", "dmg",
+        "exe", "com", "bat", "cmd", "scr", "pif", "msi", "msp", "mst", "jar", "js", "jse", "vbs", "vbe", "wsf", "wsh",
+        "wsc", "ps1", "psm1", "psd1", "hta", "cpl", "lnk", "url", "reg", "inf", "dll", "sys", "msc", "application",
+        "appref-ms", "gadget", "appx", "appxbundle", "msix", "msixbundle", "iso", "img", "vhd", "vhdx", "scf", "sct",
+        "settingcontent-ms", "sh", "run", "desktop", "appimage", "apk", "py", "pl", "command", "app", "pkg", "dmg",
         // Aide compilée, compléments Office qui exécutent du code dès
         // l'ouverture, connexions de données, bases Access (0.6.4).
-        "chm", "hlp", "xll", "xla", "xlam", "ppam", "iqy", "slk", "mde", "mdb", "accde", "ade",
-        "adp", "library-ms", "searchconnector-ms", "jnlp", "xbap", "msu", "ocx", "ws", "wiz",
-        "diagcab", "mht", "mhtml",
+        "chm", "hlp", "xll", "xla", "xlam", "ppam", "iqy", "slk", "mde", "mdb", "accde", "ade", "adp", "library-ms",
+        "searchconnector-ms", "jnlp", "xbap", "msu", "ocx", "ws", "wiz", "diagcab", "mht", "mhtml",
+        // Pages web : ouvertes dans le navigateur, leurs scripts s'exécutent
+        // et leurs formulaires imitent la page de connexion d'un service
+        // (hameçonnage). Le SVG est une image qui porte aussi des scripts.
+        "html", "htm", "xhtml", "xht", "shtml", "svg", "svgz",
+        // Connexion « Bureau à distance » : ouvre une session sur un serveur
+        // choisi par l'expéditeur, disques et presse-papiers du poste
+        // partagés avec lui.
+        "rdp", // Carnets OneNote, qui embarquent des fichiers à lancer d'un clic.
+        "one", "onepkg",
+        // Documents, modèles et diaporamas Office à macros (le « m » de
+        // l'extension). Les formats ordinaires (.docx, .xlsx, .doc, .xls,
+        // .xlsb…), d'usage courant, restent ouverts : la marque « provenant
+        // d'Internet » les fait ouvrir par Office en mode protégé.
+        "docm", "dotm", "xlsm", "xltm", "pptm", "potm", "ppsm", "sldm",
     ];
+    let nom = sans_points_ni_espaces(nom, false);
     let Some((_, extension)) = nom.rsplit_once('.') else {
         return false;
     };
@@ -365,9 +404,10 @@ fn html_vers_texte(html: &str) -> String {
                 ignorer = Some(nom);
             }
             "br" => texte.push('\n'),
-            "p" | "div" | "tr" | "table" | "blockquote" | "ul" | "ol" | "hr" | "section"
-            | "article" | "header" | "footer" | "center" | "pre" | "address" | "h1" | "h2"
-            | "h3" | "h4" | "h5" | "h6" => a_la_ligne(&mut texte),
+            "p" | "div" | "tr" | "table" | "blockquote" | "ul" | "ol" | "hr" | "section" | "article" | "header"
+            | "footer" | "center" | "pre" | "address" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                a_la_ligne(&mut texte)
+            }
             "li" if !fermante => {
                 a_la_ligne(&mut texte);
                 texte.push_str("• ");
@@ -503,12 +543,7 @@ fn premier_contact(adresses: &Address<'_>) -> (String, String) {
     adresses
         .iter()
         .next()
-        .map(|a| {
-            (
-                a.name().unwrap_or_default().to_string(),
-                a.address().unwrap_or_default().to_string(),
-            )
-        })
+        .map(|a| (a.name().unwrap_or_default().to_string(), a.address().unwrap_or_default().to_string()))
         .unwrap_or_default()
 }
 
@@ -519,7 +554,8 @@ fn premier_contact(adresses: &Address<'_>) -> (String, String) {
 /// `{"de":…,"a":…,"cc":…,"date":…,"expediteur":…,"dmarcEchec":…}`.
 pub fn entete_affichable(brut: &[u8]) -> String {
     let Some(message) = MessageParser::default().parse(brut) else {
-        return r#"{"de":"","a":"","cc":"","date":"","expediteur":"","dmarcEchec":false,"desabonnement":null}"#.to_string();
+        return r#"{"de":"","a":"","cc":"","date":"","expediteur":"","dmarcEchec":false,"desabonnement":null}"#
+            .to_string();
     };
     let complets = |adresses: Option<&Address<'_>>| -> String {
         adresses
@@ -916,6 +952,69 @@ TVqQAA==\r\n\
     }
 
     #[test]
+    fn pages_web_bureau_a_distance_onenote_et_macros_reconnus() {
+        for nom in [
+            "page.html", "PAGE.HTM", "a.xhtml", "a.xht", "a.shtml", "logo.svg", "logo.svgz", "serveur.rdp",
+            "carnet.one", "carnet.onepkg", "lettre.docm", "modele.dotm", "compta.xlsm", "modele.xltm", "diapo.pptm",
+            "modele.potm", "diapo.ppsm", "diapo.sldm",
+        ] {
+            assert!(ouverture_risquee(nom), "{nom}");
+        }
+        // Formats Office ordinaires et images : toujours ouverts.
+        for nom in ["lettre.docx", "lettre.doc", "compta.xls", "compta.xlsb", "diapo.pptx", "logo.png"] {
+            assert!(!ouverture_risquee(nom), "{nom}");
+        }
+    }
+
+    #[test]
+    fn points_et_espaces_de_fin_ne_masquent_pas_un_programme() {
+        // Windows écrit « facture.exe . . » sous le nom « facture.exe » : le
+        // nom sûr est celui-là, jugé exécutable.
+        for brut in
+            ["facture.exe . .", "facture.exe. . .", "facture.exe....", "facture.exe \u{a0}. ", " .facture.exe ."]
+        {
+            let nom = nom_sur(brut, 0, "application/octet-stream");
+            assert_eq!(nom, "facture.exe", "{brut:?}");
+            assert!(ouverture_risquee(&nom), "{brut:?}");
+            // Le contrôle tient aussi seul, pour un nom venu d'ailleurs.
+            assert!(ouverture_risquee(brut), "{brut:?}");
+        }
+        assert_eq!(nom_sur("rapport.pdf . ", 0, "application/pdf"), "rapport.pdf");
+        // Un nom de périphérique suivi d'espaces reste un nom réservé.
+        assert_eq!(nom_sur("CON .txt", 0, "text/plain"), "piece-jointe-1.txt");
+        // Une extension coupée à 16 caractères ne doit pas finir par des
+        // espaces que Windows retirerait.
+        let long = format!("{}.exe            x", "a".repeat(200));
+        let court = nom_sur(&long, 0, "application/octet-stream");
+        assert!(court.ends_with(".exe"), "{court:?}");
+        assert!(court.chars().count() <= 150);
+        assert!(ouverture_risquee(&court));
+    }
+
+    #[test]
+    fn piece_au_nom_termine_par_des_points_signalee() {
+        let brut = b"From: a@b.fr\r\n\
+Content-Type: multipart/mixed; boundary=\"XX\"\r\n\
+\r\n\
+--XX\r\n\
+Content-Type: text/plain\r\n\
+\r\n\
+Voir.\r\n\
+--XX\r\n\
+Content-Type: application/octet-stream\r\n\
+Content-Disposition: attachment; filename=\"facture.exe . .\"\r\n\
+Content-Transfer-Encoding: base64\r\n\
+\r\n\
+TVqQAA==\r\n\
+--XX--\r\n";
+        let pieces = pieces_jointes(brut);
+        assert_eq!(pieces.len(), 1, "{pieces:?}");
+        assert_eq!(pieces[0].nom, "facture.exe");
+        assert!(pieces[0].risquee);
+        assert_eq!(extraire_piece(brut, 0).unwrap().0, "facture.exe");
+    }
+
+    #[test]
     fn html_d_outlook_remis_en_lignes() {
         let html = concat!(
             "<html><head><title>Titre</title><style>p { color: red; }</style></head>",
@@ -946,7 +1045,8 @@ TVqQAA==\r\n\
         // une ligne vide. Et le source indenté ne doit rien ajouter.
         let outlook = "<p class=MsoNormal>Bonjour,<o:p></o:p></p>\n  <p class=MsoNormal><o:p>&nbsp;</o:p></p>\n  <p class=MsoNormal>Suite.<o:p></o:p></p>";
         assert_eq!(html_vers_texte(outlook), "Bonjour,\n\nSuite.");
-        let gmail = "<div dir=\"ltr\">\n  <div>Un</div>\n  <div>Deux</div>\n  <div><br></div>\n  <div>Trois</div>\n</div>";
+        let gmail =
+            "<div dir=\"ltr\">\n  <div>Un</div>\n  <div>Deux</div>\n  <div><br></div>\n  <div>Trois</div>\n</div>";
         assert_eq!(html_vers_texte(gmail), "Un\nDeux\n\nTrois");
     }
 

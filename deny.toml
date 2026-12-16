@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Contrôle des dépendances du noyau par cargo-deny (travail « dependances » de
+# .github/workflows/socle.yml) : failles connues, licences, doublons,
+# provenance. Documentation : https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+# Une faille connue (base RustSec) arrête la CI. Une dépendance abandonnée ne
+# l'arrête que si MMail en dépend directement : plus bas dans l'arbre, ce
+# n'est pas à MMail de la remplacer.
+unmaintained = "workspace"
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Licences compatibles avec la GPL v3 de MMail, rencontrées dans l'arbre des
+# dépendances (Windows, Linux et Android compris).
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+# Le noyau lui-même (publish = false), sous GPL v3.
+ignore = true
+
+[bans]
+# Deux versions d'un même paquet : signalé, pas bloquant (fréquent et sans
+# remède immédiat dans l'arbre de cxx-qt et de rustls).
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

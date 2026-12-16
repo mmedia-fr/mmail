@@ -1,13 +1,23 @@
-// Informations de version du fournisseur MAPI (cf. mmail_mapi.c). Le numéro
-// est celui du composant, pas celui de MMail : l'installeur ne remplace la
-// copie de System32 / SysWOW64 que par une version plus récente, et une DLL
-// chargée dans l'Explorateur ne peut pas être remplacée sans redémarrage.
-// À monter à chaque changement de mmail_mapi.c.
+// Informations de version du fournisseur MAPI (cf. mmail_mapi.c). La version
+// du fichier est celle du composant, à monter à chaque changement de
+// mmail_mapi.c ; la version du produit est celle de MMail, la même dans tous
+// les fichiers signés d'une version (condition de la signature par SignPath
+// Foundation, cf. la « Code signing policy » du README). L'intégration
+// continue la donne à la compilation (/d MMAIL_VERSION_PRODUIT=0.8.0
+// /d MMAIL_VERSION_CHIFFRES=0,8,0,0, cf. .github/workflows/socle.yml) et
+// contrôle le fichier produit.
 #include <winver.h>
+
+#ifndef MMAIL_VERSION_PRODUIT
+#define MMAIL_VERSION_PRODUIT 0.0.0
+#define MMAIL_VERSION_CHIFFRES 0,0,0,0
+#endif
+#define MMAIL_TEXTE_(x) #x
+#define MMAIL_TEXTE(x) MMAIL_TEXTE_(x)
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ PRODUCTVERSION MMAIL_VERSION_CHIFFRES
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_DLL
 BEGIN
@@ -21,7 +31,7 @@ BEGIN
       VALUE "InternalName", "MMailMAPI"
       VALUE "LegalCopyright", "GPL-3.0-or-later"
       VALUE "ProductName", "MMail"
-      VALUE "ProductVersion", "1.0.0.0"
+      VALUE "ProductVersion", MMAIL_TEXTE(MMAIL_VERSION_PRODUIT)
     END
   END
   BLOCK "VarFileInfo"

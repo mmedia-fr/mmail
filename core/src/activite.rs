@@ -172,7 +172,8 @@ pub fn nom_dossier(chemin: &str) -> String {
 /// La phrase de la barre d'état : « un@exemple.fr › Boîte de réception :
 /// en-têtes 1 000 / 13 000, environ 2 min ».
 pub fn phrase(a: &Activite, adresse: &str, ecoule: f64) -> String {
-    let ou = if a.dossier.is_empty() { adresse.to_string() } else { format!("{adresse} › {}", nom_dossier(&a.dossier)) };
+    let ou =
+        if a.dossier.is_empty() { adresse.to_string() } else { format!("{adresse} › {}", nom_dossier(&a.dossier)) };
     let mut quoi = match a.tache {
         Tache::Dossiers => "liste des dossiers".to_string(),
         Tache::Messages if a.total > 0 => format!("en-têtes {} / {}", nombre(a.faits), nombre(a.total)),
@@ -181,7 +182,11 @@ pub fn phrase(a: &Activite, adresse: &str, ecoule: f64) -> String {
         // qui repartirait de zéro à chaque lot.
         Tache::Contenus if a.total > a.faits => {
             let reste = a.total - a.faits;
-            format!("mise sur le poste, {} {}", nombre(reste), if reste > 1 { "messages restants" } else { "message restant" })
+            format!(
+                "mise sur le poste, {} {}",
+                nombre(reste),
+                if reste > 1 { "messages restants" } else { "message restant" }
+            )
         }
         Tache::Contenus => "mise sur le poste".to_string(),
     };
@@ -190,7 +195,8 @@ pub fn phrase(a: &Activite, adresse: &str, ecoule: f64) -> String {
     }
     // Le volume, quand il est connu, mesure le travail mieux que le nombre :
     // un message de 20 Mo n'en vaut pas un de 20 ko.
-    let reste = if a.octets_total > 0 { restant(a.octets, a.octets_total, ecoule) } else { restant(a.faits, a.total, ecoule) };
+    let reste =
+        if a.octets_total > 0 { restant(a.octets, a.octets_total, ecoule) } else { restant(a.faits, a.total, ecoule) };
     if let Some(s) = reste {
         quoi.push_str(&format!(", {}", duree_lisible(s)));
     }
@@ -240,7 +246,10 @@ mod tests {
             debut: Instant::now(),
             numero: 0,
         };
-        assert_eq!(phrase(&a(Tache::Dossiers, "", 0, 0, 0, 0), "un@exemple.fr", 0.5), "un@exemple.fr : liste des dossiers");
+        assert_eq!(
+            phrase(&a(Tache::Dossiers, "", 0, 0, 0, 0), "un@exemple.fr", 0.5),
+            "un@exemple.fr : liste des dossiers"
+        );
         assert_eq!(
             phrase(&a(Tache::Messages, "INBOX", 1000, 13000, 0, 0), "un@exemple.fr", 10.0),
             "un@exemple.fr › Boîte de réception : en-têtes 1\u{202f}000 / 13\u{202f}000, environ 2 min"

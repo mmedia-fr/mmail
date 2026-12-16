@@ -99,12 +99,10 @@ pub fn deriver(adresse: &str, mot_de_passe: &str) -> Cles {
 /// session : la sauvegarde se refait à chaque changement de configuration.
 pub fn cles(adresse: &str, mot_de_passe: &str) -> Cles {
     static CACHE: OnceLock<Mutex<HashMap<Vec<u8>, Cles>>> = OnceLock::new();
-    let repere = digest::digest(
-        &digest::SHA256,
-        format!("{}\0{}", adresse.trim().to_lowercase(), mot_de_passe).as_bytes(),
-    )
-    .as_ref()
-    .to_vec();
+    let repere =
+        digest::digest(&digest::SHA256, format!("{}\0{}", adresse.trim().to_lowercase(), mot_de_passe).as_bytes())
+            .as_ref()
+            .to_vec();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(c) = cache.lock().ok().and_then(|c| c.get(&repere).cloned()) {
         return c;
@@ -139,9 +137,7 @@ pub fn poste_valide(poste: &str) -> bool {
 /// déplacée sous un autre identifiant ne s'ouvre pas.
 pub fn chiffrer(cles: &Cles, clair: &[u8]) -> Resultat<Vec<u8>> {
     let mut alea = [0u8; aead::NONCE_LEN];
-    rand::SystemRandom::new()
-        .fill(&mut alea)
-        .map_err(|_| Erreur::Protocole("aléa indisponible".into()))?;
+    rand::SystemRandom::new().fill(&mut alea).map_err(|_| Erreur::Protocole("aléa indisponible".into()))?;
     let cle = aead::UnboundKey::new(&aead::AES_256_GCM, &cles.cle)
         .map(aead::LessSafeKey::new)
         .map_err(|_| Erreur::Protocole("clé de chiffrement refusée".into()))?;
@@ -338,11 +334,7 @@ pub fn composer(
                     continue;
                 }
                 if let Ok(octets) = std::fs::read(&chemin) {
-                    let nom = format!(
-                        "{}/{}",
-                        compte.file_name().to_string_lossy(),
-                        f.file_name().to_string_lossy()
-                    );
+                    let nom = format!("{}/{}", compte.file_name().to_string_lossy(), f.file_name().to_string_lossy());
                     images.insert(nom, crate::smtp::base64(&octets));
                 }
             }
@@ -456,10 +448,7 @@ pub fn lire_document(clair: &[u8]) -> Option<Document> {
 /// Réglages d'un document, l'adresse du dossier des signatures rendue à
 /// celle de ce poste.
 pub fn reglages_pour(document: &Document, signatures: &Path) -> String {
-    document
-        .reglages
-        .to_string()
-        .replace(REPERE_SIGNATURES, &crate::rendu::url_fichier(signatures))
+    document.reglages.to_string().replace(REPERE_SIGNATURES, &crate::rendu::url_fichier(signatures))
 }
 
 /// Remet les images des signatures dans le dossier de ce poste. Un nom qui
@@ -546,7 +535,7 @@ pub fn analyser_liste(corps: &[u8]) -> Vec<Copie> {
                 .collect()
         })
         .unwrap_or_default();
-    copies.sort_by(|a, b| b.date.cmp(&a.date));
+    copies.sort_by_key(|a| std::cmp::Reverse(a.date));
     copies
 }
 
@@ -684,16 +673,7 @@ mod tests {
         magasin.compte("autre@exemple.fr", "mail.exemple.fr", 993, "autre@exemple.fr").unwrap();
         magasin.compte("jean@contoso.fr", crate::microsoft::HOTE_IMAP, 993, "jean@contoso.fr").unwrap();
         magasin.poser_auth("jean@contoso.fr", crate::magasin::AUTH_MICROSOFT).unwrap();
-        magasin
-            .poser_dossiers(
-                compte,
-                &[
-                    dossier("INBOX"),
-                    dossier("Archives"),
-                    dossier("Spam"),
-                ],
-            )
-            .unwrap();
+        magasin.poser_dossiers(compte, &[dossier("INBOX"), dossier("Archives"), dossier("Spam")]).unwrap();
         let archives = magasin.dossier_id(compte, "Archives").unwrap();
         let spam = magasin.dossier_id(compte, "Spam").unwrap();
         magasin.epingler(archives, true).unwrap();
@@ -705,7 +685,8 @@ mod tests {
         std::fs::write(images.join("logo.png"), b"\x89PNG logo").unwrap();
         std::fs::write(images.join("ancien.png"), b"\x89PNG ancien").unwrap();
         let url = crate::rendu::url_fichier(&images.join("logo.png"));
-        let identites = serde_json::json!({ "nom@exemple.fr": { "nom": "Nom", "signature": format!("<img src=\"{url}\">") } });
+        let identites =
+            serde_json::json!({ "nom@exemple.fr": { "nom": "Nom", "signature": format!("<img src=\"{url}\">") } });
         let reglages = serde_json::json!({
             "redaction": { "identites": identites.to_string(), "miseEnForme": true },
             "interface": { "zoomListe": 1.2 }

@@ -56,7 +56,8 @@ fn sans_un_clic_l_ordre_de_l_expediteur() {
     assert_eq!(d.hote, "desabo@liste.exemple.fr");
     assert_eq!(d.objet, "unsubscribe");
     // La page d'abord : la page.
-    let brut = lettre("List-Unsubscribe: <https://liste.exemple.fr/d?u=1>, <mailto:desabo@liste.exemple.fr>\r\n", "<p>x</p>");
+    let brut =
+        lettre("List-Unsubscribe: <https://liste.exemple.fr/d?u=1>, <mailto:desabo@liste.exemple.fr>\r\n", "<p>x</p>");
     let d = trouver(&brut).unwrap();
     assert_eq!((d.methode, d.url.as_str()), ("lien", "https://liste.exemple.fr/d?u=1"));
     // Un clic annoncé sans adresse https : la première adresse utilisable.
@@ -85,7 +86,10 @@ fn adresse_mailto() {
     assert_eq!(analyser_mailto("MAILTO:a@exemple.fr,b@exemple.fr").unwrap().0, "a@exemple.fr");
     assert_eq!(analyser_mailto("mailto:?to=c@exemple.fr&subject=x").unwrap().0, "c@exemple.fr");
     // Un saut de ligne dans l'objet ne passe pas dans l'en-tête.
-    assert_eq!(analyser_mailto("mailto:a@exemple.fr?subject=a%0D%0ABcc:%20b@exemple.fr").unwrap().1, "aBcc: b@exemple.fr");
+    assert_eq!(
+        analyser_mailto("mailto:a@exemple.fr?subject=a%0D%0ABcc:%20b@exemple.fr").unwrap().1,
+        "aBcc: b@exemple.fr"
+    );
     assert_eq!(analyser_mailto("mailto:pas-une-adresse"), None);
     assert_eq!(analyser_mailto("mailto:a%20b@exemple.fr"), None);
     assert_eq!(analyser_mailto("https://exemple.fr"), None);
@@ -124,7 +128,10 @@ fn lien_du_corps_par_son_adresse() {
     // Lien de courriel dans le corps : un message à préparer.
     let html = "<a href=\"mailto:desabo@exemple.fr?subject=STOP\">Se désinscrire</a>";
     let d = trouver(&lettre("", html)).unwrap();
-    assert_eq!((d.methode, d.source, d.adresse.as_str(), d.objet.as_str()), ("courriel", "corps", "desabo@exemple.fr", "STOP"));
+    assert_eq!(
+        (d.methode, d.source, d.adresse.as_str(), d.objet.as_str()),
+        ("courriel", "corps", "desabo@exemple.fr", "STOP")
+    );
 }
 
 #[test]
@@ -149,7 +156,8 @@ fn ni_reponse_ni_transfert_pour_le_corps() {
     );
     assert_eq!(trouver(brut.as_bytes()), None);
     // Une liste de diffusion où l'on répond porte son propre en-tête : il vaut.
-    let brut = "From: c@exemple.fr\r\nSubject: Re: discussion\r\nList-Unsubscribe: <https://liste.exemple.fr/d>\r\n\r\nx\r\n";
+    let brut =
+        "From: c@exemple.fr\r\nSubject: Re: discussion\r\nList-Unsubscribe: <https://liste.exemple.fr/d>\r\n\r\nx\r\n";
     assert_eq!(trouver(brut.as_bytes()).unwrap().methode, "lien");
     // « Remise » ou « Info: » ne sont pas des marqueurs.
     let brut = format!("From: c@exemple.fr\r\nSubject: Info: nouveautés\r\nContent-Type: text/html\r\n\r\n{html}\r\n");
@@ -196,6 +204,7 @@ fn dans_l_en_tete_de_l_interface() {
     let e: serde_json::Value = serde_json::from_str(&crate::index::entete_affichable(&brut)).unwrap();
     assert_eq!(e["desabonnement"]["methode"], "un-clic");
     assert_eq!(e["desabonnement"]["hote"], "liste.exemple.fr");
-    let sans: serde_json::Value = serde_json::from_str(&crate::index::entete_affichable(b"From: a@exemple.fr\r\n\r\nx\r\n")).unwrap();
+    let sans: serde_json::Value =
+        serde_json::from_str(&crate::index::entete_affichable(b"From: a@exemple.fr\r\n\r\nx\r\n")).unwrap();
     assert!(sans["desabonnement"].is_null());
 }

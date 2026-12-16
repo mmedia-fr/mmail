@@ -358,9 +358,9 @@ pub fn fuseau(tzid: &str, definitions: &[Composant]) -> Option<chrono_tz::Tz> {
     if let Some((_, iana)) = VILLES.iter().find(|(v, _)| minuscules.contains(v)) {
         return iana.parse().ok();
     }
-    let definition = definitions
-        .iter()
-        .find(|d| d.nom == "VTIMEZONE" && d.propriete("TZID").is_some_and(|p| p.valeur.trim().trim_matches('"') == tzid))?;
+    let definition = definitions.iter().find(|d| {
+        d.nom == "VTIMEZONE" && d.propriete("TZID").is_some_and(|p| p.valeur.trim().trim_matches('"') == tzid)
+    })?;
     par_decalages(definition)
 }
 
@@ -386,7 +386,7 @@ fn par_decalages(definition: &Composant) -> Option<chrono_tz::Tz> {
             .iter()
             .filter(|c| c.nom == genre)
             .filter_map(|c| c.propriete("TZOFFSETTO").and_then(|p| lire_decalage(&p.valeur)))
-            .last()
+            .next_back()
     };
     let nom = match (decalage("STANDARD"), decalage("DAYLIGHT")) {
         (Some(60), Some(120)) => "Europe/Paris",
@@ -507,7 +507,10 @@ pub(crate) fn lire_duree(valeur: &str) -> Option<Duration> {
 pub(crate) enum Alarme {
     /// Décalage par rapport au début — à la fin avec `RELATED=END` ; négatif
     /// avant.
-    Relative { decalage: Duration, fin: bool },
+    Relative {
+        decalage: Duration,
+        fin: bool,
+    },
     Absolue(DateTime<Utc>),
 }
 
@@ -517,7 +520,10 @@ pub(crate) fn alarmes(c: &Composant) -> Vec<Alarme> {
     c.enfants
         .iter()
         .filter(|a| a.nom == "VALARM")
-        .filter(|a| !a.propriete("ACTION").is_some_and(|p| matches!(p.valeur.trim().to_ascii_uppercase().as_str(), "EMAIL" | "NONE")))
+        .filter(|a| {
+            !a.propriete("ACTION")
+                .is_some_and(|p| matches!(p.valeur.trim().to_ascii_uppercase().as_str(), "EMAIL" | "NONE"))
+        })
         .filter_map(|a| {
             let t = a.propriete("TRIGGER")?;
             if t.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE-TIME")) {
@@ -698,11 +704,8 @@ pub fn occurrences(ical: &str, de: DateTime<Utc>, a: DateTime<Utc>) -> Vec<Occur
     let mut sortie = Vec::new();
     for maitre in evenements.iter().filter(|e| e.recurrence.is_none()) {
         // Occurrences remplacées par un composant RECURRENCE-ID du même UID.
-        let remplacees: Vec<DateTime<Utc>> = evenements
-            .iter()
-            .filter(|e| e.uid == maitre.uid)
-            .filter_map(|e| e.recurrence.map(|r| r.utc()))
-            .collect();
+        let remplacees: Vec<DateTime<Utc>> =
+            evenements.iter().filter(|e| e.uid == maitre.uid).filter_map(|e| e.recurrence.map(|r| r.utc())).collect();
         let repete = maitre.regle.is_some() || !maitre.ajoutees.is_empty();
         let debuts = match &maitre.regle {
             Some(regle) => repetitions(maitre, regle, Some((de - maitre.duree, a))).0,
@@ -843,7 +846,13 @@ const MOIS: [&str; 12] = [
 /// « jeudi 1er octobre 2026 ».
 pub fn date_longue(d: NaiveDate) -> String {
     let jour = if d.day() == 1 { "1er".to_string() } else { d.day().to_string() };
-    format!("{} {} {} {}", JOURS[d.weekday().num_days_from_monday() as usize], jour, MOIS[d.month0() as usize], d.year())
+    format!(
+        "{} {} {} {}",
+        JOURS[d.weekday().num_days_from_monday() as usize],
+        jour,
+        MOIS[d.month0() as usize],
+        d.year()
+    )
 }
 
 /// « du vendredi 9 au samedi 10 octobre 2026 » : le mois et l'année ne se
@@ -957,7 +966,8 @@ fn jours_couverts<T: TimeZone>(o: &Occurrence, tz: &T) -> (NaiveDate, NaiveDate,
     let debut = o.debut.with_timezone(tz).naive_local();
     let fin = o.fin.with_timezone(tz).naive_local();
     // Une fin à minuit pile n'occupe pas le jour qui commence.
-    let dernier = if fin > debut && fin.time() == chrono::NaiveTime::MIN { fin.date() } else { fin.date() + Duration::days(1) };
+    let dernier =
+        if fin > debut && fin.time() == chrono::NaiveTime::MIN { fin.date() } else { fin.date() + Duration::days(1) };
     (debut.date(), dernier.max(debut.date() + Duration::days(1)), o.fin - o.debut >= Duration::hours(24))
 }
 
@@ -971,7 +981,13 @@ fn fiche<T: TimeZone>(o: &Occurrence, tz: &T) -> Fiche {
             if debut.date() == fin.date() || fin == debut {
                 format!("{}, {} – {}", date_longue(debut.date()), heure(&debut), heure(&fin))
             } else {
-                format!("du {} {} au {} {}", date_longue(debut.date()), heure(&debut), date_longue(fin.date()), heure(&fin))
+                format!(
+                    "du {} {} au {} {}",
+                    date_longue(debut.date()),
+                    heure(&debut),
+                    date_longue(fin.date()),
+                    heure(&fin)
+                )
             }
         }
     };
@@ -1028,7 +1044,11 @@ pub fn grille<T: TimeZone>(occurrences: &[Occurrence], premier: NaiveDate, jours
                 fin: m2.max(m1 + DUREE_AFFICHEE_MIN).min(24 * 60).max(m1),
                 colonne: 0,
                 colonnes: 1,
-                heures: if jour == debut.date() { format!("{} – {}", heure(&debut), heure(&fin)) } else { String::new() },
+                heures: if jour == debut.date() {
+                    format!("{} – {}", heure(&debut), heure(&fin))
+                } else {
+                    String::new()
+                },
                 fiche: indice,
             });
             jour += Duration::days(1);
@@ -1111,7 +1131,8 @@ pub fn mois<T: TimeZone>(occurrences: &[Occurrence], premier: NaiveDate, jours: 
             let premier_jour = jour == debut.date();
             let journee = bandeau || o.journee.is_some() || !premier_jour;
             m.jours[i].push(Entree { heure: if journee { String::new() } else { heure(&debut) }, fiche: indice });
-            cles[i].push((if journee { 0 } else { 1 }, if journee { jour.and_hms_opt(0, 0, 0).unwrap() } else { debut }));
+            cles[i]
+                .push((if journee { 0 } else { 1 }, if journee { jour.and_hms_opt(0, 0, 0).unwrap() } else { debut }));
             jour += Duration::days(1);
         }
     }
@@ -1184,7 +1205,10 @@ pub fn vue(magasin: &Magasin, genre: &str, date: NaiveDate) -> String {
 
 pub fn vue_dans<T: TimeZone>(magasin: &Magasin, genre: &str, date: NaiveDate, aujourdhui: NaiveDate, tz: &T) -> String {
     let (premier, jours) = periode(genre, date);
-    let minuit = |d: NaiveDate| local_vers_utc(tz, &d.and_hms_opt(0, 0, 0).unwrap()).unwrap_or_else(|| Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap()));
+    let minuit = |d: NaiveDate| {
+        local_vers_utc(tz, &d.and_hms_opt(0, 0, 0).unwrap())
+            .unwrap_or_else(|| Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap()))
+    };
     let (de, a) = (minuit(premier), minuit(premier + Duration::days(jours as i64)));
     let agendas = magasin.agendas().unwrap_or_default();
     let comptes = magasin.comptes().unwrap_or_default();
@@ -1204,11 +1228,16 @@ pub fn vue_dans<T: TimeZone>(magasin: &Magasin, genre: &str, date: NaiveDate, au
                 f.couleur = couleur(a);
                 // Une réunion ne se modifie que chez son organisateur ; un invité
                 // y répond.
-                let moi = comptes.iter().find(|c| c.id == a.compte).map(|c| c.adresse.to_lowercase()).unwrap_or_default();
+                let moi =
+                    comptes.iter().find(|c| c.id == a.compte).map(|c| c.adresse.to_lowercase()).unwrap_or_default();
                 if let Some(o) = f.organisateur.as_ref().filter(|o| !f.participants.is_empty() && o.adresse != moi) {
                     f.modifiable = false;
-                    f.motif = format!("réunion organisée par {} : seul l'organisateur la modifie", if o.nom.is_empty() { &o.adresse } else { &o.nom });
-                    f.ma_reponse = f.participants.iter().find(|p| p.adresse == moi).map(|p| p.statut.clone()).unwrap_or_default();
+                    f.motif = format!(
+                        "réunion organisée par {} : seul l'organisateur la modifie",
+                        if o.nom.is_empty() { &o.adresse } else { &o.nom }
+                    );
+                    f.ma_reponse =
+                        f.participants.iter().find(|p| p.adresse == moi).map(|p| p.statut.clone()).unwrap_or_default();
                 }
                 if !a.ecriture && f.modifiable {
                     f.modifiable = false;

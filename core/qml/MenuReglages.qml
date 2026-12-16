@@ -3,7 +3,8 @@
 // « Comptes » sans être la gestion des comptes — nom et signature, filtres,
 // carnet d'adresses, vidage des corbeilles, sauvegarde et restauration de la
 // configuration. Demande du mainteneur du 26/10 : « Comptes » ne garde qu'ajouter,
-// modifier, retirer.
+// modifier, retirer. Depuis la 0.8.0, aussi les réglages des deux connexions
+// automatiques : sauvegarde de la configuration, recherche des versions.
 //
 // Les noms employés sans être déclarés ici (fenetre, boite, reglages…) sont
 // ceux de Main.qml, où « MenuReglages { id: menuReglages } » l'instancie.
@@ -82,6 +83,19 @@ Menu {
         onTriggered: dlgViderCorbeilles.open()
     }
     MenuSeparator {}
+    // Connexions que MMail ouvre de lui-même (0.8.0, cf.
+    // ConnexionsAutomatiques.qml et CONFIDENTIALITE.md) : chacune se coupe
+    // ici. Coupée pour toute la machine, par son administrateur ou à
+    // l'installation, la case reste décochée et grisée.
+    MenuItem {
+        text: connexionsAuto.sauvegardeCoupeePoste
+              ? qsTr("Sauvegarder la configuration automatiquement (coupé pour tout le poste)")
+              : qsTr("Sauvegarder la configuration automatiquement")
+        checkable: true
+        checked: connexionsAuto.sauvegardeAutomatique
+        enabled: !connexionsAuto.sauvegardeCoupeePoste
+        onTriggered: connexionsAuto.poserSauvegarde(checked)
+    }
     MenuItem {
         text: reglagesSauvegarde.date > 0
               ? qsTr("Sauvegarder la configuration (dernière : %1)").arg(fenetre.dateLongue(reglagesSauvegarde.date))
@@ -93,5 +107,15 @@ Menu {
         text: qsTr("Restaurer une configuration sauvegardée…")
         enabled: fenetre.comptesConnus.length > 0 && !fenetre.rechercheSauvegarde
         onTriggered: fenetre.chercherSauvegardes(true)
+    }
+    MenuSeparator {}
+    MenuItem {
+        text: connexionsAuto.versionsCoupeesPoste
+              ? qsTr("Rechercher les nouvelles versions (coupé pour tout le poste)")
+              : qsTr("Rechercher les nouvelles versions")
+        checkable: true
+        checked: connexionsAuto.rechercheVersions
+        enabled: !connexionsAuto.versionsCoupeesPoste
+        onTriggered: connexionsAuto.poserRechercheVersions(checked)
     }
 }

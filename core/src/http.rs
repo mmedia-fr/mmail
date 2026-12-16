@@ -98,8 +98,7 @@ pub fn analyser_url(url: &str) -> Resultat<Cible> {
         Some((h, p)) => (h, p.parse::<u16>().map_err(|_| invalide())?),
         None => (autorite, 443),
     };
-    let hote_valide = !hote.is_empty()
-        && hote.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    let hote_valide = !hote.is_empty() && hote.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
     if !hote_valide {
         return Err(invalide());
     }
@@ -113,11 +112,7 @@ pub fn resoudre(depart: &str, location: &str) -> Resultat<String> {
     }
     if location.starts_with('/') && !location.starts_with("//") {
         let cible = analyser_url(depart)?;
-        let autorite = if cible.port == 443 {
-            cible.hote
-        } else {
-            format!("{}:{}", cible.hote, cible.port)
-        };
+        let autorite = if cible.port == 443 { cible.hote } else { format!("{}:{}", cible.hote, cible.port) };
         return Ok(format!("https://{autorite}{location}"));
     }
     Err(Erreur::Protocole(format!("redirection refusée : {location}")))
@@ -179,18 +174,13 @@ fn demander(demande: &Demande, url: &str, entetes: &[&(&str, String)]) -> Result
     let config = configuration_tls()?;
     let nom = rustls::pki_types::ServerName::try_from(cible.hote.clone())
         .map_err(|_| Erreur::Reseau(format!("nom de serveur invalide : {}", cible.hote)))?;
-    let connexion = rustls::ClientConnection::new(Arc::new(config), nom)
-        .map_err(|e| Erreur::Reseau(e.to_string()))?;
+    let connexion = rustls::ClientConnection::new(Arc::new(config), nom).map_err(|e| Erreur::Reseau(e.to_string()))?;
     let tcp = joindre(&cible.hote, cible.port)?;
     tcp.set_read_timeout(Some(DELAI))?;
     tcp.set_write_timeout(Some(DELAI))?;
     let mut flux = rustls::StreamOwned::new(connexion, tcp);
 
-    let hote = if cible.port == 443 {
-        cible.hote.clone()
-    } else {
-        format!("{}:{}", cible.hote, cible.port)
-    };
+    let hote = if cible.port == 443 { cible.hote.clone() } else { format!("{}:{}", cible.hote, cible.port) };
     let mut tete = format!(
         "{methode} {} HTTP/1.1\r\nHost: {hote}\r\nUser-Agent: MMail/{}\r\nAccept: {accepte}\r\n\
          Content-Length: {}\r\nConnection: close\r\n",
@@ -338,7 +328,8 @@ fn reponse_complete(brut: &[u8]) -> bool {
     };
     let tete = String::from_utf8_lossy(&brut[..fin]).to_ascii_lowercase();
     let entete = |nom: &str| {
-        tete.split("\r\n").find_map(|l| l.split_once(':').filter(|(n, _)| n.trim() == nom).map(|(_, v)| v.trim().to_string()))
+        tete.split("\r\n")
+            .find_map(|l| l.split_once(':').filter(|(n, _)| n.trim() == nom).map(|(_, v)| v.trim().to_string()))
     };
     let corps = &brut[fin + 4..];
     if entete("transfer-encoding").map(|v| v.contains("chunked")).unwrap_or(false) {
@@ -355,15 +346,18 @@ pub fn analyser_reponse(brut: &[u8]) -> Resultat<Reponse> {
     analyser_reponse_bornee(brut, TAILLE_MAX)
 }
 
+/// Tête d'une réponse : statut, en-têtes (noms en minuscules), position où
+/// commence le corps.
+type Tete = (u16, Vec<(String, String)>, usize);
+
 /// Statut et en-têtes (noms en minuscules) d'une réponse, dont `brut` contient
 /// au moins la tête ; et la position où commence le corps.
-fn analyser_tete(brut: &[u8]) -> Resultat<(u16, Vec<(String, String)>, usize)> {
+fn analyser_tete(brut: &[u8]) -> Resultat<Tete> {
     let fin = brut
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
         .ok_or_else(|| Erreur::Protocole("réponse HTTP incomplète".into()))?;
-    let tete = std::str::from_utf8(&brut[..fin])
-        .map_err(|_| Erreur::Protocole("en-têtes HTTP illisibles".into()))?;
+    let tete = std::str::from_utf8(&brut[..fin]).map_err(|_| Erreur::Protocole("en-têtes HTTP illisibles".into()))?;
     let mut lignes = tete.split("\r\n");
     let premiere = lignes.next().unwrap_or("");
     let mut parties = premiere.splitn(3, ' ');
@@ -386,15 +380,11 @@ fn analyser_reponse_bornee(brut: &[u8], taille_max: usize) -> Resultat<Reponse> 
     let entete = |nom: &str| entetes.iter().find(|(n, _)| n == nom).map(|(_, v)| v.as_str());
 
     let reste = &brut[debut..];
-    let morcele = entete("transfer-encoding")
-        .map(|v| v.to_ascii_lowercase().contains("chunked"))
-        .unwrap_or(false);
+    let morcele = entete("transfer-encoding").map(|v| v.to_ascii_lowercase().contains("chunked")).unwrap_or(false);
     let corps = if morcele {
         rassembler(reste, taille_max)?
     } else if let Some(longueur) = entete("content-length") {
-        let n: usize = longueur
-            .parse()
-            .map_err(|_| Erreur::Protocole(format!("longueur illisible : {longueur}")))?;
+        let n: usize = longueur.parse().map_err(|_| Erreur::Protocole(format!("longueur illisible : {longueur}")))?;
         if n > taille_max {
             return Err(Erreur::Refuse(TROP_VOLUMINEUSE.into()));
         }
@@ -502,10 +492,8 @@ mod tests {
 
     #[test]
     fn reponse_a_longueur_annoncee() {
-        let r = analyser_reponse(
-            b"HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: 5\r\n\r\nbonjour",
-        )
-        .unwrap();
+        let r =
+            analyser_reponse(b"HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: 5\r\n\r\nbonjour").unwrap();
         assert_eq!(r.statut, 200);
         assert_eq!(r.type_contenu, "text/xml");
         assert_eq!(r.corps, b"bonjo");
@@ -520,8 +508,7 @@ mod tests {
         .unwrap();
         assert_eq!(r.corps, b"bonjour");
         // Sans le bloc final : tronquée.
-        assert!(analyser_reponse(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbonj\r\n")
-            .is_err());
+        assert!(analyser_reponse(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbonj\r\n").is_err());
     }
 
     #[test]

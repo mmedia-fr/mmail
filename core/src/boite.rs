@@ -29,6 +29,11 @@
 //! elles sont locales, et l'index est en WAL, qui laisse lire pendant que les
 //! fils de travail écrivent.
 
+// Le pont cxx-qt (`qobject`) reprend tels quels les signaux et méthodes vus
+// de QML : `corpsRecu` porte onze valeurs. L'avertissement vise aussi le code
+// que le pont génère : il se règle donc pour tout le module.
+#![allow(clippy::too_many_arguments)]
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -102,12 +107,7 @@ pub mod qobject {
         /// échoue n'est pas conservé.
         #[qinvokable]
         #[cxx_name = "connecter"]
-        fn connecter(
-            self: Pin<&mut Boite>,
-            hote: &QString,
-            adresse: &QString,
-            mot_de_passe: &QString,
-        ) -> bool;
+        fn connecter(self: Pin<&mut Boite>, hote: &QString, adresse: &QString, mot_de_passe: &QString) -> bool;
 
         /// Pose le serveur d'envoi (SMTP, port 465) d'un compte déjà
         /// enregistré ; vide, c'est le serveur de lecture. Pris en compte dès
@@ -341,7 +341,8 @@ pub mod qobject {
         /// chemin et dossier, comme `chercher(texte, true)`.
         #[qinvokable]
         #[cxx_name = "chercherSelon"]
-        fn chercher_selon(&self, texte: &QString, portee: i32, compte: i32, chemin: &QString, non_lus: bool) -> QString;
+        fn chercher_selon(&self, texte: &QString, portee: i32, compte: i32, chemin: &QString, non_lus: bool)
+            -> QString;
 
         /// Cherche aussi dans le texte entier des messages du dossier ouvert,
         /// sur le serveur, par une connexion à part (0.6.16) ; dans leur objet
@@ -509,7 +510,13 @@ pub mod qobject {
         /// des virgules. Issue : `messagesAJoindre`.
         #[qinvokable]
         #[cxx_name = "joindreMessages"]
-        fn joindre_messages(self: Pin<&mut Boite>, compte: i32, chemin: &QString, uids: &QString, jeton: &QString) -> bool;
+        fn joindre_messages(
+            self: Pin<&mut Boite>,
+            compte: i32,
+            chemin: &QString,
+            uids: &QString,
+            jeton: &QString,
+        ) -> bool;
 
         /// Marque des messages du dossier ouvert — UID séparés par des
         /// virgules — comme lus ou non lus.
@@ -534,7 +541,13 @@ pub mod qobject {
         /// n'importe quel compte (« Toutes les BàL », recherche globale).
         #[qinvokable]
         #[cxx_name = "marquerSuiviDans"]
-        fn marquer_suivi_dans(self: Pin<&mut Boite>, compte: i32, chemin: &QString, uids: &QString, suivi: bool) -> bool;
+        fn marquer_suivi_dans(
+            self: Pin<&mut Boite>,
+            compte: i32,
+            chemin: &QString,
+            uids: &QString,
+            suivi: bool,
+        ) -> bool;
 
         /// Catégories proposées pour un dossier (0.6.15) — `compte` 0 : le
         /// dossier ouvert —, en JSON : `{compte, boite, serveur, refusees,
@@ -609,12 +622,7 @@ pub mod qobject {
         /// quel compte connecté. Issue : `deplacementTermine`.
         #[qinvokable]
         #[cxx_name = "deplacer"]
-        fn deplacer(
-            self: Pin<&mut Boite>,
-            uids: &QString,
-            compte_cible: i32,
-            chemin_cible: &QString,
-        ) -> bool;
+        fn deplacer(self: Pin<&mut Boite>, uids: &QString, compte_cible: i32, chemin_cible: &QString) -> bool;
 
         /// Envoie des messages du dossier ouvert à la corbeille de leur compte.
         #[qinvokable]
@@ -1524,7 +1532,11 @@ struct Identifiants {
 impl Identifiants {
     /// Serveur auquel remettre les messages.
     fn serveur_envoi(&self) -> &str {
-        if self.hote_envoi.is_empty() { &self.hote } else { &self.hote_envoi }
+        if self.hote_envoi.is_empty() {
+            &self.hote
+        } else {
+            &self.hote_envoi
+        }
     }
 }
 
@@ -1558,7 +1570,13 @@ fn authentifier(client: &mut Client, p: &Identifiants) -> Result<(), Erreur> {
 /// Remet un message : par SMTP, par Graph pour un compte Microsoft (le SMTP
 /// authentifié y est coupé par défaut), par SMTP avec un jeton pour un compte
 /// Google.
-fn remettre_message(id: &Identifiants, de: &str, destinataires: &[String], octets: &[u8], accuse: bool) -> Result<(), Erreur> {
+fn remettre_message(
+    id: &Identifiants,
+    de: &str,
+    destinataires: &[String],
+    octets: &[u8],
+    accuse: bool,
+) -> Result<(), Erreur> {
     use crate::microsoft::{self as ms, ErreurOAuth};
     use crate::oauth::Fournisseur;
     let Some(jetons) = &id.oauth else {
@@ -1603,7 +1621,11 @@ struct ConnexionOAuth {
 /// (`id_token`) et un jeton de rafraîchissement.
 /// `client` : l'application qui a mené la connexion (Microsoft ; vide pour
 /// Google).
-fn connexion_aboutie(r: crate::oauth::ReponseJeton, nom: &str, client: &str) -> Result<ConnexionOAuth, crate::oauth::ErreurOAuth> {
+fn connexion_aboutie(
+    r: crate::oauth::ReponseJeton,
+    nom: &str,
+    client: &str,
+) -> Result<ConnexionOAuth, crate::oauth::ErreurOAuth> {
     use crate::oauth::ErreurOAuth;
     let refus = |code: &str, description: String| ErreurOAuth::Refus { code: code.into(), description };
     let adresse = r
@@ -1690,9 +1712,7 @@ impl Annulation {
 fn message_ids_de(magasin: &Magasin, compte: i64, chemin: &str, uids: &[u32]) -> Vec<String> {
     let id = magasin.dossier_id(compte, chemin).ok();
     uids.iter()
-        .map(|&uid| {
-            id.and_then(|id| magasin.message(id, uid).ok().flatten()).map(|m| m.message_id).unwrap_or_default()
-        })
+        .map(|&uid| id.and_then(|id| magasin.message(id, uid).ok().flatten()).map(|m| m.message_id).unwrap_or_default())
         .collect()
 }
 
@@ -1701,7 +1721,8 @@ fn message_ids_de(magasin: &Magasin, compte: i64, chemin: &str, uids: &[u32]) ->
 /// validité du dossier n'a pas changé et qu'il y est encore ; sinon par le
 /// `Message-ID` — le plus récent s'il y en a plusieurs. Rend leurs UID et le
 /// nombre de messages introuvables (déplacés ou effacés depuis, ou sans
-/// `Message-ID`).
+/// `Message-ID` cherchable : vide, ou porteur d'un retour à la ligne, qui ne
+/// part pas au serveur — cf. `imap::citable`).
 fn retrouver(client: &mut Client, a: &Annulation) -> Result<(Vec<u32>, usize), Echec> {
     let selection = client.selectionner(&a.chemin, None)?;
     let presents: HashSet<u32> = if a.validite != 0 && selection.etat.uid_validity == a.validite {
@@ -1721,7 +1742,7 @@ fn retrouver(client: &mut Client, a: &Annulation) -> Result<(Vec<u32>, usize), E
     }
     let mut absents = 0;
     for message_id in a_chercher {
-        if message_id.is_empty() {
+        if message_id.is_empty() || !crate::imap::citable(message_id) {
             absents += 1;
             continue;
         }
@@ -1753,22 +1774,56 @@ enum Commande {
     OuvrirDossier(String),
     /// Lire un message : sa source si `brut`, sinon de quoi l'afficher, avec
     /// ses images distantes si `distantes`.
-    Corps { chemin: String, uid: u32, brut: bool, distantes: bool, numero: u64 },
+    Corps {
+        chemin: String,
+        uid: u32,
+        brut: bool,
+        distantes: bool,
+        numero: u64,
+    },
     /// Écrire une pièce jointe : dans `destination` si elle est donnée, sinon
     /// dans le dossier de travail, pour l'ouvrir.
-    Piece { chemin: String, uid: u32, indice: usize, destination: Option<PathBuf>, joindre: bool },
+    Piece {
+        chemin: String,
+        uid: u32,
+        indice: usize,
+        destination: Option<PathBuf>,
+        joindre: bool,
+    },
     /// Écrire des messages entiers en `.eml` pour les joindre à la rédaction
     /// `jeton`.
-    JoindreMessages { chemin: String, uids: Vec<u32>, jeton: String },
+    JoindreMessages {
+        chemin: String,
+        uids: Vec<u32>,
+        jeton: String,
+    },
     /// `discret` : marquage d'un message qu'on affiche ; l'interface a déjà
     /// mis sa ligne à jour et ne relit pas la liste.
-    MarquerLu { chemin: String, uids: Vec<u32>, lu: bool, discret: bool },
-    MarquerSuivi { chemin: String, uids: Vec<u32>, suivi: bool },
+    MarquerLu {
+        chemin: String,
+        uids: Vec<u32>,
+        lu: bool,
+        discret: bool,
+    },
+    MarquerSuivi {
+        chemin: String,
+        uids: Vec<u32>,
+        suivi: bool,
+    },
     /// Poser ou retirer une catégorie (0.6.15).
-    MarquerCategorie { chemin: String, uids: Vec<u32>, mot_cle: String, present: bool },
+    MarquerCategorie {
+        chemin: String,
+        uids: Vec<u32>,
+        mot_cle: String,
+        present: bool,
+    },
     /// Changer le catalogue des catégories d'une boîte (chemin de sa boîte de
     /// réception), relu sur le serveur juste avant.
-    Catalogue { boite: String, changement: Changement, avant: Option<Categorie> },
+    Catalogue {
+        boite: String,
+        changement: Changement,
+        avant: Option<Categorie>,
+    },
     /// Reprendre les couleurs des catégories d'Outlook (Microsoft 365, 0.9.0),
     /// toutes, après l'autorisation de lire les réglages de la boîte.
     CouleursOutlook,
@@ -1777,47 +1832,96 @@ enum Commande {
     Regles,
     /// Envoyer une confirmation de lecture (identifiants présents) ou
     /// l'ignorer (absents) ; le message reçoit `$MDNSent` dans les deux cas.
-    Confirmer { chemin: String, uid: u32, identifiants: Option<Identifiants> },
+    Confirmer {
+        chemin: String,
+        uid: u32,
+        identifiants: Option<Identifiants>,
+    },
     /// Envoyer les messages différés arrivés à échéance.
-    EnvoyerDifferes { identifiants: Identifiants },
+    EnvoyerDifferes {
+        identifiants: Identifiants,
+    },
     /// `annulable` : déplacement demandé par l'utilisateur, que Ctrl+Z
     /// défait (pas celui d'un filtre).
-    Deplacer { source: String, uids: Vec<u32>, cible: Cible, annulable: bool },
+    Deplacer {
+        source: String,
+        uids: Vec<u32>,
+        cible: Cible,
+        annulable: bool,
+    },
     /// Défaire un déplacement (Ctrl+Z) : les messages de `annulation`, là où
     /// il les a mis — dans cette boîte —, reviennent dans `cible`, leur
     /// dossier d'origine.
-    Rapatrier { annulation: Annulation, cible: Cible },
+    Rapatrier {
+        annulation: Annulation,
+        cible: Cible,
+    },
     /// Vider entièrement les dossiers désignés (corbeille, indésirables) de ce
     /// compte : purge définitive côté serveur.
-    ViderDossiers { chemins: Vec<String> },
+    ViderDossiers {
+        chemins: Vec<String>,
+    },
     /// Effacer pour de bon ces messages d'un dossier (0.6.24), si sa validité
     /// est encore `validite` (0 : non vérifiée).
-    Effacer { chemin: String, validite: u32, uids: Vec<u32> },
+    Effacer {
+        chemin: String,
+        validite: u32,
+        uids: Vec<u32>,
+    },
     /// Compter, sans rien effacer, les messages d'un dossier qui répondent à
     /// des critères de vidage partiel (0.6.24) ; `numero` : celui de la
     /// demande (cf. `purge_numero`).
-    PreparerPurge { chemin: String, criteres: crate::purge::Criteres, numero: u64 },
+    PreparerPurge {
+        chemin: String,
+        criteres: crate::purge::Criteres,
+        numero: u64,
+    },
     /// Créer un dossier — le sous-dossier `nom` de `parent` —, et s'y abonner.
-    CreerDossier { parent: String, chemin: String, nom: String },
+    CreerDossier {
+        parent: String,
+        chemin: String,
+        nom: String,
+    },
     /// Renommer le dossier `ancien` en `nouveau` — `nom`, tel que tapé —,
     /// ses sous-dossiers avec lui.
-    RenommerDossier { ancien: String, nouveau: String, nom: String, separateur: String },
+    RenommerDossier {
+        ancien: String,
+        nouveau: String,
+        nom: String,
+        separateur: String,
+    },
     /// Effacer des dossiers de la corbeille, avec leurs messages, les plus
     /// profonds d'abord (0.8.5).
-    EffacerDossiers { chemins: Vec<String> },
+    EffacerDossiers {
+        chemins: Vec<String>,
+    },
     /// Reprendre les déplacements interrompus dont ce compte est la source.
     Reprendre(HashMap<i64, Identifiants>),
     /// Préparer une réponse, un transfert ou la reprise d'un brouillon.
     /// `autres` : les autres adresses d'envoi du compte (0.6.7).
-    Preparer { chemin: String, uid: u32, mode: String, jeton: String, autres: Vec<String> },
+    Preparer {
+        chemin: String,
+        uid: u32,
+        mode: String,
+        jeton: String,
+        autres: Vec<String>,
+    },
     /// Envoyer : il faut le mot de passe, que le fil a oublié une fois la
     /// session IMAP ouverte — il revient avec la commande.
-    Envoyer { redaction: Redaction, identifiants: Identifiants },
+    Envoyer {
+        redaction: Redaction,
+        identifiants: Identifiants,
+    },
     /// Le message est parti — par son propre fil, le SMTP ne bloquant plus
     /// le compte (0.5.9) : sa copie dans « Éléments envoyés », le brouillon
     /// repris effacé, le message d'origine marqué.
-    ApresEnvoi { redaction: Redaction, copie: Vec<u8> },
-    Brouillon { redaction: Redaction },
+    ApresEnvoi {
+        redaction: Redaction,
+        copie: Vec<u8>,
+    },
+    Brouillon {
+        redaction: Redaction,
+    },
     /// Veille périodique, émise par le fil lui-même.
     Veille,
     /// Le serveur a signalé, pendant `IDLE`, un changement du dossier ouvert :
@@ -1825,7 +1929,9 @@ enum Commande {
     Signale,
     /// Garder sur le poste les messages récents d'un dossier (décision 17),
     /// par petits lots, après tout ce que l'utilisateur demande.
-    Precharger { chemin: String },
+    Precharger {
+        chemin: String,
+    },
     /// Relire les boîtes de réception des boîtes partagées que ce compte
     /// apporte à « Toutes les BàL » (0.6.25), sans les ouvrir : à la
     /// connexion, puis après chaque veille. Émise par le fil lui-même.
@@ -1886,9 +1992,8 @@ impl Commande {
 /// Retire de la file les commandes qu'une commande postérieure rend caduques,
 /// en gardant l'ordre des autres.
 fn regrouper(file: Vec<Commande>) -> (Vec<Commande>, usize) {
-    let garder: Vec<bool> = (0..file.len())
-        .map(|i| !file[i + 1..].iter().any(|suivante| suivante.remplace(&file[i])))
-        .collect();
+    let garder: Vec<bool> =
+        (0..file.len()).map(|i| !file[i + 1..].iter().any(|suivante| suivante.remplace(&file[i]))).collect();
     let mut abandonnees = 0;
     let gardees = file
         .into_iter()
@@ -1904,67 +2009,177 @@ fn regrouper(file: Vec<Commande>) -> (Vec<Commande>, usize) {
 }
 
 /// Ce que le fil de travail rend à l'interface.
+// Une valeur à la fois passe d'un fil à l'autre : la taille de la plus grosse
+// variante (`Parti`, qui porte la rédaction) ne coûte rien qui vaille un `Box`.
+#[allow(clippy::large_enum_variant)]
 enum Issue {
     Connecte,
     Arborescence,
-    Dossier { chemin: String, veille: bool },
+    Dossier {
+        chemin: String,
+        veille: bool,
+    },
     /// `non_lu` : le message l'était à sa lecture, l'interface le marque
     /// « lu » (cf. `marquer_lu_a_l_affichage`).
-    Corps { chemin: String, uid: u32, lu: Lu, non_lu: bool, numero: u64 },
+    Corps {
+        chemin: String,
+        uid: u32,
+        lu: Lu,
+        non_lu: bool,
+        numero: u64,
+    },
     /// Un lot du préchargement est fait ; `reste` s'il en faut un autre. Reste
     /// dans le fil : l'interface n'en sait rien.
-    Precharge { chemin: String, reste: bool },
-    Piece { fichier: PathBuf, ouvrir: bool, joindre: bool },
+    Precharge {
+        chemin: String,
+        reste: bool,
+    },
+    Piece {
+        fichier: PathBuf,
+        ouvrir: bool,
+        joindre: bool,
+    },
     /// Messages écrits en `.eml` pour la rédaction `jeton` ; `erreurs` : ceux
     /// qui manquent, et pourquoi.
-    MessagesAJoindre { jeton: String, fichiers: Vec<PathBuf>, erreurs: Vec<String> },
-    Marque { discret: bool },
+    MessagesAJoindre {
+        jeton: String,
+        fichiers: Vec<PathBuf>,
+        erreurs: Vec<String>,
+    },
+    Marque {
+        discret: bool,
+    },
     /// `annulation` : de quoi le défaire, s'il était annulable.
-    Deplace { cible: i64, chemin_cible: String, rapport: Rapport, annulation: Option<Annulation> },
+    Deplace {
+        cible: i64,
+        chemin_cible: String,
+        rapport: Rapport,
+        annulation: Option<Annulation>,
+    },
     /// Une annulation (Ctrl+Z) est faite : les messages sont revenus dans
     /// `chemin_cible` de `cible`, ou `rapport` dit ce qui a manqué.
-    Rapatrie { cible: i64, chemin_cible: String, rapport: Rapport },
+    Rapatrie {
+        cible: i64,
+        chemin_cible: String,
+        rapport: Rapport,
+    },
     /// Un déplacement n'aura pas lieu (échec, ou commande abandonnée avec la
     /// session) : l'interface remet les lignes qu'elle avait retirées.
-    DeplacementEchoue { message: String },
+    DeplacementEchoue {
+        message: String,
+    },
     /// UID trouvés par le serveur pour une recherche ; `inacheve` : le
     /// serveur n'a pas fini, et pourquoi (0.6.16).
-    Recherche { chemin: String, texte: String, uids: Vec<u32>, inacheve: Option<String> },
+    Recherche {
+        chemin: String,
+        texte: String,
+        uids: Vec<u32>,
+        inacheve: Option<String>,
+    },
     /// UID trouvés par le serveur dans un dossier, pour une recherche sur
     /// toutes les boîtes ; `restants` : dossiers encore à interroger.
-    RecherchePartout { chemin: String, texte: String, uids: Vec<u32>, restants: usize, inacheve: Option<String> },
+    RecherchePartout {
+        chemin: String,
+        texte: String,
+        uids: Vec<u32>,
+        restants: usize,
+        inacheve: Option<String>,
+    },
     /// Un marquage n'a pas atteint le serveur : l'index du dossier a peut-être
     /// pris de l'avance, il sera réconcilié à la prochaine ouverture.
-    MarquageAbandonne { chemin: String },
+    MarquageAbandonne {
+        chemin: String,
+    },
     /// Corbeille et indésirables de ce compte vidés : `nombre` messages effacés.
-    Vide { nombre: u32 },
+    Vide {
+        nombre: u32,
+    },
     /// Messages effacés pour de bon (0.6.24) ; `erreur` non vide : aucun.
-    Efface { chemin: String, nombre: u32, erreur: String },
+    Efface {
+        chemin: String,
+        nombre: u32,
+        erreur: String,
+    },
     /// Décompte d'un vidage partiel (0.6.24) ; `erreur` non vide : pas de
     /// décompte.
-    PurgePreparee { chemin: String, numero: u64, validite: u32, uids: Vec<u32>, erreur: String },
-    DossierCree { parent: String, chemin: String, nom: String },
-    DossierRenomme { ancien: String, nouveau: String, nom: String, separateur: String },
+    PurgePreparee {
+        chemin: String,
+        numero: u64,
+        validite: u32,
+        uids: Vec<u32>,
+        erreur: String,
+    },
+    DossierCree {
+        parent: String,
+        chemin: String,
+        nom: String,
+    },
+    DossierRenomme {
+        ancien: String,
+        nouveau: String,
+        nom: String,
+        separateur: String,
+    },
     /// Des déplacements interrompus ont été repris : ni demandés à l'instant,
     /// ni attendus par l'interface, qui n'a qu'à relire ses compteurs.
-    Repris { rapport: Rapport },
-    Echec { etape: &'static str, message: String, session_perdue: bool },
-    Prepare { jeton: String, contenu: String },
-    Envoye { jeton: String, avertissement: String },
+    Repris {
+        rapport: Rapport,
+    },
+    Echec {
+        etape: &'static str,
+        message: String,
+        session_perdue: bool,
+    },
+    Prepare {
+        jeton: String,
+        contenu: String,
+    },
+    Envoye {
+        jeton: String,
+        avertissement: String,
+    },
     /// Le fil d'envoi a fini : parti, ou `erreur`. Remise même si la session
     /// du compte a changé entre-temps — un message parti doit avoir sa suite.
     /// `hors_connexion` : l'erreur est une coupure du réseau d'avant la
     /// remise du texte — le message n'est pas parti (0.6.34).
-    Parti { redaction: Redaction, copie: Vec<u8>, erreur: Option<String>, hors_connexion: bool },
-    BrouillonEnregistre { jeton: String, uid: u32, compte: i64, chemin: String },
-    Programme { jeton: String, echeance: i64 },
-    DifferesEnvoyes { nombre: usize, erreurs: String },
-    EchecRedaction { jeton: String, message: String },
+    Parti {
+        redaction: Redaction,
+        copie: Vec<u8>,
+        erreur: Option<String>,
+        hors_connexion: bool,
+    },
+    BrouillonEnregistre {
+        jeton: String,
+        uid: u32,
+        compte: i64,
+        chemin: String,
+    },
+    Programme {
+        jeton: String,
+        echeance: i64,
+    },
+    DifferesEnvoyes {
+        nombre: usize,
+        erreurs: String,
+    },
+    EchecRedaction {
+        jeton: String,
+        message: String,
+    },
     /// Envoi impossible faute de réseau, le message n'est pas parti (0.6.34).
-    EnvoiEnAttente { jeton: String, message: String },
+    EnvoiEnAttente {
+        jeton: String,
+        message: String,
+    },
     /// Règles d'Outlook accordées (`Commande::Regles`) : filtres partis,
     /// écritures faites, filtres qu'Outlook ne sait pas faire (nom, raison).
-    Regles { envoyes: usize, ecritures: usize, refus: Vec<(String, String)>, erreur: Option<String>, a_autoriser: bool },
+    Regles {
+        envoyes: usize,
+        ecritures: usize,
+        refus: Vec<(String, String)>,
+        erreur: Option<String>,
+        a_autoriser: bool,
+    },
 }
 
 /// Session d'un compte, vue de l'interface.
@@ -2347,7 +2562,9 @@ impl qobject::Boite {
                                     Err(e) => erreurs.push(format!("{adresse} (contacts) : {e}")),
                                 }
                             }
-                            Err(crate::microsoft::ErreurOAuth::Reseau(m)) => erreurs.push(format!("{adresse} (contacts) : {m}")),
+                            Err(crate::microsoft::ErreurOAuth::Reseau(m)) => {
+                                erreurs.push(format!("{adresse} (contacts) : {m}"))
+                            }
                             Err(_) => contacts_refuses.push(*compte),
                         }
                     }
@@ -2358,7 +2575,13 @@ impl qobject::Boite {
                         match crate::microsoft::jeton_acces(jetons, crate::microsoft::PORTEE_AGENDA) {
                             Ok(jeton) => {
                                 autorises.push(*compte);
-                                match crate::microsoft::agenda::synchroniser(&magasin, *compte, adresse, &jeton, chrono::Utc::now()) {
+                                match crate::microsoft::agenda::synchroniser(
+                                    &magasin,
+                                    *compte,
+                                    adresse,
+                                    &jeton,
+                                    chrono::Utc::now(),
+                                ) {
                                     Ok(bilan) => {
                                         change |= bilan.change;
                                         erreurs.extend(bilan.erreurs.into_iter().map(|e| format!("{adresse} : {e}")));
@@ -2372,14 +2595,17 @@ impl qobject::Boite {
                         }
                     }
                     for (compte, adresse, id) in &comptes {
-                        let acces = crate::caldav::Acces { utilisateur: &id.utilisateur, mot_de_passe: &id.mot_de_passe };
+                        let acces =
+                            crate::caldav::Acces { utilisateur: &id.utilisateur, mot_de_passe: &id.mot_de_passe };
                         match crate::caldav::synchroniser(&magasin, *compte, &id.hote, &acces, maintenant(), insister) {
                             Ok(bilan) => change |= bilan.change,
                             Err(e) => erreurs.push(format!("{adresse} : {e}")),
                         }
                         // Les carnets d'adresses, au même serveur et au même
                         // rythme que les agendas.
-                        if let Err(e) = crate::carddav::synchroniser(&magasin, *compte, &id.hote, &acces, maintenant(), insister) {
+                        if let Err(e) =
+                            crate::carddav::synchroniser(&magasin, *compte, &id.hote, &acces, maintenant(), insister)
+                        {
                             erreurs.push(format!("{adresse} (contacts) : {e}"));
                         }
                     }
@@ -2583,7 +2809,11 @@ impl qobject::Boite {
             });
         });
         if lance.is_err() {
-            self.as_mut().sauvegardes_trouvees(compte, &QString::from("[]"), &QString::from("fil de travail impossible"));
+            self.as_mut().sauvegardes_trouvees(
+                compte,
+                &QString::from("[]"),
+                &QString::from("fil de travail impossible"),
+            );
         }
     }
 
@@ -2634,7 +2864,11 @@ impl qobject::Boite {
         // événement simple ; une série garde sa répétition, que le formulaire
         // ne décrit pas (« AUTRE »).
         let par_graph = self.est_agenda_graph(o.agenda);
-        let (ical, occurrence) = if par_graph { (graph::pour_le_formulaire(&o.ical).unwrap_or_default(), None) } else { (o.ical.clone(), occurrence) };
+        let (ical, occurrence) = if par_graph {
+            (graph::pour_le_formulaire(&o.ical).unwrap_or_default(), None)
+        } else {
+            (o.ical.clone(), occurrence)
+        };
         match crate::saisie::saisie_de(&ical, occurrence, crate::saisie::fuseau_du_poste()) {
             Some(mut s) => {
                 s.agenda = o.agenda;
@@ -2660,12 +2894,17 @@ impl qobject::Boite {
             }
         };
         let mut saisie = saisie;
-        let objet = if saisie.objet > 0 { self.magasin.as_ref().and_then(|m| m.objet(saisie.objet).ok().flatten()) } else { None };
+        let objet = if saisie.objet > 0 {
+            self.magasin.as_ref().and_then(|m| m.objet(saisie.objet).ok().flatten())
+        } else {
+            None
+        };
         // L'organisateur d'une réunion nouvelle : la boîte de l'agenda.
         if saisie.organisateur.is_empty() {
             let agenda = objet.as_ref().map(|o| o.agenda).unwrap_or(saisie.agenda);
             if let Some(m) = self.magasin.as_ref() {
-                let compte = m.agendas().unwrap_or_default().into_iter().find(|a| a.id == agenda).map(|a| a.compte).unwrap_or(0);
+                let compte =
+                    m.agendas().unwrap_or_default().into_iter().find(|a| a.id == agenda).map(|a| a.compte).unwrap_or(0);
                 saisie.organisateur = m.compte_par_id(compte).ok().flatten().map(|c| c.adresse).unwrap_or_default();
             }
         }
@@ -2693,7 +2932,8 @@ impl qobject::Boite {
                     }
                     Some(o) => {
                         let ical = crate::saisie::modifier(&o.ical, &saisie, tz, maintenant)?;
-                        let url = crate::caldav::adresse(&agenda.adresse, &o.href).ok_or("adresse de l'événement invalide")?;
+                        let url = crate::caldav::adresse(&agenda.adresse, &o.href)
+                            .ok_or("adresse de l'événement invalide")?;
                         crate::caldav::deposer(dav, &url, &ical, Some(&o.etag)).map(|_| ()).map_err(|e| e.to_string())
                     }
                 }
@@ -2720,7 +2960,9 @@ impl qobject::Boite {
             Box::new(move |dav, agenda| {
                 let url = crate::caldav::adresse(&agenda.adresse, &o.href).ok_or("adresse de l'événement invalide")?;
                 match occurrence {
-                    None => crate::caldav::retirer(dav, &agenda.adresse, &url, Some(&o.etag)).map_err(|e| e.to_string()),
+                    None => {
+                        crate::caldav::retirer(dav, &agenda.adresse, &url, Some(&o.etag)).map_err(|e| e.to_string())
+                    }
                     Some(origine) => {
                         let ical = crate::saisie::retirer_occurrence(&o.ical, origine, chrono::Utc::now())?;
                         crate::caldav::deposer(dav, &url, &ical, Some(&o.etag)).map(|_| ()).map_err(|e| e.to_string())
@@ -2732,11 +2974,7 @@ impl qobject::Boite {
 
     /// Écrit dans un agenda depuis un fil à part, avec les identifiants de sa
     /// boîte ; relit ensuite l'agenda — réussite ou conflit — et rend compte.
-    fn lancer_ecriture(
-        mut self: Pin<&mut Self>,
-        agenda: i64,
-        travail: Box<dyn FnOnce(&crate::caldav::Acces, &crate::magasin::AgendaLocal) -> Result<(), String> + Send>,
-    ) {
+    fn lancer_ecriture(mut self: Pin<&mut Self>, agenda: i64, travail: TravailAgenda) {
         let Some(magasin) = self.magasin.as_ref() else { return };
         let Some(local) = magasin.agendas().unwrap_or_default().into_iter().find(|a| a.id == agenda) else {
             self.as_mut().evenement_enregistre(false, &QString::from("agenda introuvable"));
@@ -2784,14 +3022,23 @@ impl qobject::Boite {
         let objet = magasin.objet_par_uid(compte, &description.uid).ok().flatten();
         // Un agenda Microsoft 365 : Exchange inscrit lui-même les réponses.
         let par_graph = objet.as_ref().is_some_and(|o| {
-            magasin.agendas().unwrap_or_default().iter().any(|a| a.id == o.agenda && crate::microsoft::agenda::est_graph(&a.adresse))
+            magasin
+                .agendas()
+                .unwrap_or_default()
+                .iter()
+                .any(|a| a.id == o.agenda && crate::microsoft::agenda::est_graph(&a.adresse))
         });
         // `null` : pas encore demandé au serveur (première synchronisation de
         // l'agenda à venir) — les boutons restent actifs.
         let planification = magasin.planification(compte).ok().flatten();
         let (sequence_agenda, ma_reponse) = objet
             .as_ref()
-            .map(|o| (crate::invitation::identite(&o.ical).map(|(_, s)| s).unwrap_or(0), crate::invitation::reponse_de(&o.ical, &moi)))
+            .map(|o| {
+                (
+                    crate::invitation::identite(&o.ical).map(|(_, s)| s).unwrap_or(0),
+                    crate::invitation::reponse_de(&o.ical, &moi),
+                )
+            })
             .unwrap_or((-1, String::new()));
         let mut inscrite = false;
         if extrait.methode == "REPLY" {
@@ -2804,7 +3051,8 @@ impl qobject::Boite {
                     self.as_mut().lancer_ecriture(
                         agenda,
                         Box::new(move |dav, agenda| {
-                            let url = crate::caldav::adresse(&agenda.adresse, &href).ok_or("adresse de l'événement invalide")?;
+                            let url = crate::caldav::adresse(&agenda.adresse, &href)
+                                .ok_or("adresse de l'événement invalide")?;
                             crate::caldav::deposer(dav, &url, &ical, Some(&etag)).map(|_| ()).map_err(|e| e.to_string())
                         }),
                     );
@@ -2828,7 +3076,11 @@ impl qobject::Boite {
     /// Agenda où écrire une réunion reçue par la boîte `compte` : celui qui
     /// la porte déjà, sinon l'agenda personnel, sinon le premier qui accepte
     /// l'écriture.
-    fn agenda_de_reception(magasin: &Magasin, compte: i64, objet: Option<&crate::magasin::ObjetLocal>) -> Option<crate::magasin::AgendaLocal> {
+    fn agenda_de_reception(
+        magasin: &Magasin,
+        compte: i64,
+        objet: Option<&crate::magasin::ObjetLocal>,
+    ) -> Option<crate::magasin::AgendaLocal> {
         let agendas: Vec<_> = magasin.agendas().ok()?.into_iter().filter(|a| a.compte == compte).collect();
         if let Some(o) = objet {
             return agendas.into_iter().find(|a| a.id == o.agenda);
@@ -2860,12 +3112,16 @@ impl qobject::Boite {
                 let objet = magasin.objet_par_uid(compte, &uid).map_err(|e| e.to_string())?;
                 let agenda = Self::agenda_de_reception(magasin, compte, objet.as_ref())
                     .ok_or("aucun agenda de cette boîte n'accepte l'écriture")?;
-                let ecrit = crate::invitation::repondre(&ical, objet.as_ref().map(|o| o.ical.as_str()), &moi, &reponse)?;
+                let ecrit =
+                    crate::invitation::repondre(&ical, objet.as_ref().map(|o| o.ical.as_str()), &moi, &reponse)?;
                 let url = match &objet {
-                    Some(o) => crate::caldav::adresse(&agenda.adresse, &o.href).ok_or("adresse de l'événement invalide")?,
+                    Some(o) => {
+                        crate::caldav::adresse(&agenda.adresse, &o.href).ok_or("adresse de l'événement invalide")?
+                    }
                     None => format!("{}/{}.ics", agenda.adresse.trim_end_matches('/'), nom_d_objet(&uid)),
                 };
-                let etag = crate::caldav::deposer(dav, &url, &ecrit, objet.as_ref().map(|o| o.etag.as_str())).map_err(|e| e.to_string())?;
+                let etag = crate::caldav::deposer(dav, &url, &ecrit, objet.as_ref().map(|o| o.etag.as_str()))
+                    .map_err(|e| e.to_string())?;
                 if reponse == "DECLINED" {
                     crate::caldav::retirer(dav, &agenda.adresse, &url, etag.as_deref()).map_err(|e| e.to_string())?;
                 }
@@ -2897,7 +3153,8 @@ impl qobject::Boite {
             self.as_mut().evenement_enregistre(false, &QString::from("événement introuvable dans l'index"));
             return;
         };
-        let compte = magasin.agendas().unwrap_or_default().into_iter().find(|a| a.id == o.agenda).map(|a| a.compte).unwrap_or(0);
+        let compte =
+            magasin.agendas().unwrap_or_default().into_iter().find(|a| a.id == o.agenda).map(|a| a.compte).unwrap_or(0);
         // Microsoft 365 : Exchange prévient l'organisateur ; une série reçoit
         // la réponse pour toutes ses occurrences.
         if self.est_agenda_graph(o.agenda) {
@@ -2943,7 +3200,9 @@ impl qobject::Boite {
                         let ical = crate::saisie::retirer_occurrence(&o.ical, origine, chrono::Utc::now())?;
                         crate::caldav::deposer(dav, &url, &ical, Some(&o.etag)).map(|_| ()).map_err(|e| e.to_string())
                     }
-                    None => crate::caldav::retirer(dav, &agenda.adresse, &url, Some(&o.etag)).map_err(|e| e.to_string()),
+                    None => {
+                        crate::caldav::retirer(dav, &agenda.adresse, &url, Some(&o.etag)).map_err(|e| e.to_string())
+                    }
                 }
             }),
         );
@@ -2983,8 +3242,8 @@ impl qobject::Boite {
             Some(serie) if saisie.occurrence.is_empty() => {
                 let tz = crate::saisie::fuseau_du_poste();
                 let avant = graph::pour_le_formulaire(&o.ical).and_then(|i| crate::saisie::saisie_de(&i, None, tz));
-                let horaire_change =
-                    avant.is_some_and(|a| a.debut != saisie.debut || a.fin != saisie.fin || a.journee != saisie.journee);
+                let horaire_change = avant
+                    .is_some_and(|a| a.debut != saisie.debut || a.fin != saisie.fin || a.journee != saisie.journee);
                 if horaire_change || saisie.repetition != "AUTRE" {
                     return Err("l'horaire et la répétition d'une série Microsoft 365 se changent dans Outlook ; \
                                 ici, une occurrence à la fois"
@@ -2992,7 +3251,9 @@ impl qobject::Boite {
                 }
                 Ok(Ecriture::ModifierSerie { serie, saisie })
             }
-            Some(_) if !saisie.repetition.is_empty() => Err("une occurrence d'une série ne se répète pas elle-même".into()),
+            Some(_) if !saisie.repetition.is_empty() => {
+                Err("une occurrence d'une série ne se répète pas elle-même".into())
+            }
             _ => Ok(Ecriture::Modifier { href: o.href, saisie }),
         }
     }
@@ -3010,7 +3271,12 @@ impl qobject::Boite {
 
     /// Le travail de `lancer_ecriture_graph`, pour la boîte `compte`.
     fn lancer_graph(mut self: Pin<&mut Self>, compte: i64, ecriture: crate::microsoft::agenda::Ecriture) {
-        let adresse = self.magasin.as_ref().and_then(|m| m.compte_par_id(compte).ok().flatten()).map(|c| c.adresse).unwrap_or_default();
+        let adresse = self
+            .magasin
+            .as_ref()
+            .and_then(|m| m.compte_par_id(compte).ok().flatten())
+            .map(|c| c.adresse)
+            .unwrap_or_default();
         let Some(jetons) = self.identites.get(&compte).and_then(|id| id.oauth.clone()) else {
             self.as_mut().evenement_enregistre(false, &QString::from("la boîte de cet agenda n'est pas connectée"));
             return;
@@ -3024,7 +3290,13 @@ impl qobject::Boite {
                 .and_then(|jeton| {
                     let issue = crate::microsoft::agenda::ecrire(&jeton, &ecriture, tz);
                     if let Ok(magasin) = Magasin::ouvrir(&profil) {
-                        let _ = crate::microsoft::agenda::synchroniser(&magasin, compte, &adresse, &jeton, chrono::Utc::now());
+                        let _ = crate::microsoft::agenda::synchroniser(
+                            &magasin,
+                            compte,
+                            &adresse,
+                            &jeton,
+                            chrono::Utc::now(),
+                        );
                     }
                     issue
                 });
@@ -3042,11 +3314,7 @@ impl qobject::Boite {
     /// Comme `lancer_ecriture`, pour une écriture dont l'agenda ne se décide
     /// qu'après avoir relu ceux de la boîte `compte` : le travail reçoit
     /// l'index à jour.
-    fn lancer_pour_compte(
-        mut self: Pin<&mut Self>,
-        compte: i64,
-        travail: Box<dyn FnOnce(&crate::caldav::Acces, &Magasin) -> Result<(), String> + Send>,
-    ) {
+    fn lancer_pour_compte(mut self: Pin<&mut Self>, compte: i64, travail: TravailCompte) {
         let Some(id) = self.identites.get(&compte).cloned() else {
             self.as_mut().evenement_enregistre(false, &QString::from("cette boîte n'est pas connectée"));
             return;
@@ -3096,7 +3364,8 @@ impl qobject::Boite {
 
     pub fn repousser_rappel(&self, cle: &QString, minutes: i32) {
         if let Some(magasin) = self.magasin.as_ref() {
-            let _ = magasin.poser_rappel(&cle.to_string(), false, maintenant() + minutes.max(1) as i64 * 60, maintenant());
+            let _ =
+                magasin.poser_rappel(&cle.to_string(), false, maintenant() + minutes.max(1) as i64 * 60, maintenant());
         }
     }
 
@@ -3123,12 +3392,7 @@ impl qobject::Boite {
         QString::from(&format!("[{}]", corps.join(",")))
     }
 
-    pub fn connecter(
-        mut self: Pin<&mut Self>,
-        hote: &QString,
-        adresse: &QString,
-        mot_de_passe: &QString,
-    ) -> bool {
+    pub fn connecter(mut self: Pin<&mut Self>, hote: &QString, adresse: &QString, mot_de_passe: &QString) -> bool {
         let (hote, adresse) = (hote.to_string().trim().to_string(), adresse.to_string().trim().to_string());
         if hote.is_empty() || adresse.is_empty() {
             self.as_mut().set_erreur(QString::from("serveur et adresse sont obligatoires"));
@@ -3240,13 +3504,18 @@ impl qobject::Boite {
         let Some(id) = self.identites.get(&compte).cloned() else {
             return refus(self, "ce compte n'est pas connecté");
         };
-        let Some(jetons) = id.oauth.clone().filter(|j| crate::oauth::fournisseur(j) == crate::oauth::Fournisseur::Microsoft) else {
+        let Some(jetons) =
+            id.oauth.clone().filter(|j| crate::oauth::fournisseur(j) == crate::oauth::Fournisseur::Microsoft)
+        else {
             return refus(self, "les couleurs d'Outlook ne valent que pour un compte Microsoft 365");
         };
         // L'autorisation vaut pour la personne, pas pour le poste : donnée
         // depuis un ordinateur, elle sert aussi à MMail sous Android.
         if cfg!(target_os = "android") {
-            return refus(self, "autorisez depuis MMail sur un ordinateur : les couleurs viendront ensuite ici d'elles-mêmes");
+            return refus(
+                self,
+                "autorisez depuis MMail sur un ordinateur : les couleurs viendront ensuite ici d'elles-mêmes",
+            );
         }
         let client = ms::client_du_compte(&jetons.lock().map(|j| j.client.clone()).unwrap_or_default());
         let adresse = id.utilisateur.clone();
@@ -3262,7 +3531,9 @@ impl qobject::Boite {
         let fil = self.qt_thread();
         let lance = thread::Builder::new().name("mmail-microsoft".into()).spawn(move || {
             let issue = ms::attendre_code(&ecoute, &etat, ms::DELAI_CONNEXION)
-                .and_then(|code| ms::echanger_code_reglages(&client, &code, &pkce.verificateur, &ecoute.redirection, &adresse))
+                .and_then(|code| {
+                    ms::echanger_code_reglages(&client, &code, &pkce.verificateur, &ecoute.redirection, &adresse)
+                })
                 .map(|r| crate::oauth::retenir(&jetons, ms::PORTEE_REGLAGES, &r.acces, r.duree))
                 .map_err(|x| x.to_string());
             let _ = fil.queue(move |boite: Pin<&mut qobject::Boite>| boite.accueillir_couleurs(compte, issue));
@@ -3307,13 +3578,18 @@ impl qobject::Boite {
         let Some(id) = self.identites.get(&compte).cloned() else {
             return refus(self, "ce compte n'est pas connecté");
         };
-        let Some(jetons) = id.oauth.clone().filter(|j| crate::oauth::fournisseur(j) == crate::oauth::Fournisseur::Microsoft) else {
+        let Some(jetons) =
+            id.oauth.clone().filter(|j| crate::oauth::fournisseur(j) == crate::oauth::Fournisseur::Microsoft)
+        else {
             return refus(self, "cette autorisation ne vaut que pour un compte Microsoft 365");
         };
         // Comme pour les couleurs d'Outlook : l'autorisation vaut pour la
         // personne, donnée depuis un ordinateur elle sert aussi sous Android.
         if cfg!(target_os = "android") {
-            return refus(self, &format!("autorisez depuis MMail sur un ordinateur : {} viendront ensuite ici d'eux-mêmes", quoi.nom()));
+            return refus(
+                self,
+                &format!("autorisez depuis MMail sur un ordinateur : {} viendront ensuite ici d'eux-mêmes", quoi.nom()),
+            );
         }
         let client = ms::client_du_compte(&jetons.lock().map(|j| j.client.clone()).unwrap_or_default());
         let adresse = id.utilisateur.clone();
@@ -3326,14 +3602,20 @@ impl qobject::Boite {
             Err(e) => return refus(self, &format!("écoute locale : {e}")),
         };
         let url = match quoi {
-            AutorisationGraph::Agendas => ms::url_autorisation_agenda(&client, &ecoute.redirection, &pkce.defi, &etat, &adresse),
-            AutorisationGraph::Contacts => ms::url_autorisation_contacts(&client, &ecoute.redirection, &pkce.defi, &etat, &adresse),
+            AutorisationGraph::Agendas => {
+                ms::url_autorisation_agenda(&client, &ecoute.redirection, &pkce.defi, &etat, &adresse)
+            }
+            AutorisationGraph::Contacts => {
+                ms::url_autorisation_contacts(&client, &ecoute.redirection, &pkce.defi, &etat, &adresse)
+            }
         };
         let fil = self.qt_thread();
         let lance = thread::Builder::new().name("mmail-microsoft".into()).spawn(move || {
             let issue = ms::attendre_code(&ecoute, &etat, ms::DELAI_CONNEXION)
                 .and_then(|code| match quoi {
-                    AutorisationGraph::Agendas => ms::echanger_code_agenda(&client, &code, &pkce.verificateur, &ecoute.redirection, &adresse),
+                    AutorisationGraph::Agendas => {
+                        ms::echanger_code_agenda(&client, &code, &pkce.verificateur, &ecoute.redirection, &adresse)
+                    }
                     AutorisationGraph::Contacts => {
                         ms::echanger_code_contacts(&client, &code, &pkce.verificateur, &ecoute.redirection, &adresse)
                     }
@@ -3360,8 +3642,12 @@ impl qobject::Boite {
             };
         }
         match quoi {
-            AutorisationGraph::Agendas => self.as_mut().agendas_microsoft_autorises(compte as i32, &QString::from(&message)),
-            AutorisationGraph::Contacts => self.as_mut().contacts_microsoft_autorises(compte as i32, &QString::from(&message)),
+            AutorisationGraph::Agendas => {
+                self.as_mut().agendas_microsoft_autorises(compte as i32, &QString::from(&message))
+            }
+            AutorisationGraph::Contacts => {
+                self.as_mut().contacts_microsoft_autorises(compte as i32, &QString::from(&message))
+            }
         }
         if issue.is_ok() {
             if self.agenda_occupe {
@@ -3389,8 +3675,14 @@ impl qobject::Boite {
         self.as_mut().rust_mut().attente_microsoft = None;
         let fil = self.qt_thread();
         let lance = thread::Builder::new().name("mmail-microsoft".into()).spawn(move || {
-            let issue = crate::microsoft::echanger_code(&client, &code, &verificateur, crate::microsoft::REDIRECTION_ANDROID, &adresse)
-                .and_then(|r| connexion_aboutie(r, "Microsoft", &client));
+            let issue = crate::microsoft::echanger_code(
+                &client,
+                &code,
+                &verificateur,
+                crate::microsoft::REDIRECTION_ANDROID,
+                &adresse,
+            )
+            .and_then(|r| connexion_aboutie(r, "Microsoft", &client));
             let _ = fil.queue(move |boite: Pin<&mut qobject::Boite>| boite.accueillir_microsoft(issue));
         });
         lance.is_ok()
@@ -3505,7 +3797,11 @@ impl qobject::Boite {
 
     /// Enregistre le compte d'une connexion OAuth2 aboutie — ou le convertit,
     /// s'il existait avec un mot de passe —, garde ses jetons et le connecte.
-    fn enregistrer_oauth(mut self: Pin<&mut Self>, service: crate::oauth::Fournisseur, c: &ConnexionOAuth) -> Result<(), String> {
+    fn enregistrer_oauth(
+        mut self: Pin<&mut Self>,
+        service: crate::oauth::Fournisseur,
+        c: &ConnexionOAuth,
+    ) -> Result<(), String> {
         let hote = service.hote_imap();
         let (id, nouveau) = match self.magasin.as_ref() {
             None => return Err("le profil n'est pas ouvert".to_string()),
@@ -3631,7 +3927,8 @@ impl qobject::Boite {
             .visio_de_l_agenda(agenda)
             .and_then(|(_, service)| crate::visio::reunion_dans(&lieu.to_string(), &service).map(|nom| (service, nom)));
         let Some((service, nom)) = reunion else {
-            self.as_mut().visio_prete(&QString::default(), &QString::from("pas de lien de réunion du service de visio"));
+            self.as_mut()
+                .visio_prete(&QString::default(), &QString::from("pas de lien de réunion du service de visio"));
             return;
         };
         let invite = crate::visio::lien(&service, &nom);
@@ -3648,7 +3945,9 @@ impl qobject::Boite {
             .map(|a| a.compte);
         // Compte à jetons, ou boîte non connectée : la page de connexion du
         // service, comme avant.
-        let Some(id) = compte.and_then(|c| self.identites.get(&c).cloned()).filter(|i| i.oauth.is_none() && !i.mot_de_passe.is_empty())
+        let Some(id) = compte
+            .and_then(|c| self.identites.get(&c).cloned())
+            .filter(|i| i.oauth.is_none() && !i.mot_de_passe.is_empty())
         else {
             self.as_mut().visio_prete(&QString::from(&page_hote), &QString::default());
             return;
@@ -3667,7 +3966,8 @@ impl qobject::Boite {
             });
         });
         if lance.is_err() {
-            self.as_mut().visio_prete(&QString::from(&page_hote), &QString::from("demande au service de visio impossible"));
+            self.as_mut()
+                .visio_prete(&QString::from(&page_hote), &QString::from("demande au service de visio impossible"));
         }
     }
 
@@ -3759,8 +4059,7 @@ impl qobject::Boite {
             return QString::from("[]");
         };
         let comptes = magasin.comptes().unwrap_or_default();
-        let adresses: HashMap<i64, String> =
-            comptes.iter().map(|c| (c.id, c.adresse.clone())).collect();
+        let adresses: HashMap<i64, String> = comptes.iter().map(|c| (c.id, c.adresse.clone())).collect();
         let partagees_de: HashMap<i64, Vec<String>> = comptes.iter().map(|c| (c.id, c.partagees.clone())).collect();
         let mut lignes: Vec<String> = Vec::new();
 
@@ -3963,7 +4262,8 @@ impl qobject::Boite {
         let page = magasin.messages_page(id, None, PREMIERE_PAGE).unwrap_or_default();
         let fin = (page.len() == PREMIERE_PAGE).then(|| page.last().map(|m| (m.horodatage, m.uid))).flatten();
         let json = format!(r#"{{"complet":{},"suite":{}}}"#, json_messages(&page), fin.is_some());
-        self.as_mut().rust_mut().liste = Some(ListeEnvoyee { dossier: id, empreintes: empreintes_de(&page), fin, version });
+        self.as_mut().rust_mut().liste =
+            Some(ListeEnvoyee { dossier: id, empreintes: empreintes_de(&page), fin, version });
         QString::from(&json)
     }
 
@@ -4011,7 +4311,14 @@ impl qobject::Boite {
         QString::from(&json_messages(&messages))
     }
 
-    pub fn chercher_selon(&self, texte: &QString, portee: i32, compte: i32, chemin: &QString, non_lus: bool) -> QString {
+    pub fn chercher_selon(
+        &self,
+        texte: &QString,
+        portee: i32,
+        compte: i32,
+        chemin: &QString,
+        non_lus: bool,
+    ) -> QString {
         let Some(magasin) = self.magasin.as_ref() else {
             return QString::from("[]");
         };
@@ -4026,7 +4333,13 @@ impl qobject::Boite {
             (1, _) if compte > 0 => {
                 let compte = compte as i64;
                 let parmi = dossiers_de_la_boite(magasin, compte, &chemin.to_string()).iter().map(|d| d.id).collect();
-                crate::magasin::Filtre { compte: Some(compte), parmi: Some(parmi), non_lus, envois, ..Default::default() }
+                crate::magasin::Filtre {
+                    compte: Some(compte),
+                    parmi: Some(parmi),
+                    non_lus,
+                    envois,
+                    ..Default::default()
+                }
             }
             (2, _) => crate::magasin::Filtre { non_lus, envois, ..Default::default() },
             _ => return QString::from("[]"),
@@ -4109,8 +4422,7 @@ impl qobject::Boite {
                 (Some(m), None) => m.dossiers(compte).unwrap_or_default(),
                 (None, _) => Vec::new(),
             };
-            let chemins: Vec<String> =
-                dossiers.into_iter().filter(|d| d.selectionnable).map(|d| d.chemin).collect();
+            let chemins: Vec<String> = dossiers.into_iter().filter(|d| d.selectionnable).map(|d| d.chemin).collect();
             let nombre = chemins.len();
             if nombre > 0 && self.as_mut().lancer_recherche(compte, texte.clone(), champs, chemins, true, numero) {
                 total += nombre;
@@ -4159,7 +4471,9 @@ impl qobject::Boite {
                 let mut graph = recherche.graph.clone().map(|jetons| GraphDuCompte { jetons });
                 let graph = graph.as_mut().map(|g| g as &mut dyn RechercheGraph);
                 match Magasin::ouvrir(&profil) {
-                    Ok(magasin) => recherche.executer(&mut || ouvrir_imap(&identifiants), graph, &magasin, &mut remettre),
+                    Ok(magasin) => {
+                        recherche.executer(&mut || ouvrir_imap(&identifiants), graph, &magasin, &mut remettre)
+                    }
                     Err(e) => recherche.sans_index(&format!("index local : {e}"), &mut remettre),
                 }
             })
@@ -4212,7 +4526,14 @@ impl qobject::Boite {
 
     /// Corps d'un message pour sa fenêtre ; `distantes` : avec ses images
     /// distantes (0.6.24).
-    fn lire_dans(mut self: Pin<&mut Self>, compte: i32, chemin: &QString, uid: i32, brut: bool, distantes: bool) -> bool {
+    fn lire_dans(
+        mut self: Pin<&mut Self>,
+        compte: i32,
+        chemin: &QString,
+        uid: i32,
+        brut: bool,
+        distantes: bool,
+    ) -> bool {
         let (compte, chemin) = (compte as i64, chemin.to_string());
         let Some(dossier) = self.magasin.as_ref().and_then(|m| m.dossier_id(compte, &chemin).ok()) else {
             return false;
@@ -4241,7 +4562,9 @@ impl qobject::Boite {
                 let preparation = Cache::du_profil(&profil).lire(id).and_then(|octets| {
                     rendre_si_actuel(0, &octets, brut, distantes, compte, &dossier_affichage(&profil), false, reprise)
                 });
-                let _ = fil.queue(move |boite: Pin<&mut qobject::Boite>| boite.afficher_du_poste(local, preparation, 0, distantes));
+                let _ = fil.queue(move |boite: Pin<&mut qobject::Boite>| {
+                    boite.afficher_du_poste(local, preparation, 0, distantes)
+                });
             });
             if lancement.is_ok() {
                 return true;
@@ -4282,7 +4605,13 @@ impl qobject::Boite {
         self.demander_piece(uid, indice, None, true)
     }
 
-    pub fn joindre_messages(mut self: Pin<&mut Self>, compte: i32, chemin: &QString, uids: &QString, jeton: &QString) -> bool {
+    pub fn joindre_messages(
+        mut self: Pin<&mut Self>,
+        compte: i32,
+        chemin: &QString,
+        uids: &QString,
+        jeton: &QString,
+    ) -> bool {
         let uids = lire_uids(uids);
         if compte <= 0 || uids.is_empty() {
             self.as_mut().set_erreur(QString::from("aucun message à joindre"));
@@ -4356,7 +4685,14 @@ impl qobject::Boite {
     /// Marque « lu » le message affiché par la demande `numero` — sauf si
     /// l'utilisateur l'a marqué lui-même depuis. L'index et la ligne de la
     /// liste changent tout de suite, sans relire le dossier ; le serveur suit.
-    fn marquer_lu_a_l_affichage(mut self: Pin<&mut Self>, compte: i64, chemin: String, dossier: i64, uid: u32, numero: u64) {
+    fn marquer_lu_a_l_affichage(
+        mut self: Pin<&mut Self>,
+        compte: i64,
+        chemin: String,
+        dossier: i64,
+        uid: u32,
+        numero: u64,
+    ) {
         if marque_depuis(&self.marquages, dossier, uid, numero) {
             return;
         }
@@ -4396,7 +4732,13 @@ impl qobject::Boite {
         self.as_mut().envoyer(compte, Commande::MarquerSuivi { chemin, uids, suivi })
     }
 
-    pub fn marquer_suivi_dans(mut self: Pin<&mut Self>, compte: i32, chemin: &QString, uids: &QString, suivi: bool) -> bool {
+    pub fn marquer_suivi_dans(
+        mut self: Pin<&mut Self>,
+        compte: i32,
+        chemin: &QString,
+        uids: &QString,
+        suivi: bool,
+    ) -> bool {
         let compte = compte as i64;
         let chemin = chemin.to_string();
         let uids = lire_uids(uids);
@@ -4546,8 +4888,7 @@ impl qobject::Boite {
         let boite = boite_categories(magasin, compte, &chemin);
         let (valeur, serveur) = magasin.catalogue(compte, &boite).ok().flatten().unwrap_or_default();
         let catalogue = Catalogue::lire(&valeur);
-        self.as_mut()
-            .changer_catalogue(compte, boite, catalogue, serveur, Changement::Retirer(mot_cle.to_string()))
+        self.as_mut().changer_catalogue(compte, boite, catalogue, serveur, Changement::Retirer(mot_cle.to_string()))
     }
 
     /// Applique un changement au catalogue rangé — l'interface le voit tout de
@@ -4662,9 +5003,8 @@ impl qobject::Boite {
             match self.identites.get(&cible_compte) {
                 Some(i) if self.etat(cible_compte) == Etat::Pret => Some(i.clone()),
                 _ => {
-                    self.as_mut().set_erreur(QString::from(
-                        "la boîte cible n'est pas connectée : le déplacement est refusé",
-                    ));
+                    self.as_mut()
+                        .set_erreur(QString::from("la boîte cible n'est pas connectée : le déplacement est refusé"));
                     return false;
                 }
             }
@@ -4688,14 +5028,20 @@ impl qobject::Boite {
             return false;
         }
         let dossiers = self.magasin.as_ref().and_then(|m| m.dossiers(compte).ok()).unwrap_or_default();
-        let partagees =
-            self.magasin.as_ref().and_then(|m| m.compte_par_id(compte).ok().flatten()).map(|c| c.partagees).unwrap_or_default();
+        let partagees = self
+            .magasin
+            .as_ref()
+            .and_then(|m| m.compte_par_id(compte).ok().flatten())
+            .map(|c| c.partagees)
+            .unwrap_or_default();
         // Dans une boîte partagée (0.6.35), sa corbeille à elle : celle du
         // compte retirait le message aux autres sans qu'ils le sachent.
         let corbeille = match corbeille_partagee(&dossiers, &source, &partagees) {
             Some(Some(c)) => Some(c),
             Some(None) => {
-                self.as_mut().set_erreur(QString::from("la corbeille de cette boîte partagée n'est pas visible depuis ce compte : rien n'est supprimé"));
+                self.as_mut().set_erreur(QString::from(
+                    "la corbeille de cette boîte partagée n'est pas visible depuis ce compte : rien n'est supprimé",
+                ));
                 return false;
             }
             None => dossier_de_role(&dossiers, "Trash"),
@@ -4759,7 +5105,13 @@ impl qobject::Boite {
     /// Ctrl+Z après « Supprimer le dossier » : le dossier sort de la corbeille
     /// et reprend son chemin, sous-dossiers compris. Le geste reste gardé si
     /// rien n'a pu partir.
-    fn remettre_dossier(mut self: Pin<&mut Self>, compte: i64, dans_corbeille: String, origine: String, separateur: String) -> bool {
+    fn remettre_dossier(
+        mut self: Pin<&mut Self>,
+        compte: i64,
+        dans_corbeille: String,
+        origine: String,
+        separateur: String,
+    ) -> bool {
         let dossiers = self.magasin.as_ref().and_then(|m| m.dossiers(compte).ok()).unwrap_or_default();
         let garder = |mut boite: Pin<&mut Self>, motif: &str| {
             boite.as_mut().rust_mut().annulations.push(Geste::Dossier {
@@ -4788,7 +5140,12 @@ impl qobject::Boite {
         let nom = crate::protocole::decoder_utf7(&feuille(&origine, &separateur));
         let envoyee = self.as_mut().envoyer(
             compte,
-            Commande::RenommerDossier { ancien: dans_corbeille.clone(), nouveau: origine.clone(), nom, separateur: separateur.clone() },
+            Commande::RenommerDossier {
+                ancien: dans_corbeille.clone(),
+                nouveau: origine.clone(),
+                nom,
+                separateur: separateur.clone(),
+            },
         );
         if !envoyee {
             return garder(self, "annulation impossible pour l'instant");
@@ -4844,8 +5201,12 @@ impl qobject::Boite {
     pub fn effacable(&self, compte: i32, chemin: &QString) -> bool {
         let compte = compte as i64;
         let dossiers = self.magasin.as_ref().and_then(|m| m.dossiers(compte).ok()).unwrap_or_default();
-        let partagees =
-            self.magasin.as_ref().and_then(|m| m.compte_par_id(compte).ok().flatten()).map(|c| c.partagees).unwrap_or_default();
+        let partagees = self
+            .magasin
+            .as_ref()
+            .and_then(|m| m.compte_par_id(compte).ok().flatten())
+            .map(|c| c.partagees)
+            .unwrap_or_default();
         effacable_dans(&dossiers, &chemin.to_string(), &partagees)
     }
 
@@ -4857,8 +5218,12 @@ impl qobject::Boite {
             return false;
         }
         let dossiers = self.magasin.as_ref().and_then(|m| m.dossiers(compte).ok()).unwrap_or_default();
-        let partagees =
-            self.magasin.as_ref().and_then(|m| m.compte_par_id(compte).ok().flatten()).map(|c| c.partagees).unwrap_or_default();
+        let partagees = self
+            .magasin
+            .as_ref()
+            .and_then(|m| m.compte_par_id(compte).ok().flatten())
+            .map(|c| c.partagees)
+            .unwrap_or_default();
         if !effacable_dans(&dossiers, &chemin, &partagees) {
             self.as_mut().set_erreur(QString::from(
                 "seules la corbeille et les indésirables s'effacent pour de bon : ailleurs, « Supprimer » met à la corbeille",
@@ -4889,11 +5254,8 @@ impl qobject::Boite {
     }
 
     pub fn carnet(&self, filtre: &QString) -> QString {
-        let fiches = self
-            .magasin
-            .as_ref()
-            .and_then(|m| m.fiches_contacts(&filtre.to_string(), 500).ok())
-            .unwrap_or_default();
+        let fiches =
+            self.magasin.as_ref().and_then(|m| m.fiches_contacts(&filtre.to_string(), 500).ok()).unwrap_or_default();
         let lignes: Vec<serde_json::Value> = fiches
             .iter()
             .map(|f| {
@@ -4997,7 +5359,8 @@ impl qobject::Boite {
             return erreur("le profil n'est pas ouvert");
         };
         let carnet_id = carnet as i64;
-        let Some(destination) = magasin.carnets_locaux().unwrap_or_default().into_iter().find(|c| c.id == carnet_id) else {
+        let Some(destination) = magasin.carnets_locaux().unwrap_or_default().into_iter().find(|c| c.id == carnet_id)
+        else {
             return erreur("carnet d'adresses introuvable");
         };
         let motif = self.motif_carnet(destination.compte, destination.ecriture);
@@ -5089,12 +5452,17 @@ impl qobject::Boite {
         };
         let motif = self.motif_carnet(carnet.compte, carnet.ecriture);
         if !motif.is_empty() {
-            self.as_mut().contacts_ecrits(false, &QString::from(&format!("enregistrement impossible : {motif}")), false);
+            self.as_mut().contacts_ecrits(
+                false,
+                &QString::from(&format!("enregistrement impossible : {motif}")),
+                false,
+            );
             return;
         }
         if let Some(i) = &index {
             if i.vcard.is_empty() {
-                let message = "la fiche n'a pas encore été relue depuis la mise à jour de MMail : réessayez dans un instant";
+                let message =
+                    "la fiche n'a pas encore été relue depuis la mise à jour de MMail : réessayez dans un instant";
                 self.as_mut().contacts_ecrits(false, &QString::from(message), false);
                 return;
             }
@@ -5126,8 +5494,10 @@ impl qobject::Boite {
                         Ok(format!("Contact « {nom} » ajouté au carnet « {} ».", carnet.nom))
                     }
                     Some(i) => {
-                        let vcard = crate::fiche::modifier(&i.vcard, &origine, &saisie, chrono::Utc::now()).map_err(|e| (e, false))?;
-                        let url = crate::caldav::adresse(&carnet.adresse, &i.href).ok_or(("adresse de la fiche invalide".to_string(), false))?;
+                        let vcard = crate::fiche::modifier(&i.vcard, &origine, &saisie, chrono::Utc::now())
+                            .map_err(|e| (e, false))?;
+                        let url = crate::caldav::adresse(&carnet.adresse, &i.href)
+                            .ok_or(("adresse de la fiche invalide".to_string(), false))?;
                         crate::carddav::deposer(&dav, &url, &vcard, Some(&i.etag)).map_err(erreur_contacts)?;
                         Ok(format!("Contact « {nom} » enregistré."))
                     }
@@ -5168,12 +5538,16 @@ impl qobject::Boite {
 
     /// Les fiches désignées et leur carnet, si toutes se modifient ; sinon,
     /// pourquoi.
-    fn fiches_modifiables(&self, ids: &[i64]) -> Result<Vec<(crate::magasin::FicheIndex, crate::magasin::CarnetLocal)>, String> {
+    fn fiches_modifiables(
+        &self,
+        ids: &[i64],
+    ) -> Result<Vec<(crate::magasin::FicheIndex, crate::magasin::CarnetLocal)>, String> {
         let magasin = self.magasin.as_ref().ok_or("index local fermé")?;
         let carnets = magasin.carnets_locaux().map_err(|e| e.to_string())?;
         let mut sortie = Vec::new();
         for id in ids {
-            let fiche = magasin.fiche_contact(*id).map_err(|e| e.to_string())?.ok_or("un contact n'est plus dans le carnet")?;
+            let fiche =
+                magasin.fiche_contact(*id).map_err(|e| e.to_string())?.ok_or("un contact n'est plus dans le carnet")?;
             let carnet = carnets.iter().find(|c| c.id == fiche.carnet).ok_or("carnet d'adresses introuvable")?.clone();
             let motif = self.motif_carnet(carnet.compte, carnet.ecriture);
             if !motif.is_empty() {
@@ -5197,7 +5571,11 @@ impl qobject::Boite {
         let copie = match copie_des_fiches(&self.profil, fiches.iter().map(|(f, _)| f)) {
             Ok(c) => c,
             Err(e) => {
-                self.as_mut().contacts_ecrits(false, &QString::from(&format!("copie des fiches impossible, rien n'est supprimé : {e}")), false);
+                self.as_mut().contacts_ecrits(
+                    false,
+                    &QString::from(&format!("copie des fiches impossible, rien n'est supprimé : {e}")),
+                    false,
+                );
                 return;
             }
         };
@@ -5227,11 +5605,19 @@ impl qobject::Boite {
         let mut sortie = Vec::new();
         for carnet in magasin.carnets_locaux().unwrap_or_default().into_iter().filter(|c| c.ecriture) {
             let index = magasin.fiches_du_carnet(carnet.id).unwrap_or_default();
-            let lues: Vec<(i64, crate::fiche::Fiche, &str)> =
-                index.iter().filter_map(|i| crate::fiche::lire(&i.vcard).map(|f| (i.id, f, i.vcard.as_str()))).collect();
-            let decrire = |id: i64, f: &crate::fiche::Fiche| serde_json::json!({ "id": id, "resume": crate::fiche::resume(f) });
-            let vides: Vec<_> = lues.iter().filter(|(_, f, _)| crate::fiche::est_vide(f)).map(|(i, f, _)| decrire(*i, f)).collect();
-            let sans: Vec<_> = lues.iter().filter(|(_, f, _)| crate::fiche::sans_coordonnee(f)).map(|(i, f, _)| decrire(*i, f)).collect();
+            let lues: Vec<(i64, crate::fiche::Fiche, &str)> = index
+                .iter()
+                .filter_map(|i| crate::fiche::lire(&i.vcard).map(|f| (i.id, f, i.vcard.as_str())))
+                .collect();
+            let decrire =
+                |id: i64, f: &crate::fiche::Fiche| serde_json::json!({ "id": id, "resume": crate::fiche::resume(f) });
+            let vides: Vec<_> =
+                lues.iter().filter(|(_, f, _)| crate::fiche::est_vide(f)).map(|(i, f, _)| decrire(*i, f)).collect();
+            let sans: Vec<_> = lues
+                .iter()
+                .filter(|(_, f, _)| crate::fiche::sans_coordonnee(f))
+                .map(|(i, f, _)| decrire(*i, f))
+                .collect();
             let paires: Vec<(i64, crate::fiche::Fiche)> = lues.iter().map(|(i, f, _)| (*i, f.clone())).collect();
             let mut doublons = Vec::new();
             for groupe in crate::fiche::doublons(&paires) {
@@ -5242,7 +5628,12 @@ impl qobject::Boite {
                     .ok()
                     .and_then(|v| crate::fiche::lire(&v))
                     .map(|f| {
-                        format!("{} ({} adresse(s), {} numéro(s))", crate::fiche::resume(&f), f.courriels.len(), f.telephones.len())
+                        format!(
+                            "{} ({} adresse(s), {} numéro(s))",
+                            crate::fiche::resume(&f),
+                            f.courriels.len(),
+                            f.telephones.len()
+                        )
                     })
                     .unwrap_or_default();
                 doublons.push(serde_json::json!({
@@ -5292,7 +5683,11 @@ impl qobject::Boite {
         let copie = match copie_des_fiches(&self.profil, fiches.iter().map(|(f, _)| f)) {
             Ok(c) => c,
             Err(e) => {
-                self.as_mut().contacts_ecrits(false, &QString::from(&format!("copie des fiches impossible, rien n'est changé : {e}")), false);
+                self.as_mut().contacts_ecrits(
+                    false,
+                    &QString::from(&format!("copie des fiches impossible, rien n'est changé : {e}")),
+                    false,
+                );
                 return;
             }
         };
@@ -5338,7 +5733,12 @@ impl qobject::Boite {
                         Err(e) => noter(e),
                     }
                 }
-                bilan_contacts(&format!("{fusionnees} fiche(s) fusionnée(s), {retirees} fiche(s) retirée(s)."), &copie, echecs, conflit)
+                bilan_contacts(
+                    &format!("{fusionnees} fiche(s) fusionnée(s), {retirees} fiche(s) retirée(s)."),
+                    &copie,
+                    echecs,
+                    conflit,
+                )
             }),
         );
     }
@@ -5348,7 +5748,11 @@ impl qobject::Boite {
     /// rend compte par `contactsEcrits`.
     fn lancer_contacts(mut self: Pin<&mut Self>, comptes: Vec<i64>, travail: TravailContacts) {
         if self.contacts_occupe {
-            self.as_mut().contacts_ecrits(false, &QString::from("une écriture dans les carnets est déjà en cours"), false);
+            self.as_mut().contacts_ecrits(
+                false,
+                &QString::from("une écriture dans les carnets est déjà en cours"),
+                false,
+            );
             return;
         }
         let identites: HashMap<i64, Identifiants> =
@@ -5361,7 +5765,8 @@ impl qobject::Boite {
                 Ok(magasin) => {
                     let issue = travail(&magasin, &identites);
                     for (compte, id) in &identites {
-                        let acces = crate::caldav::Acces { utilisateur: &id.utilisateur, mot_de_passe: &id.mot_de_passe };
+                        let acces =
+                            crate::caldav::Acces { utilisateur: &id.utilisateur, mot_de_passe: &id.mot_de_passe };
                         let _ = crate::carddav::synchroniser(&magasin, *compte, &id.hote, &acces, maintenant(), false);
                     }
                     issue
@@ -5465,8 +5870,7 @@ impl qobject::Boite {
             return 0;
         }
         let mut plan = crate::filtres::Plan::default();
-        let adresse =
-            magasin.comptes().ok().and_then(|cs| cs.into_iter().find(|c| c.id == compte)).map(|c| c.adresse);
+        let adresse = magasin.comptes().ok().and_then(|cs| cs.into_iter().find(|c| c.id == compte)).map(|c| c.adresse);
         if let (true, Some(adresse)) = (filtres.iter().any(|f| f.actif), adresse) {
             let ids: Vec<String> = recus.iter().map(|r| r.message_id.clone()).collect();
             let vus = magasin.filtres_vus(compte, &ids).unwrap_or_default();
@@ -5499,10 +5903,14 @@ impl qobject::Boite {
         let touches = plan.touches.len() as i32;
         let source = chemin.to_string();
         if !plan.lus.is_empty() {
-            self.as_mut().envoyer(compte, Commande::MarquerLu { chemin: source.clone(), uids: plan.lus, lu: true, discret: false });
+            self.as_mut().envoyer(
+                compte,
+                Commande::MarquerLu { chemin: source.clone(), uids: plan.lus, lu: true, discret: false },
+            );
         }
         if !plan.suivis.is_empty() {
-            self.as_mut().envoyer(compte, Commande::MarquerSuivi { chemin: source.clone(), uids: plan.suivis, suivi: true });
+            self.as_mut()
+                .envoyer(compte, Commande::MarquerSuivi { chemin: source.clone(), uids: plan.suivis, suivi: true });
         }
         // Destinations : boîte (vide : celle du message) et dossier.
         let mut destinations: Vec<(String, String, Vec<u32>)> =
@@ -5535,7 +5943,10 @@ impl qobject::Boite {
                     continue;
                 }
                 let cible = Cible { compte, chemin: chemin_cible, identifiants: None };
-                if self.as_mut().envoyer(compte, Commande::Deplacer { source: source.clone(), uids, cible, annulable: false }) {
+                if self
+                    .as_mut()
+                    .envoyer(compte, Commande::Deplacer { source: source.clone(), uids, cible, annulable: false })
+                {
                     lances += 1;
                 }
                 continue;
@@ -5546,7 +5957,10 @@ impl qobject::Boite {
             match self.identites.get(&cible_compte).filter(|_| pret).cloned() {
                 Some(identifiants) => {
                     let cible = Cible { compte: cible_compte, chemin: chemin_cible, identifiants: Some(identifiants) };
-                    if self.as_mut().envoyer(compte, Commande::Deplacer { source: source.clone(), uids, cible, annulable: false }) {
+                    if self
+                        .as_mut()
+                        .envoyer(compte, Commande::Deplacer { source: source.clone(), uids, cible, annulable: false })
+                    {
                         lances += 1;
                     }
                 }
@@ -5579,7 +5993,10 @@ impl qobject::Boite {
             match self.identites.get(&d.cible_compte).filter(|_| prets).cloned() {
                 Some(identifiants) => {
                     let cible = Cible { compte: d.cible_compte, chemin: d.chemin, identifiants: Some(identifiants) };
-                    self.as_mut().envoyer(d.compte, Commande::Deplacer { source: d.source, uids: d.uids, cible, annulable: false });
+                    self.as_mut().envoyer(
+                        d.compte,
+                        Commande::Deplacer { source: d.source, uids: d.uids, cible, annulable: false },
+                    );
                 }
                 None => restants.push(d),
             }
@@ -5752,7 +6169,11 @@ impl qobject::Boite {
         let dossiers = magasin.dossiers(compte).unwrap_or_default();
         let partagees = magasin.compte_par_id(compte).ok().flatten().map(|c| c.partagees).unwrap_or_default();
         if let Some(motif) = motif_non_renommable(&ancien, &dossiers, &partagees) {
-            return QString::from(&motif.replace("ne se renomme pas", "ne se supprime pas").replace("ne se renomment pas", "ne se suppriment pas"));
+            return QString::from(
+                &motif
+                    .replace("ne se renomme pas", "ne se supprime pas")
+                    .replace("ne se renomment pas", "ne se suppriment pas"),
+            );
         }
         let Some(corbeille) = dossier_de_role(&dossiers, "Trash") else {
             return QString::from("ce compte n'a pas de corbeille déclarée");
@@ -5789,7 +6210,12 @@ impl qobject::Boite {
         if !self.sessions.contains_key(&compte) {
             return QString::from("ce compte n'est pas connecté");
         }
-        self.as_mut().rust_mut().suppressions_dossiers.push((compte, nouveau.clone(), ancien.clone(), separateur.clone()));
+        self.as_mut().rust_mut().suppressions_dossiers.push((
+            compte,
+            nouveau.clone(),
+            ancien.clone(),
+            separateur.clone(),
+        ));
         self.as_mut().envoyer(compte, Commande::RenommerDossier { ancien, nouveau, nom, separateur });
         QString::from("")
     }
@@ -5915,13 +6341,8 @@ impl qobject::Boite {
     ) -> bool {
         let (compte, chemin) = (compte as i64, chemin.to_string());
         let autres: Vec<String> = serde_json::from_str(&adresses.to_string()).unwrap_or_default();
-        let commande = Commande::Preparer {
-            chemin,
-            uid: uid as u32,
-            mode: mode.to_string(),
-            jeton: jeton.to_string(),
-            autres,
-        };
+        let commande =
+            Commande::Preparer { chemin, uid: uid as u32, mode: mode.to_string(), jeton: jeton.to_string(), autres };
         self.as_mut().envoyer(compte, commande)
     }
 
@@ -6189,7 +6610,13 @@ impl qobject::Boite {
         self.as_mut().set_dossier_courant(chemin);
     }
 
-    fn demander_piece(self: Pin<&mut Self>, uid: i32, indice: i32, destination: Option<PathBuf>, joindre: bool) -> bool {
+    fn demander_piece(
+        self: Pin<&mut Self>,
+        uid: i32,
+        indice: i32,
+        destination: Option<PathBuf>,
+        joindre: bool,
+    ) -> bool {
         let courant = self.courant.clone();
         self.demander_piece_dans(courant, uid, indice, destination, joindre)
     }
@@ -6220,7 +6647,8 @@ impl qobject::Boite {
             let travail = dossier_travail_piece(&self.profil, compte, uid, indice, joindre);
             let profil = self.profil.clone();
             let fil = self.qt_thread();
-            let demande = PieceDuPoste { compte, chemin: chemin.clone(), uid, indice, destination: destination.clone(), joindre };
+            let demande =
+                PieceDuPoste { compte, chemin: chemin.clone(), uid, indice, destination: destination.clone(), joindre };
             let lancement = thread::Builder::new().name("mmail-piece".into()).spawn(move || {
                 let issue = Cache::du_profil(&profil)
                     .lire(id)
@@ -6308,7 +6736,8 @@ impl qobject::Boite {
         // Le marquage « lu » part au serveur s'il est joignable ; hors
         // connexion, le message reste non lu.
         let non_lu = !l.brut && !l.lu && l.en_ligne;
-        self.as_mut().recevoir(l.compte, Issue::Corps { chemin: l.chemin, uid: l.uid, lu: preparation, non_lu, numero });
+        self.as_mut()
+            .recevoir(l.compte, Issue::Corps { chemin: l.chemin, uid: l.uid, lu: preparation, non_lu, numero });
     }
 
     /// Lance le fil de travail d'un compte, avec des commandes à traiter dès la
@@ -6431,11 +6860,7 @@ impl qobject::Boite {
     }
 
     fn rafraichir_attente(mut self: Pin<&mut Self>) {
-        let attente = self
-            .magasin
-            .as_ref()
-            .and_then(|m| m.nombre_operations().ok())
-            .unwrap_or(0) as i32;
+        let attente = self.magasin.as_ref().and_then(|m| m.nombre_operations().ok()).unwrap_or(0) as i32;
         self.as_mut().set_en_attente(attente);
     }
 
@@ -6456,12 +6881,8 @@ impl qobject::Boite {
                 // Ce compte peut être la source ou la cible de déplacements
                 // interrompus : chaque session connectée reprend les siens.
                 let identites = self.identites.clone();
-                let connectes: Vec<i64> = self
-                    .sessions
-                    .keys()
-                    .copied()
-                    .filter(|c| *c == compte || self.etat(*c) == Etat::Pret)
-                    .collect();
+                let connectes: Vec<i64> =
+                    self.sessions.keys().copied().filter(|c| *c == compte || self.etat(*c) == Etat::Pret).collect();
                 for c in connectes {
                     self.as_mut().envoyer(c, Commande::Reprendre(identites.clone()));
                 }
@@ -6493,10 +6914,13 @@ impl qobject::Boite {
                     // d'un message à l'autre.
                     let dossier = self.magasin.as_ref().and_then(|m| m.dossier_id(compte, &chemin).ok());
                     match (dossier, self.delai_lu) {
-                        (Some(dossier), 0) => self.as_mut().marquer_lu_a_l_affichage(compte, chemin, dossier, uid, numero),
+                        (Some(dossier), 0) => {
+                            self.as_mut().marquer_lu_a_l_affichage(compte, chemin, dossier, uid, numero)
+                        }
                         // Après un délai : l'interface en rappelle la fin.
                         (Some(dossier), secondes) if secondes > 0 => {
-                            self.as_mut().rust_mut().lu_differe = Some(LuDiffere { compte, chemin, dossier, uid, numero });
+                            self.as_mut().rust_mut().lu_differe =
+                                Some(LuDiffere { compte, chemin, dossier, uid, numero });
                             self.as_mut().marquage_lu_differe(uid as i32, secondes);
                         }
                         // Jamais : à la main seulement.
@@ -6515,7 +6939,8 @@ impl qobject::Boite {
                     compte_qt,
                     &chemin_qt,
                 );
-                let invitation = lu.invitation.as_ref().map(|e| self.as_mut().decrire_invitation(compte, e)).unwrap_or_default();
+                let invitation =
+                    lu.invitation.as_ref().map(|e| self.as_mut().decrire_invitation(compte, e)).unwrap_or_default();
                 self.as_mut().invitation_recue(uid as i32, &QString::from(&invitation));
             }
             Issue::Programme { jeton, echeance } => {
@@ -6538,10 +6963,16 @@ impl qobject::Boite {
             Issue::MessagesAJoindre { jeton, fichiers, erreurs } => {
                 let urls: Vec<String> = fichiers
                     .iter()
-                    .map(|f| QUrl::from_local_file(&QString::from(f.to_string_lossy().as_ref())).to_qstring().to_string())
+                    .map(|f| {
+                        QUrl::from_local_file(&QString::from(f.to_string_lossy().as_ref())).to_qstring().to_string()
+                    })
                     .collect();
                 let urls = serde_json::to_string(&urls).unwrap_or_else(|_| "[]".into());
-                self.as_mut().messages_a_joindre(&QString::from(&jeton), &QString::from(&urls), &QString::from(&erreurs.join(" ; ")));
+                self.as_mut().messages_a_joindre(
+                    &QString::from(&jeton),
+                    &QString::from(&urls),
+                    &QString::from(&erreurs.join(" ; ")),
+                );
             }
             Issue::Marque { discret } => {
                 self.as_mut().reviser();
@@ -6554,7 +6985,10 @@ impl qobject::Boite {
                 if let Some(erreur) = erreur {
                     parties.push(format!("règles d'Outlook non mises à jour : {erreur}"));
                 } else if a_autoriser {
-                    parties.push("pour envoyer des filtres à Outlook, autorisez MMail à modifier les réglages de la boîte".to_string());
+                    parties.push(
+                        "pour envoyer des filtres à Outlook, autorisez MMail à modifier les réglages de la boîte"
+                            .to_string(),
+                    );
                 } else if ecritures > 0 {
                     parties.push(if envoyes == 0 {
                         "règles de MMail retirées d'Outlook".to_string()
@@ -6577,8 +7011,7 @@ impl qobject::Boite {
                 if let Some(annulation) = annulation {
                     self.as_mut().retenir_annulation(Geste::Messages(annulation));
                 }
-                self.as_mut()
-                    .deplacement_termine(rapport.deplaces as i32, &QString::from(&erreurs), annulable);
+                self.as_mut().deplacement_termine(rapport.deplaces as i32, &QString::from(&erreurs), annulable);
             }
             Issue::Rapatrie { cible, chemin_cible, rapport } => {
                 self.as_mut().apres_deplacement(compte, cible, &chemin_cible);
@@ -6655,7 +7088,12 @@ impl qobject::Boite {
             }
             Issue::BrouillonEnregistre { jeton, uid, compte, chemin } => {
                 self.as_mut().reviser();
-                self.as_mut().brouillon_enregistre(&QString::from(&jeton), uid as i32, compte as i32, &QString::from(&chemin));
+                self.as_mut().brouillon_enregistre(
+                    &QString::from(&jeton),
+                    uid as i32,
+                    compte as i32,
+                    &QString::from(&chemin),
+                );
             }
             Issue::EchecRedaction { jeton, message } => {
                 self.as_mut().echec_redaction(&QString::from(&jeton), &QString::from(&message));
@@ -6675,7 +7113,12 @@ impl qobject::Boite {
                 // l'index et relu les compteurs.
                 self.as_mut().rafraichir_attente();
                 self.as_mut().reviser();
-                self.as_mut().messages_effaces(compte_qt, &QString::from(&chemin), nombre as i32, &QString::from(&erreur));
+                self.as_mut().messages_effaces(
+                    compte_qt,
+                    &QString::from(&chemin),
+                    nombre as i32,
+                    &QString::from(&erreur),
+                );
             }
             Issue::PurgePreparee { chemin, numero, validite, uids, erreur } => {
                 if numero == self.purge_numero {
@@ -6706,23 +7149,34 @@ impl qobject::Boite {
                     .position(|(c, dans, origine, _)| *c == compte && *dans == nouveau && *origine == ancien);
                 if let Some(i) = attendue {
                     let (_, dans_corbeille, origine, sep) = self.as_mut().rust_mut().suppressions_dossiers.remove(i);
-                    self.as_mut().retenir_annulation(Geste::Dossier { compte, dans_corbeille, origine, separateur: sep });
+                    self.as_mut().retenir_annulation(Geste::Dossier {
+                        compte,
+                        dans_corbeille,
+                        origine,
+                        separateur: sep,
+                    });
                 }
                 // Le dossier affiché, s'il était l'un des renommés, suit.
                 if self.compte_courant as i64 == compte {
                     let courant = self.dossier_courant.to_string();
-                    if let Some(chemin) = crate::protocole::chemin_apres_renommage(&courant, &ancien, &nouveau, &separateur) {
+                    if let Some(chemin) =
+                        crate::protocole::chemin_apres_renommage(&courant, &ancien, &nouveau, &separateur)
+                    {
                         self.as_mut().set_dossier_courant(QString::from(&chemin));
                     }
                 }
                 self.as_mut().rafraichir_attente();
                 self.as_mut().reviser();
-                self.as_mut().dossier_renomme(compte_qt, &QString::from(&ancien), &QString::from(&nouveau), &QString::from(&nom));
+                self.as_mut().dossier_renomme(
+                    compte_qt,
+                    &QString::from(&ancien),
+                    &QString::from(&nouveau),
+                    &QString::from(&nom),
+                );
             }
             Issue::Repris { rapport } => {
                 // Les cibles ont reçu des messages : leurs compteurs aussi.
-                let connectes: Vec<i64> =
-                    self.sessions.keys().copied().filter(|c| *c != compte).collect();
+                let connectes: Vec<i64> = self.sessions.keys().copied().filter(|c| *c != compte).collect();
                 for c in connectes {
                     self.as_mut().envoyer(c, Commande::Arborescence);
                 }
@@ -6772,14 +7226,18 @@ impl qobject::Boite {
 
 /// Dossier des copies de travail des déplacements, à côté de l'index.
 fn atelier(profil: &str) -> PathBuf {
-    Path::new(profil)
-        .parent()
-        .map(|p| p.join("operations"))
-        .unwrap_or_else(|| PathBuf::from("operations"))
+    Path::new(profil).parent().map(|p| p.join("operations")).unwrap_or_else(|| PathBuf::from("operations"))
 }
 
 /// Dossier de travail des pièces jointes ouvertes, à côté de l'index. Vidé à
 /// chaque ouverture du profil.
+/// Écriture dans un agenda, faite sur un fil à part (cf. `lancer_ecriture`).
+type TravailAgenda = Box<dyn FnOnce(&crate::caldav::Acces, &crate::magasin::AgendaLocal) -> Result<(), String> + Send>;
+
+/// Écriture dans un agenda choisi après relecture de ceux de la boîte (cf.
+/// `lancer_pour_compte`).
+type TravailCompte = Box<dyn FnOnce(&crate::caldav::Acces, &Magasin) -> Result<(), String> + Send>;
+
 /// Travail d'une écriture dans les carnets (cf. `lancer_contacts`) : rend le
 /// compte rendu, ou le motif de l'échec et s'il vient d'un conflit.
 type TravailContacts = Box<dyn FnOnce(&Magasin, &HashMap<i64, Identifiants>) -> Result<String, (String, bool)> + Send>;
@@ -6814,12 +7272,18 @@ impl AutorisationGraph {
     }
 }
 
-fn acces_contacts(identites: &HashMap<i64, Identifiants>, compte: i64) -> Result<crate::caldav::Acces<'_>, (String, bool)> {
+fn acces_contacts(
+    identites: &HashMap<i64, Identifiants>,
+    compte: i64,
+) -> Result<crate::caldav::Acces<'_>, (String, bool)> {
     let id = identites.get(&compte).ok_or(("boîte non connectée".to_string(), false))?;
     Ok(crate::caldav::Acces { utilisateur: &id.utilisateur, mot_de_passe: &id.mot_de_passe })
 }
 
-fn adresse_fiche(fiche: &crate::magasin::FicheIndex, carnet: &crate::magasin::CarnetLocal) -> Result<String, (String, bool)> {
+fn adresse_fiche(
+    fiche: &crate::magasin::FicheIndex,
+    carnet: &crate::magasin::CarnetLocal,
+) -> Result<String, (String, bool)> {
     crate::caldav::adresse(&carnet.adresse, &fiche.href).ok_or(("adresse de la fiche invalide".to_string(), false))
 }
 
@@ -6839,7 +7303,9 @@ fn deposer_fiche(
     vcard: &str,
 ) -> Result<(), (String, bool)> {
     let dav = acces_contacts(identites, carnet.compte)?;
-    crate::carddav::deposer(&dav, &adresse_fiche(fiche, carnet)?, vcard, Some(&fiche.etag)).map(|_| ()).map_err(erreur_contacts)
+    crate::carddav::deposer(&dav, &adresse_fiche(fiche, carnet)?, vcard, Some(&fiche.etag))
+        .map(|_| ())
+        .map_err(erreur_contacts)
 }
 
 /// Compte rendu d'une suppression ou d'un nettoyage : ce qui est fait, où est
@@ -6857,8 +7323,14 @@ fn bilan_contacts(fait: &str, copie: &str, echecs: Vec<String>, conflit: bool) -
 /// une vCard à la suite de l'autre, dans `contacts-retires` à côté de
 /// l'index : de quoi les réimporter (webmail, autre logiciel). Rend son
 /// chemin.
-fn copie_des_fiches<'a>(profil: &str, fiches: impl Iterator<Item = &'a crate::magasin::FicheIndex>) -> Result<String, String> {
-    let dossier = Path::new(profil).parent().map(|p| p.join("contacts-retires")).unwrap_or_else(|| PathBuf::from("contacts-retires"));
+fn copie_des_fiches<'a>(
+    profil: &str,
+    fiches: impl Iterator<Item = &'a crate::magasin::FicheIndex>,
+) -> Result<String, String> {
+    let dossier = Path::new(profil)
+        .parent()
+        .map(|p| p.join("contacts-retires"))
+        .unwrap_or_else(|| PathBuf::from("contacts-retires"));
     std::fs::create_dir_all(&dossier).map_err(|e| e.to_string())?;
     let horodatage = chrono::Local::now().format("%Y-%m-%d-%H%M%S").to_string();
     let mut chemin = dossier.join(format!("{horodatage}.vcf"));
@@ -6877,19 +7349,13 @@ fn copie_des_fiches<'a>(profil: &str, fiches: impl Iterator<Item = &'a crate::ma
 }
 
 fn dossier_pieces(profil: &str) -> PathBuf {
-    Path::new(profil)
-        .parent()
-        .map(|p| p.join("pieces-jointes"))
-        .unwrap_or_else(|| PathBuf::from("pieces-jointes"))
+    Path::new(profil).parent().map(|p| p.join("pieces-jointes")).unwrap_or_else(|| PathBuf::from("pieces-jointes"))
 }
 
 /// Dossier de travail des images des messages affichés, à côté de l'index.
 /// Vidé à chaque ouverture du profil, et au fil des affichages.
 fn dossier_affichage(profil: &str) -> PathBuf {
-    Path::new(profil)
-        .parent()
-        .map(|p| p.join("affichage"))
-        .unwrap_or_else(|| PathBuf::from("affichage"))
+    Path::new(profil).parent().map(|p| p.join("affichage")).unwrap_or_else(|| PathBuf::from("affichage"))
 }
 
 /// Dossier de travail d'une pièce jointe écrite pour être ouverte, ou jointe
@@ -6924,10 +7390,7 @@ fn dossier_signatures(profil: &str) -> PathBuf {
 
 /// Images des brouillons repris, l'autre dossier autorisé.
 fn dossier_images_redaction(profil: &str) -> PathBuf {
-    Path::new(profil)
-        .parent()
-        .map(|p| p.join("images-redaction"))
-        .unwrap_or_else(|| PathBuf::from("images-redaction"))
+    Path::new(profil).parent().map(|p| p.join("images-redaction")).unwrap_or_else(|| PathBuf::from("images-redaction"))
 }
 
 /// Préfixe unique des fichiers d'une signature : une image remplacée ne
@@ -7008,7 +7471,9 @@ fn colorer(catalogue: &mut Catalogue, couleurs: &[(String, String)], toutes: boo
         let Some((_, couleur)) = couleurs.iter().find(|(nom, _)| nom.trim().eq_ignore_ascii_case(c.nom.trim())) else {
             continue;
         };
-        if c.couleur.eq_ignore_ascii_case(couleur) || !(toutes || c.couleur.eq_ignore_ascii_case(categories::COULEUR_INCONNUE)) {
+        if c.couleur.eq_ignore_ascii_case(couleur)
+            || !(toutes || c.couleur.eq_ignore_ascii_case(categories::COULEUR_INCONNUE))
+        {
             continue;
         }
         let nouvelle = Categorie { couleur: couleur.clone(), ..c };
@@ -7054,12 +7519,7 @@ fn boite_categories(magasin: &Magasin, compte: i64, chemin: &str) -> String {
 }
 
 fn lire_uids(texte: &QString) -> Vec<u32> {
-    texte
-        .to_string()
-        .split(',')
-        .filter_map(|u| u.trim().parse().ok())
-        .filter(|&u: &u32| u > 0)
-        .collect()
+    texte.to_string().split(',').filter_map(|u| u.trim().parse().ok()).filter(|&u: &u32| u > 0).collect()
 }
 
 /// Dossier d'indésirables d'un compte : celui qui porte l'attribut `\Junk`,
@@ -7198,17 +7658,8 @@ fn dossier_de_reprise(m: &Magasin, compte: i64, chemin: &str, id: i64) -> bool {
 /// serveur qui n'annonce aucun rôle. Comparés au nom entier : « Spambox » ou
 /// « Signalements spam » sont des dossiers de l'utilisateur.
 const NOMS_A_VIDER: &[&str] = &[
-    "trash",
-    "corbeille",
-    "deleted items",
-    "deleted messages",
-    "éléments supprimés",
-    "junk",
-    "junk e-mail",
-    "spam",
-    "indésirables",
-    "courrier indésirable",
-    "pourriel",
+    "trash", "corbeille", "deleted items", "deleted messages", "éléments supprimés", "junk", "junk e-mail", "spam",
+    "indésirables", "courrier indésirable", "pourriel",
 ];
 
 /// Dossiers que « Vider les corbeilles » purge définitivement. Dès que le
@@ -7242,7 +7693,11 @@ fn dossier_effacable(dossiers: &[DossierLocal], chemin: &str) -> bool {
 /// supprimait, hors de la vue des autres, et y compris depuis la corbeille
 /// partagée elle-même. `None` hors d'une boîte partagée ; `Some(None)` pour
 /// une boîte partagée sans corbeille.
-pub(crate) fn corbeille_partagee(dossiers: &[DossierLocal], chemin: &str, partagees: &[String]) -> Option<Option<String>> {
+pub(crate) fn corbeille_partagee(
+    dossiers: &[DossierLocal],
+    chemin: &str,
+    partagees: &[String],
+) -> Option<Option<String>> {
     let separateur = dossiers
         .iter()
         .find(|d| d.chemin == chemin)
@@ -7255,7 +7710,11 @@ pub(crate) fn corbeille_partagee(dossiers: &[DossierLocal], chemin: &str, partag
     let candidats: Vec<&DossierLocal> = dossiers
         .iter()
         .filter(|d| d.selectionnable)
-        .filter(|d| d.chemin.strip_prefix(&prefixe).is_some_and(|reste| !reste.is_empty() && !reste.contains(separateur.as_str())))
+        .filter(|d| {
+            d.chemin
+                .strip_prefix(&prefixe)
+                .is_some_and(|reste| !reste.is_empty() && !reste.contains(separateur.as_str()))
+        })
         .collect();
     let par_role = candidats.iter().find(|d| d.role == "Trash");
     // Plusieurs noms possibles : « Trash » d'abord, celui de Mailcow.
@@ -7307,8 +7766,7 @@ fn motif_non_renommable(chemin: &str, dossiers: &[DossierLocal], partagees: &[St
     if chemin.eq_ignore_ascii_case("INBOX") {
         return Some("la boîte de réception ne se renomme pas".into());
     }
-    let mut systeme: Vec<String> =
-        dossiers.iter().filter(|d| !d.role.is_empty()).map(|d| d.chemin.clone()).collect();
+    let mut systeme: Vec<String> = dossiers.iter().filter(|d| !d.role.is_empty()).map(|d| d.chemin.clone()).collect();
     systeme.extend(["Drafts", "Sent", "Trash"].iter().filter_map(|r| dossier_de_role(dossiers, r)));
     systeme.extend(dossier_indesirables(dossiers));
     if systeme.iter().any(|s| s == chemin) {
@@ -7328,12 +7786,16 @@ fn motif_non_renommable(chemin: &str, dossiers: &[DossierLocal], partagees: &[St
         partagees.iter().any(|p| p.eq_ignore_ascii_case(&adresse))
     });
     if partage {
-        return Some("un dossier partagé ne se renomme pas depuis MMail : son nom est aussi celui que voient les autres boîtes".into());
+        return Some(
+            "un dossier partagé ne se renomme pas depuis MMail : son nom est aussi celui que voient les autres boîtes"
+                .into(),
+        );
     }
     if !d.selectionnable {
         return Some("ce dossier sert de structure au serveur et ne se renomme pas".into());
     }
-    let sous_le_dossier = |s: &String| crate::protocole::chemin_apres_renommage(s, chemin, chemin, separateur).is_some();
+    let sous_le_dossier =
+        |s: &String| crate::protocole::chemin_apres_renommage(s, chemin, chemin, separateur).is_some();
     if systeme.iter().any(sous_le_dossier) {
         return Some("ce dossier contient un dossier du système — envois, corbeille… — et ne se renomme pas".into());
     }
@@ -7532,11 +7994,12 @@ impl Travail {
     /// serveur le sait — un changement qu'il signale. Un nouveau message
     /// apparaît ainsi en quelques secondes, au lieu d'attendre la veille.
     fn attendre(&self, e: &mut Etabli, reception: &Receiver<Commande>, veille: Instant) -> Reveil {
-        let perdue = |err: Echec| Reveil::Perdue(echec("reseau", format!("attente des nouveaux messages : {err}"), &err));
+        let perdue =
+            |err: Echec| Reveil::Perdue(echec("reseau", format!("attente des nouveaux messages : {err}"), &err));
         // Le dossier ouvert ; à défaut, la boîte de réception : un compte que
         // l'on ne regarde pas voit arriver son courrier sans attendre la veille
         // (compteurs, pastille, boîte de réception unifiée).
-        let ouvert = Some(dossier_surveille(e)).filter(|_| e.client.sait("IDLE"));
+        let ouvert = e.client.sait("IDLE").then(|| dossier_surveille(e));
         if let Some(chemin) = ouvert {
             let debut = assurer_selection(&mut e.client, &chemin).and_then(|()| Ok(e.client.idle_commencer()?));
             match debut {
@@ -7709,10 +8172,11 @@ impl Travail {
     }
 
     /// Connexion, authentification et relevé de l'arborescence.
+    // L'échec rend l'`Issue` remise telle quelle à l'interface (cf. `Issue`).
+    #[allow(clippy::result_large_err)]
     fn etablir(&self, p: &Identifiants) -> Result<Etabli, Issue> {
         let perdue = |etape, message| Issue::Echec { etape, message, session_perdue: true };
-        let magasin = Magasin::ouvrir(&self.profil)
-            .map_err(|e| perdue("connexion", format!("index local : {e}")))?;
+        let magasin = Magasin::ouvrir(&self.profil).map_err(|e| perdue("connexion", format!("index local : {e}")))?;
         let mut client = Client::connecter(&p.hote, PORT_IMAPS)
             .map_err(|e| perdue("connexion", format!("connexion à {} : {e}", p.hote)))?;
         authentifier(&mut client, p).map_err(|e| match e {
@@ -7850,14 +8314,20 @@ impl Travail {
             Commande::Regles => Some(self.accorder_regles(e)),
             Commande::CouleursOutlook => Some(match self.reprendre_couleurs(e) {
                 Ok(()) => Issue::Marque { discret: true },
-                Err(message) => Issue::Echec { etape: "tri", message: format!("couleurs d'Outlook : {message}"), session_perdue: false },
+                Err(message) => Issue::Echec {
+                    etape: "tri",
+                    message: format!("couleurs d'Outlook : {message}"),
+                    session_perdue: false,
+                },
             }),
             // Microsoft 365 (0.9.0) : la catégorie se pose par Graph ; l'index
             // l'a déjà.
             Commande::MarquerCategorie { chemin, uids, mot_cle, present } if e.graph.is_some() => {
                 Some(match self.marquer_categorie_graph(e, &chemin, &uids, &mot_cle, present) {
                     Ok(()) => Issue::Marque { discret: false },
-                    Err(message) => Issue::Echec { etape: "tri", message: format!("catégorie : {message}"), session_perdue: false },
+                    Err(message) => {
+                        Issue::Echec { etape: "tri", message: format!("catégorie : {message}"), session_perdue: false }
+                    }
                 })
             }
             Commande::MarquerCategorie { chemin, uids, mot_cle, present } => Some(
@@ -7890,12 +8360,15 @@ impl Travail {
                 if let (Some(ancien), Some(nouveau)) = (&avant, &apres) {
                     if ancien.nom != nouveau.nom {
                         if let Err(message) = self.renommer_categorie_graph(e, &ancien.nom, &nouveau.nom) {
-                            problemes.push(format!("catégorie renommée dans MMail, mais pas sur les messages dans Outlook : {message}"));
+                            problemes.push(format!(
+                                "catégorie renommée dans MMail, mais pas sur les messages dans Outlook : {message}"
+                            ));
                         }
                     }
                 }
                 if let Err(message) = self.reporter_vers_outlook(e, avant.as_ref(), apres.as_ref()) {
-                    problemes.push(format!("catégorie changée dans MMail, pas encore dans la liste d'Outlook : {message}"));
+                    problemes
+                        .push(format!("catégorie changée dans MMail, pas encore dans la liste d'Outlook : {message}"));
                 }
                 Some(if problemes.is_empty() {
                     Issue::Marque { discret: true }
@@ -7903,17 +8376,19 @@ impl Travail {
                     Issue::Echec { etape: "tri", message: problemes.join(" ; "), session_perdue: false }
                 })
             }
-            Commande::Catalogue { boite, changement, .. } => Some(
-                match synchro::changer_catalogue(&mut e.client, &e.magasin, compte, &boite, &changement) {
+            Commande::Catalogue { boite, changement, .. } => {
+                Some(match synchro::changer_catalogue(&mut e.client, &e.magasin, compte, &boite, &changement) {
                     // Le catalogue rangé a pu changer : l'interface le relit.
                     Ok(()) => Issue::Marque { discret: true },
                     Err(err) => echec("tri", format!("catégories : {err}"), &err),
-                },
-            ),
-            Commande::Confirmer { chemin, uid, identifiants } => Some(match self.confirmer(e, &chemin, uid, identifiants) {
-                Ok(()) => Issue::Marque { discret: false },
-                Err(message) => Issue::Echec { etape: "message", message, session_perdue: false },
-            }),
+                })
+            }
+            Commande::Confirmer { chemin, uid, identifiants } => {
+                Some(match self.confirmer(e, &chemin, uid, identifiants) {
+                    Ok(()) => Issue::Marque { discret: false },
+                    Err(message) => Issue::Echec { etape: "message", message, session_perdue: false },
+                })
+            }
             Commande::EnvoyerDifferes { identifiants } => match self.envoyer_differes(e, &identifiants) {
                 Ok((0, _)) => None,
                 Ok((nombre, erreurs)) => Some(Issue::DifferesEnvoyes { nombre, erreurs: erreurs.join(" ; ") }),
@@ -8045,7 +8520,13 @@ impl Travail {
                         let issue = echec("tri", format!("décompte dans {chemin} : {err}"), &err);
                         if let Issue::Echec { message, .. } = &issue {
                             let erreur = message.clone();
-                            self.remettre(Issue::PurgePreparee { chemin, numero, validite: 0, uids: Vec::new(), erreur });
+                            self.remettre(Issue::PurgePreparee {
+                                chemin,
+                                numero,
+                                validite: 0,
+                                uids: Vec::new(),
+                                erreur,
+                            });
                         }
                         issue
                     }
@@ -8091,7 +8572,9 @@ impl Travail {
             Commande::RenommerDossier { ancien, nouveau, nom, separateur } => {
                 let adresse = e.magasin.compte_par_id(compte).ok().flatten().map(|c| c.adresse).unwrap_or_default();
                 Some(
-                    match synchro::renommer_dossier(&mut e.client, &e.magasin, compte, &adresse, &ancien, &nouveau, &separateur) {
+                    match synchro::renommer_dossier(
+                        &mut e.client, &e.magasin, compte, &adresse, &ancien, &nouveau, &separateur,
+                    ) {
                         Ok(()) => {
                             // La veille et le dernier message lu suivent leur
                             // dossier sous son nouveau nom.
@@ -8116,10 +8599,12 @@ impl Travail {
                 e.identites.extend(identites);
                 self.reprendre(e)
             }
-            Commande::Preparer { chemin, uid, mode, jeton, autres } => Some(match self.preparer(e, &chemin, uid, &mode, &autres) {
-                Ok(p) => Issue::Prepare { jeton, contenu: serde_json::to_string(&p).unwrap_or_default() },
-                Err(message) => Issue::EchecRedaction { jeton, message },
-            }),
+            Commande::Preparer { chemin, uid, mode, jeton, autres } => {
+                Some(match self.preparer(e, &chemin, uid, &mode, &autres) {
+                    Ok(p) => Issue::Prepare { jeton, contenu: serde_json::to_string(&p).unwrap_or_default() },
+                    Err(message) => Issue::EchecRedaction { jeton, message },
+                })
+            }
             Commande::Envoyer { redaction, identifiants: _ } if redaction.envoi_differe > maintenant() => {
                 let jeton = redaction.jeton.clone();
                 Some(match self.programmer(e, &redaction) {
@@ -8219,7 +8704,8 @@ impl Travail {
         let Some(jetons) = e.graph.clone() else {
             return Ok(None);
         };
-        let jeton = crate::microsoft::jeton_acces(&jetons, crate::microsoft::PORTEE_ENVOI).map_err(|x| x.to_string())?;
+        let jeton =
+            crate::microsoft::jeton_acces(&jetons, crate::microsoft::PORTEE_ENVOI).map_err(|x| x.to_string())?;
         let id = match e.dossiers_graph.get(chemin) {
             Some(id) => id.clone(),
             None => {
@@ -8256,7 +8742,9 @@ impl Travail {
         let mut ajoute = false;
         let mut mot_cle_de = |nom: &str, catalogue: &mut Catalogue| -> Option<String> {
             let liste = catalogue.liste();
-            if let Some(c) = liste.iter().find(|c| c.nom.eq_ignore_ascii_case(nom) || c.mot_cle.eq_ignore_ascii_case(nom)) {
+            if let Some(c) =
+                liste.iter().find(|c| c.nom.eq_ignore_ascii_case(nom) || c.mot_cle.eq_ignore_ascii_case(nom))
+            {
                 return Some(c.mot_cle.clone());
             }
             let pris: Vec<String> = liste.iter().map(|c| c.mot_cle.clone()).collect();
@@ -8354,7 +8842,8 @@ impl Travail {
             })
             .collect();
         if let Some(jetons) = e.graph.clone() {
-            let jeton = crate::microsoft::jeton_acces(&jetons, crate::microsoft::PORTEE_REGLAGES).map_err(|x| x.to_string())?;
+            let jeton =
+                crate::microsoft::jeton_acces(&jetons, crate::microsoft::PORTEE_REGLAGES).map_err(|x| x.to_string())?;
             if crate::microsoft::completer_liste(&jeton, &voulues).map_err(|x| x.to_string())? > 0 {
                 e.couleurs = None;
             }
@@ -8404,7 +8893,12 @@ impl Travail {
     /// d'Outlook (0.9.0), si les réglages de la boîte sont autorisés ; sans
     /// cette autorisation, rien, et la session ne la redemande pas. Le gris
     /// d'attente de MMail n'est pas une couleur : il ne recolore rien.
-    fn reporter_vers_outlook(&self, e: &mut Etabli, avant: Option<&Categorie>, apres: Option<&Categorie>) -> Result<(), String> {
+    fn reporter_vers_outlook(
+        &self,
+        e: &mut Etabli,
+        avant: Option<&Categorie>,
+        apres: Option<&Categorie>,
+    ) -> Result<(), String> {
         let Some(jetons) = e.graph.clone() else {
             return Ok(());
         };
@@ -8441,7 +8935,8 @@ impl Travail {
         let Some(jetons) = e.graph.clone() else {
             return Ok(());
         };
-        let jeton = crate::microsoft::jeton_acces(&jetons, crate::microsoft::PORTEE_ENVOI).map_err(|x| x.to_string())?;
+        let jeton =
+            crate::microsoft::jeton_acces(&jetons, crate::microsoft::PORTEE_ENVOI).map_err(|x| x.to_string())?;
         crate::microsoft::renommer_categorie(&jeton, ancien, nouveau).map_err(|x| x.to_string())?;
         Ok(())
     }
@@ -8449,7 +8944,14 @@ impl Travail {
     /// Pose ou retire une catégorie par Graph (Microsoft 365, 0.9.0) : sur
     /// chaque message, retrouvé par son `Message-ID` dans le dossier, sous le
     /// nom que le catalogue donne au mot-clé.
-    fn marquer_categorie_graph(&self, e: &mut Etabli, chemin: &str, uids: &[u32], mot_cle: &str, present: bool) -> Result<(), String> {
+    fn marquer_categorie_graph(
+        &self,
+        e: &mut Etabli,
+        chemin: &str,
+        uids: &[u32],
+        mot_cle: &str,
+        present: bool,
+    ) -> Result<(), String> {
         let Some((jeton, id_graph)) = self.graph_du_dossier(e, chemin)? else {
             return Err("compte sans Graph".into());
         };
@@ -8470,7 +8972,8 @@ impl Travail {
                 sans_id += 1;
                 continue;
             }
-            crate::microsoft::poser_categorie(&jeton, &message_id, Some(&id_graph), &nom, present).map_err(|x| x.to_string())?;
+            crate::microsoft::poser_categorie(&jeton, &message_id, Some(&id_graph), &nom, present)
+                .map_err(|x| x.to_string())?;
         }
         if sans_id > 0 {
             return Err(format!("{sans_id} message(s) sans Message-ID : Graph ne sait pas les retrouver"));
@@ -8487,7 +8990,9 @@ impl Travail {
         let mut rapport = if uids.is_empty() {
             Rapport::default()
         } else if cible.compte == self.compte {
-            deplacement::dans_la_boite(&mut e.client, &e.magasin, self.compte, &annulation.chemin, &uids, &cible.chemin)?
+            deplacement::dans_la_boite(
+                &mut e.client, &e.magasin, self.compte, &annulation.chemin, &uids, &cible.chemin,
+            )?
         } else {
             self.entre_boites(e, &annulation.chemin, &uids, cible)?
         };
@@ -8495,26 +9000,13 @@ impl Travail {
         Ok(rapport)
     }
 
-    fn entre_boites(
-        &self,
-        e: &mut Etabli,
-        source: &str,
-        uids: &[u32],
-        cible: &Cible,
-    ) -> Result<Rapport, Echec> {
+    fn entre_boites(&self, e: &mut Etabli, source: &str, uids: &[u32], cible: &Cible) -> Result<Rapport, Echec> {
         let annexe = annexe(e, cible.compte)?;
         // L'annexe est retirée le temps de l'opération : les deux sessions
         // sont empruntées en même temps.
         let mut annexe = annexe;
         let resultat = deplacement::entre_boites(
-            &mut e.client,
-            &mut annexe,
-            &e.magasin,
-            self.compte,
-            source,
-            uids,
-            cible.compte,
-            &cible.chemin,
+            &mut e.client, &mut annexe, &e.magasin, self.compte, source, uids, cible.compte, &cible.chemin,
             &self.atelier,
         );
         e.annexes.insert(cible.compte, annexe);
@@ -8663,10 +9155,8 @@ const RELAIS_AUTRE_POSTE: i64 = 15 * 60;
 /// Identifiant du poste et du profil qui programment un envoi différé : deux
 /// sessions d'un même serveur RDS n'ont pas le même.
 fn poste_differe(profil: &str) -> String {
-    let empreinte = aws_lc_rs::digest::digest(
-        &aws_lc_rs::digest::SHA256,
-        format!("{}\n{profil}", crate::poste::nom()).as_bytes(),
-    );
+    let empreinte =
+        aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, format!("{}\n{profil}", crate::poste::nom()).as_bytes());
     empreinte.as_ref()[..8].iter().map(|o| format!("{o:02x}")).collect()
 }
 
@@ -8700,7 +9190,7 @@ fn differes_echus(
             }
             condstore
                 || maintenant >= echeance + RELAIS_AUTRE_POSTE
-                || champ_differe(&en.brut, redaction::ENTETE_POSTE).map_or(true, |p| p == poste)
+                || champ_differe(&en.brut, redaction::ENTETE_POSTE).is_none_or(|p| p == poste)
         })
         .map(|en| (en.uid, en.modseq))
         .collect()
@@ -8817,9 +9307,8 @@ impl Travail {
     fn confirmer(&self, e: &mut Etabli, chemin: &str, uid: u32, id: Option<Identifiants>) -> Result<(), String> {
         if let Some(id) = id {
             let octets = message_entier(e, &self.profil, self.compte, chemin, uid).map_err(|x| x.to_string())?;
-            let (destinataire, rapport) =
-                redaction::confirmation_lecture(&octets, &id.utilisateur, "", maintenant())
-                    .ok_or("ce message ne demande pas de confirmation de lecture")?;
+            let (destinataire, rapport) = redaction::confirmation_lecture(&octets, &id.utilisateur, "", maintenant())
+                .ok_or("ce message ne demande pas de confirmation de lecture")?;
             remettre_message(&id, &id.utilisateur, &[destinataire], &rapport, false)
                 .map_err(|x| format!("confirmation de lecture : {x}"))?;
         }
@@ -8883,7 +9372,9 @@ impl Travail {
                     // Coupure : il a pu partir. Il reste réservé, et sera
                     // vérifié dans « Éléments envoyés » avant d'être repris.
                     Err(x) => {
-                        erreurs.push(format!("message {uid} : envoi incertain ({x}) ; vérifié dans 10 min avant d'être repris"));
+                        erreurs.push(format!(
+                            "message {uid} : envoi incertain ({x}) ; vérifié dans 10 min avant d'être repris"
+                        ));
                         continue;
                     }
                 }
@@ -8962,7 +9453,8 @@ impl Travail {
         // Ce qui reste à mettre sur le poste pour ce dossier, annoncé dans la
         // barre d'état (0.6.22) ; le lot en fait une part.
         let (reste, volume) = e.magasin.reste_a_garder(dossier, limite, crate::cache::taille_max()).unwrap_or((0, 0));
-        let _activite = crate::activite::commencer(self.compte, crate::activite::Tache::Contenus, chemin, reste, volume);
+        let _activite =
+            crate::activite::commencer(self.compte, crate::activite::Tache::Contenus, chemin, reste, volume);
         let avant = e.client.selection().map(str::to_string);
         assurer_selection(&mut e.client, chemin)?;
         let mut faits = 0;
@@ -9018,7 +9510,14 @@ impl Travail {
         (Redaction { html, ..r.clone() }, images)
     }
 
-    fn preparer(&self, e: &mut Etabli, chemin: &str, uid: u32, mode: &str, autres: &[String]) -> Result<Preparation, String> {
+    fn preparer(
+        &self,
+        e: &mut Etabli,
+        chemin: &str,
+        uid: u32,
+        mode: &str,
+        autres: &[String],
+    ) -> Result<Preparation, String> {
         let octets = message_entier(e, &self.profil, self.compte, chemin, uid)
             .map_err(|x| format!("lecture du message : {x}"))?;
         // L'adresse du compte, puis ses autres adresses d'envoi.
@@ -9037,7 +9536,8 @@ impl Travail {
         if mode == "brouillon" && !p.html.is_empty() {
             // Images du corps (signature) : remises en fichiers, que la
             // fenêtre de rédaction affiche et que l'envoi réintégrera.
-            let dossier = dossier_images_redaction(&self.profil).join(format!("{}-{uid}-{}", self.compte, serie_signature()));
+            let dossier =
+                dossier_images_redaction(&self.profil).join(format!("{}-{uid}-{}", self.compte, serie_signature()));
             for (rang, (cid, type_mime, contenu)) in redaction::images_du_brouillon(&octets).into_iter().enumerate() {
                 let fichier = dossier.join(format!("i{rang}.{}", crate::rendu::extension_image(&type_mime)));
                 if std::fs::create_dir_all(&dossier).and_then(|_| std::fs::write(&fichier, contenu)).is_ok() {
@@ -9048,7 +9548,8 @@ impl Travail {
         if mode != "brouillon" && !p.html.is_empty() {
             // Images du message cité : remises en fichiers, dans le dossier
             // dont l'envoi réintègre les images.
-            let dossier = dossier_images_redaction(&self.profil).join(format!("{}-{uid}-{}", self.compte, serie_signature()));
+            let dossier =
+                dossier_images_redaction(&self.profil).join(format!("{}-{uid}-{}", self.compte, serie_signature()));
             let mut html = std::mem::take(&mut p.html);
             for (rang, (type_mime, contenu)) in std::mem::take(&mut p.images).into_iter().enumerate() {
                 let repere = format!("\"{}{rang}\"", crate::rendu::REPERE_IMAGE);
@@ -9065,8 +9566,7 @@ impl Travail {
         if mode == "transferer" || mode == "brouillon" {
             // Pièces reprises : écrites à part, elles se joignent ensuite comme
             // n'importe quel fichier.
-            let racine = dossier_pieces(&self.profil)
-                .join(format!("redaction-{}-{uid}-{}", self.compte, maintenant()));
+            let racine = dossier_pieces(&self.profil).join(format!("redaction-{}-{uid}-{}", self.compte, maintenant()));
             for piece in crate::index::pieces_jointes(&octets) {
                 let Some((nom, contenu)) = crate::index::extraire_piece(&octets, piece.indice) else {
                     continue;
@@ -9091,14 +9591,10 @@ impl Travail {
             return Err("aucun destinataire".into());
         }
         let dossier = self.dossier_differe(e, true)?.ok_or("dossier des envois différés introuvable")?;
-        let copie = [
-            format!("{}: {}\r\n", redaction::ENTETE_POSTE, poste_differe(&self.profil)).as_bytes(),
-            &f.copie[..],
-        ]
-        .concat();
-        e.client
-            .deposer(&dossier, &["\\Seen".into()], "", &copie)
-            .map_err(|x| format!("mise en attente : {x}"))?;
+        let copie =
+            [format!("{}: {}\r\n", redaction::ENTETE_POSTE, poste_differe(&self.profil)).as_bytes(), &f.copie[..]]
+                .concat();
+        e.client.deposer(&dossier, &["\\Seen".into()], "", &copie).map_err(|x| format!("mise en attente : {x}"))?;
         let _ = self.effacer_repris(e, r);
         let _ = synchro::arborescence(&mut e.client, &e.magasin, self.compte);
         Ok(())
@@ -9116,17 +9612,17 @@ impl Travail {
             redaction::fabriquer_avec_images(&r_images, maintenant(), &fichiers, &images)
         });
         let f = match fabrique {
-            Ok(f) if f.destinataires.is_empty() => return Some(Issue::EchecRedaction { jeton, message: "aucun destinataire".into() }),
+            Ok(f) if f.destinataires.is_empty() => {
+                return Some(Issue::EchecRedaction { jeton, message: "aucun destinataire".into() })
+            }
             Ok(f) => f,
             Err(message) => return Some(Issue::EchecRedaction { jeton, message }),
         };
         let retour = self.retour();
         // Microsoft 365 envoie par Graph (une requête HTTP) : une coupure n'y
         // dit pas si le message est parti — pas de nouvel essai automatique.
-        let par_graph = id
-            .oauth
-            .as_ref()
-            .is_some_and(|j| crate::oauth::fournisseur(j) != crate::oauth::Fournisseur::Google);
+        let par_graph =
+            id.oauth.as_ref().is_some_and(|j| crate::oauth::fournisseur(j) != crate::oauth::Fournisseur::Google);
         let lance = thread::Builder::new().name("mmail-smtp".into()).spawn(move || {
             let echec = remettre_message(&id, &r.de, &f.destinataires, &f.envoi, r.accuse_remise).err();
             // Coupure du réseau avant le texte du message (0.6.34) : il n'est
@@ -9154,11 +9650,8 @@ impl Travail {
     /// plus le faire échouer, seulement donner lieu à un avertissement.
     fn apres_envoi(&self, e: &mut Etabli, r: &Redaction, copie: &[u8]) -> String {
         // Ceux à qui l'on écrit seront proposés à la prochaine saisie.
-        let destinataires: Vec<(String, String)> = [&r.a, &r.cc, &r.cci]
-            .iter()
-            .filter_map(|liste| redaction::adresses(liste).ok())
-            .flatten()
-            .collect();
+        let destinataires: Vec<(String, String)> =
+            [&r.a, &r.cc, &r.cci].iter().filter_map(|liste| redaction::adresses(liste).ok()).flatten().collect();
         let _ = e.magasin.noter_correspondants(&destinataires, maintenant());
         let mut avertissements = Vec::new();
         // Envoyé par Graph ou par Gmail : le service a déjà rangé la copie.
@@ -9178,9 +9671,8 @@ impl Travail {
         if r.origine_uid > 0 && !r.origine_chemin.is_empty() {
             let drapeaux = drapeaux_d_origine(&r.origine_mode);
             let uid = r.origine_uid;
-            let marquage = self.ailleurs(e, &r.origine_chemin, |c| {
-                drapeaux.iter().try_for_each(|d| c.marquer(&[uid], d, true))
-            });
+            let marquage =
+                self.ailleurs(e, &r.origine_chemin, |c| drapeaux.iter().try_for_each(|d| c.marquer(&[uid], d, true)));
             if let Err(x) = marquage {
                 avertissements.push(format!("marquage du message d'origine : {x}"));
             }
@@ -9195,8 +9687,7 @@ impl Travail {
         let fichiers = lire_fichiers(&r.pieces)?;
         let (r_images, images) = self.avec_images(r);
         let f = redaction::fabriquer_avec_images(&r_images, maintenant(), &fichiers, &images)?;
-        let brouillons =
-            self.dossier_de_role(e, "Drafts").ok_or("ce compte n'a pas de dossier des brouillons")?;
+        let brouillons = self.dossier_de_role(e, "Drafts").ok_or("ce compte n'a pas de dossier des brouillons")?;
         let uid = e
             .client
             .deposer(&brouillons, &["\\Draft".into(), "\\Seen".into()], "", &f.copie)
@@ -9239,7 +9730,6 @@ impl Travail {
         }
         resultat
     }
-
 }
 
 /// Le brouillon que remplace `r` est-il porté par `compte` ? Compte inconnu
@@ -9266,7 +9756,10 @@ fn lire_fichiers(chemins: &[String]) -> Result<Vec<Fichier>, String> {
 /// prête — lettres, chiffres, tiret, point —, aléatoire sinon : un UID
 /// d'Outlook contient souvent `/`, `+` ou `=`.
 fn nom_d_objet(uid: &str) -> String {
-    if !uid.is_empty() && uid.len() <= 120 && uid.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+    if !uid.is_empty()
+        && uid.len() <= 120
+        && uid.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
         uid.to_string()
     } else {
         crate::saisie::nouvel_uid()
@@ -9274,10 +9767,7 @@ fn nom_d_objet(uid: &str) -> String {
 }
 
 fn maintenant() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 /// Ce qu'il faut à l'interface pour afficher un message lu.
@@ -9372,18 +9862,16 @@ fn lire_corps(
     Ok(Some((lu, non_lu)))
 }
 
+/// Message lu sans ses grosses pièces jointes, et ses drapeaux.
+type SansPieces = (Vec<u8>, Vec<String>);
+
 /// Un message que cette lecture ne garderait pas sur le poste — reçu il y a
 /// plus d'un mois, ou au-delà du plafond de taille — et assez gros pour que
 /// cela compte, lu sans ses grosses pièces jointes (#179) : avec ses drapeaux,
 /// ou `None` s'il se lit entier. La source (`brut`) se lit toujours entière.
 /// Un refus du serveur ou une réponse qui ne se recompose pas le font lire
 /// entier ; une session perdue remonte.
-fn lire_sans_pieces(
-    e: &mut Etabli,
-    dossier: i64,
-    uid: u32,
-    brut: bool,
-) -> Result<Option<(Vec<u8>, Vec<String>)>, Echec> {
+fn lire_sans_pieces(e: &mut Etabli, dossier: i64, uid: u32, brut: bool) -> Result<Option<SansPieces>, Echec> {
     if brut {
         return Ok(None);
     }
@@ -9440,19 +9928,24 @@ fn rendre_si_actuel(
     };
     let invitation = if brut { None } else { crate::invitation::extraire(octets) };
     let entete = if brut { String::new() } else { crate::index::entete_affichable(octets) };
-    let mut lu =
-        Lu { texte: String::new(), brut, html: false, bloquees: 0, pieces: String::new(), confirmation, invitation, entete };
+    let mut lu = Lu {
+        texte: String::new(),
+        brut,
+        html: false,
+        bloquees: 0,
+        pieces: String::new(),
+        confirmation,
+        invitation,
+        entete,
+    };
     lu.pieces = json_pieces(&crate::index::pieces_jointes(octets));
     let corps_html: fn(&[u8]) -> Option<crate::rendu::CorpsHtml> =
         if reprise { crate::rendu::corps_html_brouillon } else { crate::rendu::corps_html };
     if brut {
         lu.texte = String::from_utf8_lossy(octets).into_owned();
     } else if let Some(corps) = corps_html(octets) {
-        let telechargees = if distantes {
-            telecharger(&corps.distantes, &actuel)?
-        } else {
-            vec![None; corps.distantes.len()]
-        };
+        let telechargees =
+            if distantes { telecharger(&corps.distantes, &actuel)? } else { vec![None; corps.distantes.len()] };
         let _verrou = ATELIER.lock().unwrap_or_else(|e| e.into_inner());
         if !actuel() {
             return None;
@@ -9574,9 +10067,9 @@ fn poser_images(
     let aplat = ecrire("aplat.png".to_string(), APLAT_PNG).unwrap_or_default();
     let mut bloquees = 0;
     for (rang, image) in telechargees.into_iter().enumerate() {
-        let adresse = match image.and_then(|(type_mime, octets)| {
-            ecrire(format!("d{rang}.{}", extension_image(&type_mime)), &octets)
-        }) {
+        let adresse = match image
+            .and_then(|(type_mime, octets)| ecrire(format!("d{rang}.{}", extension_image(&type_mime)), &octets))
+        {
             Some(adresse) => adresse,
             None => {
                 bloquees += 1;
@@ -9591,12 +10084,15 @@ fn poser_images(
 /// Une image PNG d'un pixel gris très clair : la place d'une image distante
 /// non téléchargée.
 const APLAT_PNG: &[u8] = &[
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
-    0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x78, 0xf7, 0xee, 0x1d,
-    0x00, 0x05, 0x98, 0x02, 0xcb, 0x29, 0x7b, 0x1d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
-    0x44, 0xae, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x78, 0xf7, 0xee, 0x1d, 0x00, 0x05, 0x98, 0x02, 0xcb, 0x29, 0x7b, 0x1d, 0xb4,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
+
+/// Image distante téléchargée : type MIME et octets ; `None` si elle n'est pas
+/// venue.
+type ImageDistante = Option<(String, Vec<u8>)>;
 
 /// Images distantes d'un message, à la demande de l'utilisateur : HTTPS seul,
 /// 5 Mo par image, quatre téléchargements à la fois, une seconde tentative
@@ -9604,19 +10100,18 @@ const APLAT_PNG: &[u8] = &[
 /// rien n'empêche l'affichage du message. `None` si
 /// `actuel` cesse d'être vrai : vérifié entre deux lots, il abandonne les
 /// téléchargements d'un message que l'utilisateur a quitté.
-fn telecharger(adresses: &[String], actuel: &dyn Fn() -> bool) -> Option<Vec<Option<(String, Vec<u8>)>>> {
+fn telecharger(adresses: &[String], actuel: &dyn Fn() -> bool) -> Option<Vec<ImageDistante>> {
     const TAILLE: usize = 5 * 1024 * 1024;
     const MAX: usize = 60;
     const EN_PARALLELE: usize = 4;
-    let mut resultats: Vec<Option<(String, Vec<u8>)>> = vec![None; adresses.len()];
-    let a_faire: Vec<usize> = (0..adresses.len().min(MAX))
-        .filter(|&i| adresses[i].to_ascii_lowercase().starts_with("https://"))
-        .collect();
+    let mut resultats: Vec<ImageDistante> = vec![None; adresses.len()];
+    let a_faire: Vec<usize> =
+        (0..adresses.len().min(MAX)).filter(|&i| adresses[i].to_ascii_lowercase().starts_with("https://")).collect();
     for lot in a_faire.chunks(EN_PARALLELE) {
         if !actuel() {
             return None;
         }
-        let lus: Vec<(usize, Option<(String, Vec<u8>)>)> = thread::scope(|portee| {
+        let lus: Vec<(usize, ImageDistante)> = thread::scope(|portee| {
             let fils: Vec<_> = lot
                 .iter()
                 .map(|&i| {
@@ -9632,7 +10127,8 @@ fn telecharger(adresses: &[String], actuel: &dyn Fn() -> bool) -> Option<Vec<Opt
                             autre => autre,
                         }
                         .ok()?;
-                        let type_mime = reponse.type_contenu.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+                        let type_mime =
+                            reponse.type_contenu.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
                         (reponse.statut == 200 && type_mime.starts_with("image/") && !reponse.corps.is_empty())
                             .then_some((type_mime, reponse.corps))
                     })
@@ -9646,7 +10142,6 @@ fn telecharger(adresses: &[String], actuel: &dyn Fn() -> bool) -> Option<Vec<Opt
     }
     Some(resultats)
 }
-
 
 /// Relit un message et écrit l'une de ses pièces jointes : à l'emplacement
 /// choisi, ou dans `dossier` pour l'ouvrir. Une pièce exécutable n'est jamais
@@ -9687,7 +10182,9 @@ fn ecrire_piece_de(
         Some(destination) => destination,
         None => {
             if pour_ouvrir && crate::index::ouverture_risquee(&nom) {
-                return Err(format!("{nom} est un programme ou un script : enregistrez-le plutôt que de l'ouvrir"));
+                return Err(format!(
+                    "{nom} peut lancer un programme ou un script : enregistrez-le plutôt que de l'ouvrir"
+                ));
             }
             // Une copie ouverte n'est jamais réécrite (0.7.10) : rouverte, la
             // pièce reprend sa copie restée intacte, que le logiciel qui
@@ -9850,7 +10347,15 @@ impl Recherche {
             if !self.actuelle() {
                 break;
             }
-            match self.dans_le_dossier(&mut client, ouvrir, magasin, chemin, (mots.as_str(), categories.as_slice()), premiere, seul) {
+            match self.dans_le_dossier(
+                &mut client,
+                ouvrir,
+                magasin,
+                chemin,
+                (mots.as_str(), categories.as_slice()),
+                premiere,
+                seul,
+            ) {
                 Etape::Reporte => reportes.push(chemin.clone()),
                 Etape::Abandon => return,
                 etape => {
@@ -9873,7 +10378,15 @@ impl Recherche {
             if !self.actuelle() {
                 break;
             }
-            match self.dans_le_dossier(&mut client, ouvrir, magasin, chemin, (mots.as_str(), categories.as_slice()), self.delai, true) {
+            match self.dans_le_dossier(
+                &mut client,
+                ouvrir,
+                magasin,
+                chemin,
+                (mots.as_str(), categories.as_slice()),
+                self.delai,
+                true,
+            ) {
                 Etape::Abandon => return,
                 etape => {
                     restants -= 1;
@@ -9987,7 +10500,10 @@ impl Recherche {
         restants: &mut usize,
         remettre: &mut dyn FnMut(Issue),
     ) -> Vec<String> {
-        if !categories.is_empty() || !self.actuelle() || crate::microsoft::requete_recherche(mots, self.champs).is_none() {
+        if !categories.is_empty()
+            || !self.actuelle()
+            || crate::microsoft::requete_recherche(mots, self.champs).is_none()
+        {
             return Vec::new();
         }
         let locaux = magasin.dossiers(self.compte).unwrap_or_default();
@@ -10001,7 +10517,9 @@ impl Recherche {
         let cibles: Vec<(String, String)> = self
             .chemins
             .iter()
-            .map(|c| (c.clone(), locaux.iter().find(|d| d.chemin == *c).map(|d| d.separateur.clone()).unwrap_or_default()))
+            .map(|c| {
+                (c.clone(), locaux.iter().find(|d| d.chemin == *c).map(|d| d.separateur.clone()).unwrap_or_default())
+            })
             .filter(|(c, s)| crate::protocole::boite_partagee(c, s, &partagees).is_none())
             .collect();
         if cibles.is_empty() {
@@ -10083,9 +10601,19 @@ impl Recherche {
             let perdue = match c.examiner(chemin) {
                 // Dossier recréé depuis la dernière synchronisation : ses UID
                 // ne désignent plus les messages de l'index.
-                Ok(etat) if magasin.dossier(id).ok().flatten().is_some_and(|d| d.uid_validity != 0 && d.uid_validity != etat.uid_validity) => false,
+                Ok(etat)
+                    if magasin
+                        .dossier(id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|d| d.uid_validity != 0 && d.uid_validity != etat.uid_validity) =>
+                {
+                    false
+                }
                 Ok(_) => match c.chercher_messages_id(&absents) {
-                    Ok(retrouves) => synchro::completer(magasin, c, id, &retrouves, RECHERCHE_MAX).is_err_and(|e| e.reseau()),
+                    Ok(retrouves) => {
+                        synchro::completer(magasin, c, id, &retrouves, RECHERCHE_MAX).is_err_and(|e| e.reseau())
+                    }
                     Err(Erreur::Refuse(_)) => false,
                     Err(_) => true,
                 },
@@ -10178,7 +10706,12 @@ impl Recherche {
         // Dossier recréé sur le serveur depuis la dernière synchronisation :
         // ces UID ne désignent plus les messages de l'index, que la session
         // du compte reprendra.
-        if magasin.dossier(id).ok().flatten().is_some_and(|d| d.uid_validity != 0 && d.uid_validity != etat.uid_validity) {
+        if magasin
+            .dossier(id)
+            .ok()
+            .flatten()
+            .is_some_and(|d| d.uid_validity != 0 && d.uid_validity != etat.uid_validity)
+        {
             return Etape::Trouves(Vec::new());
         }
         if let Err(e) = synchro::completer(magasin, c, id, &uids, RECHERCHE_MAX) {
@@ -10198,8 +10731,12 @@ trait RechercheGraph {
     fn dossiers(&mut self, cibles: &[(String, String)]) -> Result<HashMap<String, String>, String>;
     /// Messages trouvés par la requête KQL `requete`, dans le dossier Graph
     /// `dossier` ou dans toute la boîte, `limite` au plus.
-    fn chercher(&mut self, dossier: Option<&str>, requete: &str, limite: usize)
-        -> Result<Vec<crate::microsoft::TrouveGraph>, String>;
+    fn chercher(
+        &mut self,
+        dossier: Option<&str>,
+        requete: &str,
+        limite: usize,
+    ) -> Result<Vec<crate::microsoft::TrouveGraph>, String>;
 }
 
 /// Graph d'un compte Microsoft 365, par ses jetons — ceux de la session du
@@ -10222,7 +10759,9 @@ impl RechercheGraph for GraphDuCompte {
         if let [(chemin, separateur)] = cibles {
             return match crate::microsoft::dossier_graph(&jeton, chemin, separateur) {
                 Ok(id) => Ok(HashMap::from([(chemin.clone(), id)])),
-                Err(crate::microsoft::ErreurOAuth::Refus { code, .. }) if code == "DossierInconnu" => Ok(HashMap::new()),
+                Err(crate::microsoft::ErreurOAuth::Refus { code, .. }) if code == "DossierInconnu" => {
+                    Ok(HashMap::new())
+                }
                 Err(e) => Err(e.to_string()),
             };
         }
@@ -10230,8 +10769,12 @@ impl RechercheGraph for GraphDuCompte {
         Ok(cibles.iter().filter_map(|(c, s)| arbre.id_du_chemin(c, s).map(|id| (c.clone(), id))).collect())
     }
 
-    fn chercher(&mut self, dossier: Option<&str>, requete: &str, limite: usize)
-        -> Result<Vec<crate::microsoft::TrouveGraph>, String> {
+    fn chercher(
+        &mut self,
+        dossier: Option<&str>,
+        requete: &str,
+        limite: usize,
+    ) -> Result<Vec<crate::microsoft::TrouveGraph>, String> {
         let jeton = self.jeton()?;
         crate::microsoft::chercher(&jeton, dossier, requete, limite).map_err(|e| e.to_string())
     }
@@ -10267,7 +10810,8 @@ fn dossiers_de_la_boite(magasin: &Magasin, compte: i64, chemin: &str) -> Vec<Dos
         .find(|c| c.id == compte)
         .map(|c| c.partagees)
         .unwrap_or_default();
-    let boite_de = |d: &DossierLocal| crate::protocole::boite_partagee(&d.chemin, &d.separateur, &partagees).map(|(_, a)| a);
+    let boite_de =
+        |d: &DossierLocal| crate::protocole::boite_partagee(&d.chemin, &d.separateur, &partagees).map(|(_, a)| a);
     let visee = dossiers.iter().find(|d| d.chemin == chemin).and_then(boite_de);
     dossiers.into_iter().filter(|d| boite_de(d) == visee).collect()
 }
@@ -10284,11 +10828,7 @@ fn duree_lisible(duree: Duration) -> String {
 
 fn echec(etape: &'static str, message: String, erreur: &Echec) -> Issue {
     let session_perdue = erreur.reseau();
-    Issue::Echec {
-        etape: if session_perdue { "reseau" } else { etape },
-        message,
-        session_perdue,
-    }
+    Issue::Echec { etape: if session_perdue { "reseau" } else { etape }, message, session_perdue }
 }
 
 // ---------------------------------------------------------------- sérialisation
@@ -10308,10 +10848,7 @@ fn est_sous(parent: &DossierLocal, d: &DossierLocal) -> bool {
 /// seuls, à la racine (retour du mainteneur, 01/10).
 fn sans_masques(dossiers: Vec<DossierLocal>) -> Vec<DossierLocal> {
     let masques: Vec<DossierLocal> = dossiers.iter().filter(|d| d.masque).cloned().collect();
-    dossiers
-        .into_iter()
-        .filter(|d| !d.masque && !masques.iter().any(|p| est_sous(p, d)))
-        .collect()
+    dossiers.into_iter().filter(|d| !d.masque && !masques.iter().any(|p| est_sous(p, d))).collect()
 }
 
 /// Dossiers d'un compte tels que l'arborescence les montre : chacun suivi de
@@ -10327,11 +10864,7 @@ fn arbre_visible(dossiers: &[DossierLocal]) -> Vec<(&DossierLocal, bool)> {
     // Parent direct : le plus long des dossiers qui contiennent celui-ci.
     let parents: Vec<Option<usize>> = dossiers
         .iter()
-        .map(|d| {
-            (0..dossiers.len())
-                .filter(|&i| sous(&dossiers[i], d))
-                .max_by_key(|&i| dossiers[i].chemin.len())
-        })
+        .map(|d| (0..dossiers.len()).filter(|&i| sous(&dossiers[i], d)).max_by_key(|&i| dossiers[i].chemin.len()))
         .collect();
     let enfants = |i: Option<usize>| -> Vec<usize> {
         let mut liste: Vec<usize> = (0..dossiers.len()).filter(|&j| parents[j] == i).collect();
@@ -10364,10 +10897,7 @@ fn arbre_visible(dossiers: &[DossierLocal]) -> Vec<(&DossierLocal, bool)> {
 /// Non-lus cumulés de `dossiers`, pour un compte ou un dossier parent : ni la
 /// corbeille ni les indésirables n'y comptent, comme dans Outlook.
 fn non_lus_cumules<'a>(dossiers: impl Iterator<Item = &'a DossierLocal>) -> u32 {
-    dossiers
-        .filter(|d| d.selectionnable && d.role != "Trash" && d.role != "Junk")
-        .map(|d| d.non_lus)
-        .sum()
+    dossiers.filter(|d| d.selectionnable && d.role != "Trash" && d.role != "Junk").map(|d| d.non_lus).sum()
 }
 
 /// Boîte partagée d'un dossier et, au premier niveau de cette boîte, rôle lu à
@@ -10637,9 +11167,11 @@ mod tests {
     #[test]
     fn couleurs_d_outlook_sur_le_catalogue() {
         let mut catalogue = Catalogue::lire("");
-        let grise = Categorie { mot_cle: "devis".into(), nom: "Devis".into(), couleur: categories::COULEUR_INCONNUE.into() };
+        let grise =
+            Categorie { mot_cle: "devis".into(), nom: "Devis".into(), couleur: categories::COULEUR_INCONNUE.into() };
         catalogue.appliquer(&Changement::Poser(grise)).unwrap();
-        let couleurs = vec![("devis".to_string(), "#0078D4".to_string()), (" Important".to_string(), "#13A10E".to_string())];
+        let couleurs =
+            vec![("devis".to_string(), "#0078D4".to_string()), (" Important".to_string(), "#13A10E".to_string())];
         let couleur = |c: &Catalogue, mot: &str| c.liste().into_iter().find(|x| x.mot_cle == mot).unwrap().couleur;
         assert!(colorer(&mut catalogue, &couleurs, false));
         assert_eq!(couleur(&catalogue, "devis"), "#0078D4");
@@ -10739,8 +11271,7 @@ mod tests {
             annulable: true,
         };
         let marquer = Commande::MarquerLu { chemin: "INBOX".into(), uids: vec![2], lu: true, discret: false };
-        let (file, abandonnees) =
-            regrouper(vec![dossier("INBOX"), deplacer, marquer, dossier("Sent"), corps(9)]);
+        let (file, abandonnees) = regrouper(vec![dossier("INBOX"), deplacer, marquer, dossier("Sent"), corps(9)]);
         assert_eq!(noms(&file), vec!["deplacer", "marquer", "ouvrir Sent", "corps 9"]);
         assert_eq!(abandonnees, 1);
     }
@@ -10952,8 +11483,10 @@ mod tests {
             fetch(6, 16, 305, "", 4_500, "moi"),
         ]
         .concat();
-        let (mut client, journal) =
-            session(DOVECOT, vec![echange("UID FETCH 1:* (UID FLAGS INTERNALDATE RFC822.SIZE MODSEQ", &reponses, "OK")]);
+        let (mut client, journal) = session(
+            DOVECOT,
+            vec![echange("UID FETCH 1:* (UID FLAGS INTERNALDATE RFC822.SIZE MODSEQ", &reponses, "OK")],
+        );
         let entetes = client.champs("1:*", CHAMPS_DIFFERE).unwrap();
         assert!(journal.lock().unwrap()[0].contains("X-MMAIL-POSTE-DIFFERE"));
         // 12 est retiré, 14 réservé par un autre MMail, 13 pas échu. Avec
@@ -10971,7 +11504,10 @@ mod tests {
         let mut vus = HashMap::new();
         assert!(differes_interrompus(&entetes, &mut vus, 5_000).is_empty());
         assert!(differes_interrompus(&entetes, &mut vus, 5_000 + RESERVATION_MAX - 1).is_empty());
-        assert_eq!(differes_interrompus(&entetes, &mut vus, 5_000 + RESERVATION_MAX), vec![(14, "<m14@x>".to_string())]);
+        assert_eq!(
+            differes_interrompus(&entetes, &mut vus, 5_000 + RESERVATION_MAX),
+            vec![(14, "<m14@x>".to_string())]
+        );
         // Une réservation levée sort du suivi.
         let sans: Vec<_> = entetes.iter().filter(|e| e.uid != 14).cloned().collect();
         assert!(differes_interrompus(&sans, &mut vus, 9_000).is_empty());
@@ -10985,7 +11521,14 @@ mod tests {
         // premiers, et rien dit du troisième, sans Message-ID.
         let cible = Cible { compte: 1, chemin: "Trash".into(), identifiants: None };
         let rapport = Rapport { deplaces: 3, correspondances: Some((9, vec![(4, 21), (5, 22)])), ..Default::default() };
-        let a = Annulation::apres(1, "INBOX", &cible, &[4, 5, 6], vec!["a@x".into(), "b@x".into(), String::new()], &rapport);
+        let a = Annulation::apres(
+            1,
+            "INBOX",
+            &cible,
+            &[4, 5, 6],
+            vec!["a@x".into(), "b@x".into(), String::new()],
+            &rapport,
+        );
         assert_eq!(a.reperes, vec![(21, "a@x".to_string()), (22, "b@x".to_string()), (0, String::new())]);
         assert_eq!((a.compte, a.chemin.as_str(), a.origine_compte, a.origine.as_str()), (1, "Trash", 1, "INBOX"));
         // 22 a quitté la corbeille, mais une copie de b@x y est, sous 30 — et
@@ -10993,7 +11536,11 @@ mod tests {
         let (mut client, journal) = session(
             DOVECOT,
             vec![
-                echange("SELECT \"Trash\"", "* 3 EXISTS\r\n* OK [UIDVALIDITY 9] v\r\n* OK [UIDNEXT 31] n\r\n", "OK fait"),
+                echange(
+                    "SELECT \"Trash\"",
+                    "* 3 EXISTS\r\n* OK [UIDVALIDITY 9] v\r\n* OK [UIDNEXT 31] n\r\n",
+                    "OK fait",
+                ),
                 echange("UID SEARCH UID 21:22", "* SEARCH 21\r\n", "OK"),
                 echange("UID SEARCH HEADER Message-ID \"b@x\"", "* SEARCH 3 30\r\n", "OK"),
             ],
@@ -11014,8 +11561,30 @@ mod tests {
     }
 
     #[test]
+    fn annulation_ne_cherche_pas_un_message_id_piege() {
+        use crate::simule::{echange, session, DOVECOT};
+        // Un Message-ID porteur d'un retour à la ligne, lu dans un message
+        // reçu, ne part pas au serveur : son message compte parmi les
+        // introuvables, les autres reviennent.
+        let cible = Cible { compte: 1, chemin: "Trash".into(), identifiants: None };
+        let rapport = Rapport { deplaces: 2, ..Default::default() };
+        let ids = vec!["a@x".to_string(), "b@x>\r\nm9 DELETE INBOX".to_string()];
+        let a = Annulation::apres(1, "INBOX", &cible, &[4, 5], ids, &rapport);
+        let (mut client, journal) = session(
+            DOVECOT,
+            vec![
+                echange("SELECT \"Trash\"", "* 2 EXISTS\r\n* OK [UIDVALIDITY 10] v\r\n", "OK fait"),
+                echange("UID SEARCH HEADER Message-ID \"a@x\"", "* SEARCH 2\r\n", "OK"),
+            ],
+        );
+        assert_eq!(retrouver(&mut client, &a).unwrap(), (vec![2], 1));
+        assert_eq!(journal.lock().unwrap().len(), 2);
+    }
+
+    #[test]
     fn brouillon_purge_dans_son_seul_compte() {
-        let r: Redaction = serde_json::from_str(r#"{"brouillonUid":7,"brouillonChemin":"Drafts","brouillonCompte":1}"#).unwrap();
+        let r: Redaction =
+            serde_json::from_str(r#"{"brouillonUid":7,"brouillonChemin":"Drafts","brouillonCompte":1}"#).unwrap();
         assert_eq!(r.brouillon_compte, 1);
         assert!(brouillon_du_compte(&r, 1));
         assert!(!brouillon_du_compte(&r, 2), "« De » changé : rien n'est purgé dans l'autre compte");
@@ -11030,7 +11599,10 @@ mod tests {
         assert_eq!(a.len(), 16);
         assert_eq!(a, poste_differe("/home/a/profil/index.sqlite"));
         assert_ne!(a, poste_differe("D:\\MMail\\gmartin\\index.sqlite"), "deux profils d'un même poste diffèrent");
-        assert_eq!(champ_differe(b"X-MMail-Poste-Differe: abc\r\nMessage-ID: <x@y>\r\n", "message-id").as_deref(), Some("<x@y>"));
+        assert_eq!(
+            champ_differe(b"X-MMail-Poste-Differe: abc\r\nMessage-ID: <x@y>\r\n", "message-id").as_deref(),
+            Some("<x@y>")
+        );
     }
 
     fn ligne(uid: u32, h: i64, lu: bool) -> MessageLocal {
@@ -11046,15 +11618,13 @@ mod tests {
         let avant = vec![ligne(4, 40, false), ligne(3, 30, false), ligne(2, 20, true), ligne(1, 10, false)];
         let e_avant = empreintes(&avant);
         // Rien n'a changé : trois listes vides.
-        assert_eq!(
-            changements(&e_avant, &avant, &e_avant).unwrap(),
-            r#"{"retires":[],"ajoutes":[],"modifies":[]}"#
-        );
+        assert_eq!(changements(&e_avant, &avant, &e_avant).unwrap(), r#"{"retires":[],"ajoutes":[],"modifies":[]}"#);
         // 5 arrive, 2 part, 3 est lu, 1 change de date (déplacé puis revenu).
         let apres = vec![ligne(5, 50, false), ligne(4, 40, false), ligne(3, 30, true), ligne(1, 15, false)];
         let json = changements(&e_avant, &apres, &empreintes(&apres)).unwrap();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-        let uids = |cle: &str| v[cle].as_array().unwrap().iter().map(|m| m["uid"].as_u64().unwrap()).collect::<Vec<_>>();
+        let uids =
+            |cle: &str| v[cle].as_array().unwrap().iter().map(|m| m["uid"].as_u64().unwrap()).collect::<Vec<_>>();
         assert_eq!(uids("retires"), vec![2, 1]);
         assert_eq!(uids("ajoutes"), vec![5, 1]);
         assert_eq!(uids("modifies"), vec![3]);
@@ -11109,7 +11679,13 @@ mod tests {
 
     #[test]
     fn signaux_d_idle() {
-        for ligne in ["* 12 EXISTS", "* 3 EXPUNGE", "* VANISHED 7:9", "* 2 FETCH (UID 8 FLAGS (\\Seen) MODSEQ (4))", "* 5 exists"] {
+        for ligne in [
+            "* 12 EXISTS",
+            "* 3 EXPUNGE",
+            "* VANISHED 7:9",
+            "* 2 FETCH (UID 8 FLAGS (\\Seen) MODSEQ (4))",
+            "* 5 exists",
+        ] {
             assert!(signale_un_changement(ligne), "{ligne}");
         }
         for ligne in ["* OK Still here", "* 1 RECENT", "+ idling", "m0004 OK Idle completed"] {
@@ -11157,7 +11733,7 @@ mod tests {
             selectionnable,
             ..Default::default()
         };
-        let dossiers = vec![
+        let dossiers = [
             d("INBOX", "", 3, true),
             d("INBOX/clients", "", 2, true),
             d("INBOX/clients/2026", "", 1, true),
@@ -11262,10 +11838,26 @@ mod tests {
             replie,
             ..Default::default()
         };
-        let liste = [d("INBOX", false), d("Clients", true), d("Clients/A", false), d("Clients/A/x", false),
-                     d("ClientsB", false), d("Archives", false), d("Archives/2025", false)];
+        let liste = [
+            d("INBOX", false),
+            d("Clients", true),
+            d("Clients/A", false),
+            d("Clients/A/x", false),
+            d("ClientsB", false),
+            d("Archives", false),
+            d("Archives/2025", false),
+        ];
         let vus: Vec<(&str, bool)> = arbre_visible(&liste).into_iter().map(|(d, e)| (d.chemin.as_str(), e)).collect();
-        assert_eq!(vus, vec![("INBOX", false), ("Clients", true), ("ClientsB", false), ("Archives", true), ("Archives/2025", false)]);
+        assert_eq!(
+            vus,
+            vec![
+                ("INBOX", false),
+                ("Clients", true),
+                ("ClientsB", false),
+                ("Archives", true),
+                ("Archives/2025", false)
+            ]
+        );
     }
 
     #[test]
@@ -11276,8 +11868,13 @@ mod tests {
             masque,
             ..Default::default()
         };
-        let liste = vec![d("INBOX", false), d("Archives", true), d("Archives/2025", false),
-                         d("Archives/2025/Mars", false), d("ArchivesB", false)];
+        let liste = vec![
+            d("INBOX", false),
+            d("Archives", true),
+            d("Archives/2025", false),
+            d("Archives/2025/Mars", false),
+            d("ArchivesB", false),
+        ];
         let restants: Vec<String> = sans_masques(liste).into_iter().map(|d| d.chemin).collect();
         assert_eq!(restants, vec!["INBOX", "ArchivesB"]);
     }
@@ -11294,21 +11891,45 @@ mod tests {
             replie,
             ..Default::default()
         };
-        let liste = [d("INBOX", false), d("Sent", false), d("Eléments infectés", false), d("INBOX/Banque", false),
-                     d("INBOX/FRP2I", false), d("INBOX/clients", false), d("INBOX/fournisseurs", false),
-                     d("INBOX/fournisseurs/3CX", false), d("INBOX/fournisseurs/Althus", false), d("Spambox", false)];
-        let ordre = |l: &[DossierLocal]| -> Vec<String> { arbre_visible(l).into_iter().map(|(d, _)| d.chemin.clone()).collect() };
+        let liste = [
+            d("INBOX", false),
+            d("Sent", false),
+            d("Eléments infectés", false),
+            d("INBOX/Banque", false),
+            d("INBOX/FRP2I", false),
+            d("INBOX/clients", false),
+            d("INBOX/fournisseurs", false),
+            d("INBOX/fournisseurs/3CX", false),
+            d("INBOX/fournisseurs/Althus", false),
+            d("Spambox", false),
+        ];
+        let ordre = |l: &[DossierLocal]| -> Vec<String> {
+            arbre_visible(l).into_iter().map(|(d, _)| d.chemin.clone()).collect()
+        };
         assert_eq!(
             ordre(&liste),
-            vec!["INBOX", "INBOX/Banque", "INBOX/clients", "INBOX/fournisseurs", "INBOX/fournisseurs/3CX",
-                 "INBOX/fournisseurs/Althus", "INBOX/FRP2I", "Sent", "Eléments infectés", "Spambox"]
+            vec![
+                "INBOX",
+                "INBOX/Banque",
+                "INBOX/clients",
+                "INBOX/fournisseurs",
+                "INBOX/fournisseurs/3CX",
+                "INBOX/fournisseurs/Althus",
+                "INBOX/FRP2I",
+                "Sent",
+                "Eléments infectés",
+                "Spambox"
+            ]
         );
         // Replier « fournisseurs » cache ses sous-dossiers, rien d'autre.
         let mut repliee = liste.clone();
         repliee[6].replie = true;
         assert_eq!(
             ordre(&repliee),
-            vec!["INBOX", "INBOX/Banque", "INBOX/clients", "INBOX/fournisseurs", "INBOX/FRP2I", "Sent", "Eléments infectés", "Spambox"]
+            vec![
+                "INBOX", "INBOX/Banque", "INBOX/clients", "INBOX/fournisseurs", "INBOX/FRP2I", "Sent",
+                "Eléments infectés", "Spambox"
+            ]
         );
         // Replier la boîte de réception cache tout ce qu'elle contient.
         let mut inbox = liste.clone();
@@ -11366,7 +11987,16 @@ mod tests {
 
         // Et la purge reste aux seuls rôles annoncés, ou aux noms exacts
         // quand aucun ne l'est : la reconnaissance par le nom n'y change rien.
-        assert_eq!(dossiers_a_vider(&ovh), vec!["INBOX.Éléments supprimés", "INBOX.INBOX.Junk", "INBOX.INBOX.Trash", "INBOX.Courrier indésirable", "INBOX.Trash"]);
+        assert_eq!(
+            dossiers_a_vider(&ovh),
+            vec![
+                "INBOX.Éléments supprimés",
+                "INBOX.INBOX.Junk",
+                "INBOX.INBOX.Trash",
+                "INBOX.Courrier indésirable",
+                "INBOX.Trash"
+            ]
+        );
     }
 
     #[test]
@@ -11412,16 +12042,21 @@ mod tests {
             separateur: "/".into(),
             role: String::new(),
         };
-        let json = json_trouves(&[t.clone()], &HashMap::new());
-        assert!(json.contains(r#""proprietaire":"","rolePartage":"","segments":["INBOX","Clients"],"role":""}]"#), "{json}");
+        let json = json_trouves(std::slice::from_ref(&t), &HashMap::new());
+        assert!(
+            json.contains(r#""proprietaire":"","rolePartage":"","segments":["INBOX","Clients"],"role":""}]"#),
+            "{json}"
+        );
         // Dans une boîte partagée (0.6.25) : son adresse, et le rôle lu au nom.
-        let partagee = crate::magasin::Trouve {
-            chemin: "Shared/admin@x.fr/INBOX".into(),
-            nom_dossier: "INBOX".into(),
-            ..t
-        };
+        let partagee =
+            crate::magasin::Trouve { chemin: "Shared/admin@x.fr/INBOX".into(), nom_dossier: "INBOX".into(), ..t };
         let json = json_trouves(&[partagee], &HashMap::from([(2, vec!["admin@x.fr".to_string()])]));
-        assert!(json.contains(r#""proprietaire":"admin@x.fr","rolePartage":"Inbox","segments":["Shared","admin@x.fr","INBOX"]"#), "{json}");
+        assert!(
+            json.contains(
+                r#""proprietaire":"admin@x.fr","rolePartage":"Inbox","segments":["Shared","admin@x.fr","INBOX"]"#
+            ),
+            "{json}"
+        );
     }
 
     #[test]
@@ -11435,12 +12070,22 @@ mod tests {
             selectionnable: true,
             ..Default::default()
         };
-        let json = json_dossier("favori", &d("Shared/administratif@exemple.fr/INBOX"), "s@t.fr", 0, false, 0, &partagees);
+        let json =
+            json_dossier("favori", &d("Shared/administratif@exemple.fr/INBOX"), "s@t.fr", 0, false, 0, &partagees);
         assert!(json.contains(r#""proprietaire":"administratif@exemple.fr","rolePartage":"Inbox""#), "{json}");
-        let json = json_dossier("dossier", &d("Shared/administratif@exemple.fr/Sent"), "s@t.fr", 2, false, 0, &partagees);
+        let json =
+            json_dossier("dossier", &d("Shared/administratif@exemple.fr/Sent"), "s@t.fr", 2, false, 0, &partagees);
         assert!(json.contains(r#""rolePartage":"Sent""#), "{json}");
         // Plus bas que le premier niveau, ou hors des boîtes partagées : aucun rôle.
-        let json = json_dossier("dossier", &d("Shared/administratif@exemple.fr/INBOX/Trash"), "s@t.fr", 3, false, 0, &partagees);
+        let json = json_dossier(
+            "dossier",
+            &d("Shared/administratif@exemple.fr/INBOX/Trash"),
+            "s@t.fr",
+            3,
+            false,
+            0,
+            &partagees,
+        );
         assert!(json.contains(r#""proprietaire":"administratif@exemple.fr","rolePartage":"""#), "{json}");
         let json = json_dossier("dossier", &d("Trash"), "s@t.fr", 0, false, 0, &partagees);
         assert!(json.contains(r#""proprietaire":"","rolePartage":"""#), "{json}");
@@ -11458,7 +12103,10 @@ mod tests {
         // L'attribut prime ; puis « Junk », sur lequel Mailcow apprend ; puis un nom usuel.
         assert_eq!(dossier_indesirables(&[d("Spambox", ""), d("Junk", "Junk")]).as_deref(), Some("Junk"));
         assert_eq!(dossier_indesirables(&[d("Spambox", ""), d("Junk", "")]).as_deref(), Some("Junk"));
-        assert_eq!(dossier_indesirables(&[d("INBOX", ""), d("Courrier indésirable", "")]).as_deref(), Some("Courrier indésirable"));
+        assert_eq!(
+            dossier_indesirables(&[d("INBOX", ""), d("Courrier indésirable", "")]).as_deref(),
+            Some("Courrier indésirable")
+        );
         assert_eq!(dossier_indesirables(&[d("INBOX", ""), d("Trash", "Trash")]), None);
     }
 
@@ -11497,7 +12145,11 @@ mod tests {
         assert_eq!(chemins("INBOX/Clients"), vec!["INBOX", "INBOX/Clients", "Sent", "Shared"]);
         assert_eq!(
             chemins("Shared/contact@exemple.fr/INBOX"),
-            vec!["Shared/contact@exemple.fr", "Shared/contact@exemple.fr/INBOX", "Shared/contact@exemple.fr/INBOX/Livraisons"]
+            vec![
+                "Shared/contact@exemple.fr",
+                "Shared/contact@exemple.fr/INBOX",
+                "Shared/contact@exemple.fr/INBOX/Livraisons"
+            ]
         );
         assert_eq!(chemins("Shared/commande@exemple.fr/INBOX"), vec!["Shared/commande@exemple.fr/INBOX"]);
         // Dossier inconnu : la boîte personnelle.
@@ -11521,7 +12173,10 @@ mod tests {
         // Rôles annoncés (SPECIAL-USE).
         let a = magasin.compte("a@exemple.fr", "h", 993, "a@exemple.fr").unwrap();
         magasin
-            .poser_dossiers(a, &[d("INBOX", &[]), d("Drafts", &["\\Drafts"]), d("Sent", &["\\Sent"]), d("Brouillons", &[])])
+            .poser_dossiers(
+                a,
+                &[d("INBOX", &[]), d("Drafts", &["\\Drafts"]), d("Sent", &["\\Sent"]), d("Brouillons", &[])],
+            )
             .unwrap();
         assert_eq!(reprise(a, "Drafts"), (true, "Drafts".to_string()));
         assert_eq!(reprise(a, "INBOX"), (false, String::new()));
@@ -11578,7 +12233,8 @@ mod tests {
         let b = magasin.compte("b@exemple.fr", "h", 993, "b@exemple.fr").unwrap();
         let differe = crate::protocole::encoder_utf7(DOSSIER_DIFFERE);
         let envoyes = crate::protocole::encoder_utf7("Éléments envoyés");
-        let dossiers_b = [d("INBOX", &[]), d("Brouillons", &[]), d(&envoyes, &[]), d(&differe, &[]), d("Corbeille", &[])];
+        let dossiers_b =
+            [d("INBOX", &[]), d("Brouillons", &[]), d(&envoyes, &[]), d(&differe, &[]), d("Corbeille", &[])];
         magasin.poser_dossiers(b, &dossiers_b).unwrap();
         // Chemins en UTF-7 modifié : « &AMk-l&AOk-ments… » avant « Brouillons ».
         assert_eq!(envois(b), [envoyes, "Brouillons".to_string()]);
@@ -11595,7 +12251,9 @@ mod tests {
             Content-Type: text/html; charset=utf-8\r\n\r\n<p>1 rue de l'Exemple 12345 VILLE</p>\r\n";
         let texte: &[u8] = b"From: a@exemple.fr\r\nSubject: x\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n\
             Voir https://www.exemple.fr/\r\n";
-        let lu = |octets: &[u8], reprise: bool| rendre_si_actuel(0, octets, false, false, 1, &atelier, false, reprise).unwrap();
+        let lu = |octets: &[u8], reprise: bool| {
+            rendre_si_actuel(0, octets, false, false, 1, &atelier, false, reprise).unwrap()
+        };
         // Message reçu : l'adresse postale mène à la carte.
         assert!(lu(html, false).texte.contains("openstreetmap"));
         // Brouillon : du texte, comme à la reprise.
@@ -11675,7 +12333,11 @@ mod tests {
                     "OK [READ-WRITE] fait",
                 ),
                 echange("LIST \"\" \"*\"", "* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n", "OK fait"),
-                echange("STATUS \"INBOX\" (MESSAGES UNSEEN)", "* STATUS \"INBOX\" (MESSAGES 0 UNSEEN 0)\r\n", "OK fait"),
+                echange(
+                    "STATUS \"INBOX\" (MESSAGES UNSEEN)",
+                    "* STATUS \"INBOX\" (MESSAGES 0 UNSEEN 0)\r\n",
+                    "OK fait",
+                ),
                 echange("LOGOUT", "* BYE\r\n", "OK fait"),
             ],
         );
@@ -11782,7 +12444,8 @@ mod tests {
         );
         assert!(issues.try_recv().is_err(), "une seule annonce");
         let journal = journal.lock().unwrap();
-        let attendues = ["APPEND \"Drafts\" (\\Draft \\Seen) {", "SELECT \"Drafts\"", "UID STORE 11 ", "UID EXPUNGE 11"];
+        let attendues =
+            ["APPEND \"Drafts\" (\\Draft \\Seen) {", "SELECT \"Drafts\"", "UID STORE 11 ", "UID EXPUNGE 11"];
         assert_eq!(journal.len(), attendues.len(), "rien après la coupure : {journal:?}");
         for (recue, attendue) in journal.iter().zip(attendues) {
             assert!(recue.starts_with(attendue), "« {recue} », attendue « {attendue}… »");
@@ -11856,7 +12519,8 @@ mod tests {
     #[test]
     fn dossier_lent_apres_les_autres() {
         use crate::simule::{echange, lente, session, DOVECOT};
-        let (s1, j1) = session(DOVECOT, vec![examen("INBOX"), lente("UID SEARCH", &[(usize::MAX, "* SEARCH 2\r\n")], "OK")]);
+        let (s1, j1) =
+            session(DOVECOT, vec![examen("INBOX"), lente("UID SEARCH", &[(usize::MAX, "* SEARCH 2\r\n")], "OK")]);
         let (s2, j2) = session(
             DOVECOT,
             vec![
@@ -11951,7 +12615,8 @@ mod tests {
     #[test]
     fn dossier_sans_reponse_rendu_avec_son_motif() {
         use crate::simule::{echange, lente, session, DOVECOT};
-        let (s, _) = session(DOVECOT, vec![examen("INBOX"), lente("UID SEARCH", &[(usize::MAX, "* SEARCH 2\r\n")], "OK")]);
+        let (s, _) =
+            session(DOVECOT, vec![examen("INBOX"), lente("UID SEARCH", &[(usize::MAX, "* SEARCH 2\r\n")], "OK")]);
         let (issues, _) = issues_de(&recherche(&["INBOX"], false, 30, 40), vec![s]);
         assert_eq!(issues, ["INBOX [] : pas de réponse du serveur en 0 s"]);
         let (s, _) = session(
@@ -12072,8 +12737,12 @@ mod tests {
             Ok(cibles.iter().filter_map(|(c, _)| self.connus.get(c).map(|i| (c.clone(), i.clone()))).collect())
         }
 
-        fn chercher(&mut self, dossier: Option<&str>, requete: &str, limite: usize)
-            -> Result<Vec<crate::microsoft::TrouveGraph>, String> {
+        fn chercher(
+            &mut self,
+            dossier: Option<&str>,
+            requete: &str,
+            limite: usize,
+        ) -> Result<Vec<crate::microsoft::TrouveGraph>, String> {
             self.appels.push(format!("chercher {} {requete} {limite}", dossier.unwrap_or("partout")));
             self.trouves.clone()
         }
@@ -12085,7 +12754,11 @@ mod tests {
         let m = Magasin::en_memoire().unwrap();
         let compte = m.compte("a@exemple.fr", "outlook.office365.com", 993, "a@exemple.fr").unwrap();
         assert_eq!(compte, 1, "le compte des recherches d'essai");
-        let d = |chemin: &str| crate::protocole::Dossier { chemin: chemin.into(), separateur: "/".into(), attributs: Vec::new() };
+        let d = |chemin: &str| crate::protocole::Dossier {
+            chemin: chemin.into(),
+            separateur: "/".into(),
+            attributs: Vec::new(),
+        };
         m.poser_dossiers(compte, &[d("INBOX"), d("Archives"), d("Shared/partage@exemple.fr/INBOX")]).unwrap();
         m.poser_partagees(compte, &["partage@exemple.fr".to_string()]).unwrap();
         let recu = |uid, mid: &str| MessageLocal { uid, message_id: mid.into(), ..Default::default() };
@@ -12140,7 +12813,10 @@ mod tests {
             attributs: attributs.iter().map(|a| a.to_string()).collect(),
         };
         magasin
-            .poser_dossiers(compte, &[d("INBOX", &[]), d("Archives", &[]), d("Sent", &["\\Sent"]), d("Drafts", &["\\Drafts"])])
+            .poser_dossiers(
+                compte,
+                &[d("INBOX", &[]), d("Archives", &[]), d("Sent", &["\\Sent"]), d("Drafts", &["\\Drafts"])],
+            )
             .unwrap();
         let recu = |uid, mid: &str| MessageLocal { uid, message_id: mid.into(), ..Default::default() };
         magasin.poser_messages(magasin.dossier_id(compte, "INBOX").unwrap(), &[recu(3, "a@x")]).unwrap();
@@ -12148,7 +12824,12 @@ mod tests {
         let connus = [("INBOX", "I"), ("Archives", "A"), ("Sent", "S"), ("Drafts", "D")];
         let trouves = [("a@x", "I"), ("s@x", "S")];
         let chemins = ["INBOX", "Archives", "Sent", "Drafts"];
-        let attendues = ["INBOX [3] reste 3 : fini", "Archives [] reste 2 : fini", "Sent [4] reste 1 : fini", "Drafts [] reste 0 : fini"];
+        let attendues = [
+            "INBOX [3] reste 3 : fini",
+            "Archives [] reste 2 : fini",
+            "Sent [4] reste 1 : fini",
+            "Drafts [] reste 0 : fini",
+        ];
         let mut g = FauxGraph::nouveau(&connus, &trouves);
         let r = Recherche { champs: Champs::ObjetExpediteur, ..recherche(&chemins, true, 30, 5_000) };
         let (issues, ouvertes) = issues_avec(&r, Some(&mut g), &magasin, vec![]);
@@ -12165,7 +12846,10 @@ mod tests {
         let mut g = FauxGraph::nouveau(&connus, &trouves);
         let (issues, _) = issues_avec(&recherche(&chemins, true, 30, 5_000), Some(&mut g), &magasin, vec![]);
         assert_eq!(issues, attendues);
-        assert_eq!(g.appels, ["dossiers INBOX,Archives,Sent,Drafts", "chercher partout (devis OR attachment:devis) 500"]);
+        assert_eq!(
+            g.appels,
+            ["dossiers INBOX,Archives,Sent,Drafts", "chercher partout (devis OR attachment:devis) 500"]
+        );
     }
 
     /// Un message trouvé par Graph que l'index n'a pas : retrouvé sur le
@@ -12256,16 +12940,22 @@ mod tests {
         };
         let mut panne = FauxGraph::nouveau(&[("INBOX", "I")], &[]);
         panne.trouves = Err("HTTP 503".into());
-        let (issues, _) = issues_avec(&recherche(&["INBOX"], false, 30, 5_000), Some(&mut panne), &magasin, vec![imap()]);
+        let (issues, _) =
+            issues_avec(&recherche(&["INBOX"], false, 30, 5_000), Some(&mut panne), &magasin, vec![imap()]);
         assert_eq!(issues, ["INBOX [5] : fini"]);
         assert_eq!(panne.appels.len(), 2);
         let mut inconnu = FauxGraph::nouveau(&[], &[("a@x", "I")]);
-        let (issues, _) = issues_avec(&recherche(&["INBOX"], false, 30, 5_000), Some(&mut inconnu), &magasin, vec![imap()]);
+        let (issues, _) =
+            issues_avec(&recherche(&["INBOX"], false, 30, 5_000), Some(&mut inconnu), &magasin, vec![imap()]);
         assert_eq!(issues, ["INBOX [5] : fini"]);
         assert_eq!(inconnu.appels, ["dossiers INBOX"], "rien cherché par Graph");
         let (s, _) = session(
             DOVECOT,
-            vec![examen("INBOX"), echange("UID SEARCH UNSEEN", "* SEARCH 6\r\n", "OK"), echange("LOGOUT", "* BYE\r\n", "OK")],
+            vec![
+                examen("INBOX"),
+                echange("UID SEARCH UNSEEN", "* SEARCH 6\r\n", "OK"),
+                echange("LOGOUT", "* BYE\r\n", "OK"),
+            ],
         );
         let mut g = FauxGraph::nouveau(&[("INBOX", "I")], &[("a@x", "I")]);
         let r = Recherche { champs: Champs::NonLus, ..recherche(&["INBOX"], false, 30, 5_000) };
@@ -12304,7 +12994,8 @@ Content-Disposition: attachment; filename=\"releve.xlsx\"\r\nContent-Transfer-En
         assert_eq!(std::fs::read(&premiere).unwrap(), b"PK\x03\x04\x14");
         // Rouverte intacte : la même copie.
         assert_eq!(ecrire_piece_de(brut, indice, None, &travail, true).unwrap(), premiere);
-        let jointe = ecrire_piece_de(brut, indice, None, &dossier_travail_piece(&index, 1, 7, indice, true), false).unwrap();
+        let jointe =
+            ecrire_piece_de(brut, indice, None, &dossier_travail_piece(&index, 1, 7, indice, true), false).unwrap();
         assert!(!std::fs::metadata(&jointe).unwrap().permissions().readonly());
         // Le tableur passe outre la lecture seule et enregistre la copie ;
         // rouverte, la pièce prend un dossier neuf.

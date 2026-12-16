@@ -113,9 +113,8 @@ impl Garde {
     /// Dossier d'une rédaction ; l'identifiant vient de la fenêtre de
     /// rédaction, il ne doit désigner rien d'autre qu'un sous-dossier.
     fn dossier(&self, id: &str) -> Result<PathBuf, String> {
-        let valide = !id.is_empty()
-            && id.len() <= 64
-            && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        let valide =
+            !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
         if valide {
             Ok(self.racine.join(id))
         } else {
@@ -143,7 +142,9 @@ mod tests {
         assert!(garde.lister().is_empty());
         garde.garder("r-1", r#"{"compte":2,"contenu":{"objet":"Devis","pieces":[]}}"#, &racine.join("tmp")).unwrap();
         // Une seconde écriture remplace la première.
-        garde.garder("r-1", r#"{"compte":2,"contenu":{"objet":"Devis signé","pieces":[]}}"#, &racine.join("tmp")).unwrap();
+        garde
+            .garder("r-1", r#"{"compte":2,"contenu":{"objet":"Devis signé","pieces":[]}}"#, &racine.join("tmp"))
+            .unwrap();
         let liste = garde.lister();
         assert_eq!(liste.len(), 1);
         assert_eq!(liste[0]["id"], "r-1");

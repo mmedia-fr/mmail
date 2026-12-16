@@ -73,7 +73,8 @@ fn synchroniser_par(t: &mut Transport, magasin: &Magasin, compte: i64, jeton: &s
         dossiers.push((format!("{PREFIXE}{id}"), nom));
     }
     // Lecture seule : l'écriture par Graph n'est pas encore là.
-    let descriptions: Vec<(String, String, bool)> = dossiers.iter().map(|(a, n)| (a.clone(), n.clone(), false)).collect();
+    let descriptions: Vec<(String, String, bool)> =
+        dossiers.iter().map(|(a, n)| (a.clone(), n.clone(), false)).collect();
     let mut bilan = Bilan { carnets: dossiers.len(), ..Bilan::default() };
     bilan.change |= magasin.poser_carnets(compte, &descriptions).map_err(|e| e.to_string())?;
     let locaux = magasin.carnets(compte).map_err(|e| e.to_string())?;
@@ -120,7 +121,13 @@ fn lister(t: &mut Transport, jeton: &str, depart: String) -> Result<Vec<Value>, 
     Ok(sortie)
 }
 
-fn synchroniser_dossier(t: &mut Transport, magasin: &Magasin, carnet: i64, adresse: &str, jeton: &str) -> Result<(usize, usize), String> {
+fn synchroniser_dossier(
+    t: &mut Transport,
+    magasin: &Magasin,
+    carnet: i64,
+    adresse: &str,
+    jeton: &str,
+) -> Result<(usize, usize), String> {
     let legere = lister(t, jeton, liste(adresse, "id,changeKey")).map_err(|e| e.to_string())?;
     let distants: HashMap<String, String> = legere
         .iter()
@@ -180,13 +187,20 @@ pub fn vcard_de(c: &Value) -> String {
     let (prenom, nom, autre, civilite) = (texte("givenName"), texte("surname"), texte("middleName"), texte("title"));
     let mut affiche = texte("displayName");
     if affiche.is_empty() {
-        affiche = [prenom.as_str(), nom.as_str()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ");
+        affiche =
+            [prenom.as_str(), nom.as_str()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ");
     }
     if !affiche.is_empty() {
         lignes.push(format!("FN:{}", echapper(&affiche)));
     }
     if !(prenom.is_empty() && nom.is_empty() && autre.is_empty()) {
-        lignes.push(format!("N:{};{};{};{};", echapper(&nom), echapper(&prenom), echapper(&autre), echapper(&civilite)));
+        lignes.push(format!(
+            "N:{};{};{};{};",
+            echapper(&nom),
+            echapper(&prenom),
+            echapper(&autre),
+            echapper(&civilite)
+        ));
     }
     let (societe, service) = (texte("companyName"), texte("department"));
     if !societe.is_empty() || !service.is_empty() {
@@ -295,7 +309,8 @@ mod tests {
                 return Ok(json(200, serde_json::json!({ "value": v })));
             }
             if let Some(id) = chemin.strip_prefix("/contacts/") {
-                let trouve = self.contacts.values().flatten().find(|c| encoder(c["id"].as_str().unwrap()) == id).cloned();
+                let trouve =
+                    self.contacts.values().flatten().find(|c| encoder(c["id"].as_str().unwrap()) == id).cloned();
                 return Ok(match trouve {
                     Some(c) => json(200, c),
                     None => json(404, serde_json::json!({"error": {"code": "ErrorItemNotFound", "message": ""}})),
@@ -331,7 +346,10 @@ mod tests {
             magasin.carnets_locaux().unwrap().into_iter().map(|c| (c.adresse, c.nom, c.ecriture)).collect();
         assert_eq!(
             carnets,
-            vec![("graph:contacts".into(), "Contacts".into(), false), ("graph:DOS/1=".into(), "Fournisseurs".into(), false)]
+            vec![
+                ("graph:contacts".into(), "Contacts".into(), false),
+                ("graph:DOS/1=".into(), "Fournisseurs".into(), false)
+            ]
         );
         // Rien de changé : les listes légères seules.
         faux.journal.borrow_mut().clear();

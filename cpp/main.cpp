@@ -669,6 +669,20 @@ int main(int argc, char* argv[])
       delaiCapture = arguments.at(++i).toInt();
   }
 
+  // Mise à jour acceptée et téléchargée qu'une fermeture précédente n'a pas
+  // pu installer (session fermée, serveur redémarré, arrêt forcé) : installée
+  // maintenant, avant tout travail, et MMail se rouvre à jour (cf.
+  // Installeur::reprendre). Pas pour une rédaction demandée par un autre
+  // logiciel, qui se perdrait, ni pour un contrôle, une capture ou un scénario
+  // d'essai (MMAIL_SCENARIO : le paquet qu'un essai précédent a laissé ne
+  // s'installe pas sous l'essai suivant) ; ni sur un parc dont
+  // l'administrateur déploie lui-même les mises à jour (« AvisVersion » à 0).
+  if (!smoke && capture.isEmpty() && redigerFichier.isEmpty() && mailto.isEmpty() &&
+      qEnvironmentVariableIsEmpty("MMAIL_SCENARIO") &&
+      reglageMachine("MMAIL_AVIS_VERSION", QStringLiteral("AvisVersion")) != QStringLiteral("0") &&
+      Installeur::reprendre())
+    return 0;
+
   // Coffre des mots de passe, natif : exposé à QML comme un type à part, hors du
   // module Rust.
   qmlRegisterType<Coffre>("fr.mmedia.mmail.natif", 1, 0, "Coffre");
@@ -704,10 +718,19 @@ int main(int argc, char* argv[])
   // de sa propre initiative.
   engine.rootContext()->setContextProperty(QStringLiteral("modeControle"), smoke);
   // Avis de nouvelle version : coupé pour la machine (« AvisVersion » à 0) sur
-  // un parc dont l'administrateur déploie lui-même les mises à jour.
+  // un parc dont l'administrateur déploie lui-même les mises à jour, ou par
+  // l'installation pour tous les utilisateurs, case décochée (0.8.0).
   engine.rootContext()->setContextProperty(
     QStringLiteral("avisVersion"),
     reglageMachine("MMAIL_AVIS_VERSION", QStringLiteral("AvisVersion")) != QStringLiteral("0"));
+  // Sauvegarde automatique de la configuration chez M-Media (0.8.0) : coupée
+  // pour la machine (« SauvegardeAutomatique » à 0) par son administrateur,
+  // ou par l'installation pour tous les utilisateurs, case décochée. La
+  // sauvegarde et la restauration demandées par le menu restent possibles
+  // (cf. core/qml/ConnexionsAutomatiques.qml).
+  engine.rootContext()->setContextProperty(
+    QStringLiteral("sauvegardeAutomatiquePoste"),
+    reglageMachine("MMAIL_SAUVEGARDE_AUTOMATIQUE", QStringLiteral("SauvegardeAutomatique")) != QStringLiteral("0"));
   // Version de Qt réellement chargée, pour « À propos » : elle diffère d'une
   // cible à l'autre, et c'est la première chose à demander sur un défaut
   // d'affichage.

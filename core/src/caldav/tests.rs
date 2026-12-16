@@ -115,7 +115,10 @@ fn reponse(adresse: &str, statut: u16, corps: String) -> Resultat<Reponse> {
 }
 
 fn multistatus(reponses: &[String]) -> String {
-    format!(r#"<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:A="http://calendarserver.org/ns/">{}</D:multistatus>"#, reponses.concat())
+    format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:A="http://calendarserver.org/ns/">{}</D:multistatus>"#,
+        reponses.concat()
+    )
 }
 
 fn propriete(href: &str, prop: &str) -> String {
@@ -133,7 +136,11 @@ impl Faux {
 
     fn poser(&self, agenda: &str, nom: &str, objet: &str, etag: &str, ical: &str) {
         let mut agendas = self.agendas.borrow_mut();
-        let a = agendas.entry(format!("{AGENDAS}{agenda}/")).or_insert_with(|| FauxAgenda { nom: nom.into(), ctag: 0, objets: BTreeMap::new() });
+        let a = agendas.entry(format!("{AGENDAS}{agenda}/")).or_insert_with(|| FauxAgenda {
+            nom: nom.into(),
+            ctag: 0,
+            objets: BTreeMap::new(),
+        });
         a.ctag += 1;
         a.objets.insert(format!("{AGENDAS}{agenda}/{objet}.ics"), (etag.into(), ical.into()));
     }
@@ -164,19 +171,29 @@ impl Dav for Faux {
         if profondeur == "0" && agendas.values().any(|a| a.objets.contains_key(&chemin)) {
             // ETag d'un objet seul, relu avant un retrait.
             let (etag, _) = agendas.values().find_map(|a| a.objets.get(&chemin)).unwrap();
-            return reponse(url, 207, multistatus(&[propriete(&chemin, &format!("<D:getetag>{}</D:getetag>", xml(etag)))]));
+            return reponse(
+                url,
+                207,
+                multistatus(&[propriete(&chemin, &format!("<D:getetag>{}</D:getetag>", xml(etag)))]),
+            );
         }
         match (methode, chemin.as_str(), profondeur) {
             // Redirigé vers /dav/ : l'adresse rendue est celle d'arrivée.
             ("PROPFIND", "/.well-known/caldav", "0") => reponse(
                 &format!("{ORIGINE}/dav/"),
                 207,
-                multistatus(&[propriete("/dav/", "<D:current-user-principal><D:href>/dav/alice/</D:href></D:current-user-principal>")]),
+                multistatus(&[propriete(
+                    "/dav/",
+                    "<D:current-user-principal><D:href>/dav/alice/</D:href></D:current-user-principal>",
+                )]),
             ),
             ("PROPFIND", "/dav/alice/", "0") => reponse(
                 url,
                 207,
-                multistatus(&[propriete("/dav/alice/", &format!("<C:calendar-home-set><D:href>{AGENDAS}</D:href></C:calendar-home-set>"))]),
+                multistatus(&[propriete(
+                    "/dav/alice/",
+                    &format!("<C:calendar-home-set><D:href>{AGENDAS}</D:href></C:calendar-home-set>"),
+                )]),
             ),
             ("PROPFIND", AGENDAS, "1") => {
                 let mut r = vec![propriete(AGENDAS, "<D:resourcetype><D:collection/></D:resourcetype>")];
@@ -200,7 +217,8 @@ impl Dav for Faux {
             }
             ("REPORT", agenda, "1") if agendas.contains_key(agenda) => {
                 let doc = roxmltree::Document::parse(corps).unwrap();
-                let hrefs: Vec<&str> = doc.descendants().filter(|n| est(n, DAV, "href")).filter_map(|n| n.text()).collect();
+                let hrefs: Vec<&str> =
+                    doc.descendants().filter(|n| est(n, DAV, "href")).filter_map(|n| n.text()).collect();
                 let objets = &agendas[agenda].objets;
                 let enorme = hrefs.iter().any(|h| objets.get(*h).is_some_and(|(_, i)| i.contains("ÉNORME")));
                 if hrefs.len() > self.lot_max || enorme {
@@ -209,8 +227,17 @@ impl Dav for Faux {
                 let r: Vec<String> = hrefs
                     .iter()
                     .map(|h| match objets.get(*h) {
-                        Some((etag, ical)) => propriete(h, &format!("<D:getetag>{}</D:getetag><C:calendar-data>{}</C:calendar-data>", xml(etag), xml(ical))),
-                        None => format!("<D:response><D:href>{h}</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response>"),
+                        Some((etag, ical)) => propriete(
+                            h,
+                            &format!(
+                                "<D:getetag>{}</D:getetag><C:calendar-data>{}</C:calendar-data>",
+                                xml(etag),
+                                xml(ical)
+                            ),
+                        ),
+                        None => format!(
+                            "<D:response><D:href>{h}</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response>"
+                        ),
                     })
                     .collect();
                 reponse(url, 207, multistatus(&r))
@@ -241,7 +268,8 @@ impl Dav for Faux {
                 if si_etag.is_some() && si_etag.map(str::to_string) != actuel {
                     return reponse(url, 412, String::new());
                 }
-                let version = actuel.as_deref().and_then(|e| e.trim_matches('"').parse::<u32>().ok()).map_or(0, |n| n + 1);
+                let version =
+                    actuel.as_deref().and_then(|e| e.trim_matches('"').parse::<u32>().ok()).map_or(0, |n| n + 1);
                 agenda.objets.insert(chemin, (format!("\"{version}\""), corps.to_string()));
                 agenda.ctag += 1;
                 reponse(url, if actuel.is_some() { 204 } else { 201 }, String::new())
@@ -288,7 +316,13 @@ fn titres(magasin: &Magasin) -> Vec<String> {
         .evenements_periode(1790812800, 1793491200)
         .unwrap()
         .iter()
-        .flat_map(|(_, _, ical)| crate::agenda::occurrences(ical, "2026-10-01T00:00:00Z".parse().unwrap(), "2026-11-01T00:00:00Z".parse().unwrap()))
+        .flat_map(|(_, _, ical)| {
+            crate::agenda::occurrences(
+                ical,
+                "2026-10-01T00:00:00Z".parse().unwrap(),
+                "2026-11-01T00:00:00Z".parse().unwrap(),
+            )
+        })
         .map(|o| o.resume)
         .collect();
     t.sort();
@@ -308,7 +342,10 @@ fn decouverte_puis_synchronisations_successives() {
     assert_eq!(magasin.caldav(compte).unwrap().0, format!("{ORIGINE}{AGENDAS}"));
     let agendas = magasin.agendas().unwrap();
     assert_eq!(agendas.len(), 1);
-    assert_eq!((agendas[0].nom.as_str(), agendas[0].adresse.as_str()), ("Personnel", "https://dav.exemple.fr/dav/alice/agendas/perso/"));
+    assert_eq!(
+        (agendas[0].nom.as_str(), agendas[0].adresse.as_str()),
+        ("Personnel", "https://dav.exemple.fr/dav/alice/agendas/perso/")
+    );
     assert_eq!(titres(&magasin), ["Alpha", "Bêta", "Gamma"]);
     assert_eq!(
         faux.requetes(),
@@ -325,14 +362,20 @@ fn decouverte_puis_synchronisations_successives() {
     assert_eq!(magasin.planification(compte).unwrap(), Some(true));
 
     // Rien n'a changé : une seule requête, celle des étiquettes.
-    assert_eq!(synchro(&magasin, compte, &faux, 2000, false).unwrap(), Bilan { change: false, agendas: 1, lus: 0, retires: 0 });
+    assert_eq!(
+        synchro(&magasin, compte, &faux, 2000, false).unwrap(),
+        Bilan { change: false, agendas: 1, lus: 0, retires: 0 }
+    );
     assert_eq!(faux.requetes(), ["PROPFIND /dav/alice/agendas/ 1"]);
 
     // Un objet modifié, un retiré, un ajouté : deux lus, un retiré.
     faux.poser("perso", "Personnel", "a", "\"2\"", &evenement("a", 5, "Alpha modifié"));
     faux.retirer("perso", "b");
     faux.poser("perso", "Personnel", "d", "\"1\"", &evenement("d", 8, "Delta"));
-    assert_eq!(synchro(&magasin, compte, &faux, 3000, false).unwrap(), Bilan { change: true, agendas: 1, lus: 2, retires: 1 });
+    assert_eq!(
+        synchro(&magasin, compte, &faux, 3000, false).unwrap(),
+        Bilan { change: true, agendas: 1, lus: 2, retires: 1 }
+    );
     assert_eq!(titres(&magasin), ["Alpha modifié", "Delta", "Gamma"]);
 
     // Un agenda masqué le reste après synchronisation ; un agenda disparu du
@@ -359,7 +402,13 @@ fn lots_trop_volumineux_coupes_en_deux() {
     let mut faux = Faux::nouveau();
     faux.lot_max = 2;
     for i in 1..=5u32 {
-        faux.poser("perso", "Personnel", &format!("o{i}"), "\"1\"", &evenement(&format!("o{i}"), i, &format!("Objet {i}")));
+        faux.poser(
+            "perso",
+            "Personnel",
+            &format!("o{i}"),
+            "\"1\"",
+            &evenement(&format!("o{i}"), i, &format!("Objet {i}")),
+        );
     }
     faux.poser("perso", "Personnel", "gros", "\"1\"", &evenement("gros", 20, "ÉNORME"));
     let bilan = synchro(&magasin, compte, &faux, 1000, false).unwrap();
@@ -406,9 +455,12 @@ fn droits_d_ecriture_des_agendas() {
             ),
         )])
     };
-    let lecture = lire_agendas(&xml("<D:privilege><D:read/></D:privilege><D:privilege><D:read-current-user-privilege-set/></D:privilege>"));
+    let lecture = lire_agendas(&xml(
+        "<D:privilege><D:read/></D:privilege><D:privilege><D:read-current-user-privilege-set/></D:privilege>",
+    ));
     assert!(!lecture[0].ecriture);
-    let ecriture = lire_agendas(&xml("<D:privilege><D:read/></D:privilege><D:privilege><D:write-content/></D:privilege>"));
+    let ecriture =
+        lire_agendas(&xml("<D:privilege><D:read/></D:privilege><D:privilege><D:write-content/></D:privilege>"));
     assert!(ecriture[0].ecriture);
     // Sans la propriété : écriture supposée, le serveur refusera s'il le faut.
     assert!(lire_agendas(include_str!("sogo-agendas.xml"))[0].ecriture);

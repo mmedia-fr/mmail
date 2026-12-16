@@ -16,7 +16,6 @@
 //! n'est pas touché. `--test-threads=1` : deux épreuves qui écrivent dans la
 //! même boîte en même temps fausseraient leurs comptes.
 
-
 #![cfg(test)]
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -42,9 +41,7 @@ fn session2() -> Client {
 
 fn session_de(utilisateur: &str, mot_de_passe: &str) -> Client {
     let mut client = Client::connecter(&variable("MMAIL_HOTE"), 993).expect("connexion");
-    client
-        .ouvrir_session(&variable(utilisateur), &variable(mot_de_passe))
-        .expect("session");
+    client.ouvrir_session(&variable(utilisateur), &variable(mot_de_passe)).expect("session");
     client
 }
 
@@ -159,7 +156,7 @@ fn boite_partagee_reconnue() {
 #[test]
 #[ignore = "exige un serveur IMAP à boîtes partagées et métadonnées, et deux comptes"]
 fn categories_sur_boite_partagee() {
-    use crate::categories::{Categorie, Catalogue, Changement, ENTREE};
+    use crate::categories::{Catalogue, Categorie, Changement, ENTREE};
     let ua = variable("MMAIL_UTILISATEUR");
     let mut b = session2();
     assert!(b.sait("METADATA"), "le serveur ne garde pas de métadonnées");
@@ -171,16 +168,22 @@ fn categories_sur_boite_partagee() {
         let (magasin, ca, cb) = index(&mut a, Some(&mut b));
         // La boîte de réception partagée : « Shared/<B>/INBOX » chez Mailcow
         // (`mail_shared_explicit_inbox`), « Shared/<B> » sinon (CI).
-        let dossiers: Vec<String> = magasin.dossiers(ca).unwrap().into_iter()
+        let dossiers: Vec<String> = magasin
+            .dossiers(ca)
+            .unwrap()
+            .into_iter()
             .filter(|d| d.selectionnable && d.chemin.starts_with("Shared/"))
             .map(|d| d.chemin)
             .collect();
-        let partagee = dossiers.iter().find(|c| c.ends_with("/INBOX"))
+        let partagee = dossiers
+            .iter()
+            .find(|c| c.ends_with("/INBOX"))
             .or_else(|| dossiers.iter().find(|c| !c["Shared/".len()..].contains('/')))
             .cloned()
             .expect("boîte partagée vue par A");
         let mot_cle = format!("epreuve_{uid_b}");
-        let categorie = Categorie { mot_cle: mot_cle.clone(), nom: "Épreuve à faire".into(), couleur: "#0B8043".into() };
+        let categorie =
+            Categorie { mot_cle: mot_cle.clone(), nom: "Épreuve à faire".into(), couleur: "#0B8043".into() };
         synchro::changer_catalogue(&mut a, &magasin, ca, &partagee, &Changement::Poser(categorie.clone()))
             .expect("catalogue écrit par A");
         // B relit le catalogue de sa propre boîte de réception.
@@ -367,7 +370,8 @@ fn dossier_partage_non_renomme() {
     let mut b = session2();
     let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
     let separateur = b.dossiers().expect("LIST").into_iter().find(|d| d.chemin == "INBOX").expect("INBOX").separateur;
-    let dossier_b = crate::protocole::chemin_de_sous_dossier("INBOX", &separateur, &format!("Partage {unique}")).unwrap();
+    let dossier_b =
+        crate::protocole::chemin_de_sous_dossier("INBOX", &separateur, &format!("Partage {unique}")).unwrap();
     b.creer(&dossier_b).expect("CREATE");
     // Tous les droits, renommage compris : le refus doit venir de MMail.
     b.brute(&format!("SETACL \"{dossier_b}\" \"{ua}\" lrswipkxtea")).expect("SETACL");
@@ -384,7 +388,15 @@ fn dossier_partage_non_renomme() {
         Ok(vu)
     });
     let refus = match &resultat {
-        Ok(Some(chemin)) => Some(synchro::renommer_dossier(&mut a, &magasin, compte, &ua, chemin, &format!("{chemin} bis"), &separateur)),
+        Ok(Some(chemin)) => Some(synchro::renommer_dossier(
+            &mut a,
+            &magasin,
+            compte,
+            &ua,
+            chemin,
+            &format!("{chemin} bis"),
+            &separateur,
+        )),
         _ => None,
     };
     let chez_b: Vec<String> = b.dossiers().expect("LIST chez B").into_iter().map(|d| d.chemin).collect();
@@ -413,10 +425,7 @@ fn index_et_message_accentue() {
     let entetes = client.entetes("1:*").expect("FETCH");
     assert_eq!(entetes.len() as u32, etat.messages);
     let premier = &entetes[0];
-    println!(
-        "premier message : uid {} taille {} drapeaux {:?}",
-        premier.uid, premier.taille, premier.drapeaux
-    );
+    println!("premier message : uid {} taille {} drapeaux {:?}", premier.uid, premier.taille, premier.drapeaux);
     assert!(premier.taille > 0);
     assert!(!premier.date_interne.is_empty());
 
@@ -466,10 +475,7 @@ fn synchronisation_incrementale() {
 
     // Un message arrive par une autre session.
     let (message_id, brut) = message_essai("Synchronisation");
-    let uid = autre
-        .deposer("INBOX", &["\\Seen".into()], DATE_ESSAI, &brut)
-        .expect("APPEND")
-        .expect("APPENDUID");
+    let uid = autre.deposer("INBOX", &["\\Seen".into()], DATE_ESSAI, &brut).expect("APPEND").expect("APPENDUID");
     let troisieme = synchro::synchroniser(&mut a, &magasin, compte, "INBOX").expect("sync 3");
     assert!(!troisieme.complet);
     assert_eq!(troisieme.nouveaux, 1);
@@ -511,10 +517,7 @@ fn repondu_et_transfere_poses_par_un_autre_logiciel() {
     synchro::synchroniser(&mut a, &magasin, compte, "INBOX").expect("sync 1");
 
     let (message_id, brut) = message_essai("Transfert ailleurs");
-    let uid = telephone
-        .deposer("INBOX", &["\\Seen".into()], DATE_ESSAI, &brut)
-        .expect("APPEND")
-        .expect("APPENDUID");
+    let uid = telephone.deposer("INBOX", &["\\Seen".into()], DATE_ESSAI, &brut).expect("APPEND").expect("APPENDUID");
     synchro::synchroniser(&mut a, &magasin, compte, "INBOX").expect("sync 2");
     let ligne = magasin.message(id, uid).unwrap().expect("message indexé");
     assert!(!ligne.repondu && !ligne.transfere);
@@ -554,8 +557,7 @@ fn deplacement_dans_la_boite_et_retour() {
     let inbox = magasin.dossier_id(compte, "INBOX").unwrap();
     assert!(magasin.message(inbox, uid).unwrap().is_some());
 
-    let rapport =
-        deplacement::dans_la_boite(&mut a, &magasin, compte, "INBOX", &[uid], "Essais/Clients").unwrap();
+    let rapport = deplacement::dans_la_boite(&mut a, &magasin, compte, "INBOX", &[uid], "Essais/Clients").unwrap();
     assert_eq!(rapport.deplaces, 1);
     assert!(magasin.message(inbox, uid).unwrap().is_none(), "retiré de l'index source");
     assert!(compter(&mut a, "INBOX", &message_id).is_empty());
@@ -591,17 +593,13 @@ fn deplacement_entre_boites_et_retour() {
     synchro::synchroniser(&mut a, &magasin, ca, "INBOX").unwrap();
 
     // A/INBOX → B/Archive.
-    let rapport = deplacement::entre_boites(
-        &mut a, &mut annexe_b, &magasin, ca, "INBOX", &[uid], cb, "Archive", &atelier,
-    )
-    .expect("déplacement A → B");
+    let rapport =
+        deplacement::entre_boites(&mut a, &mut annexe_b, &magasin, ca, "INBOX", &[uid], cb, "Archive", &atelier)
+            .expect("déplacement A → B");
     assert_eq!(rapport.deplaces, 1, "{rapport:?}");
     assert!(rapport.erreurs.is_empty());
     assert_eq!(magasin.nombre_operations().unwrap(), 0, "aucune opération ne doit rester en file");
-    assert!(
-        std::fs::read_dir(&atelier).map(|d| d.count()).unwrap_or(0) == 0,
-        "la copie de travail doit être effacée"
-    );
+    assert!(std::fs::read_dir(&atelier).map(|d| d.count()).unwrap_or(0) == 0, "la copie de travail doit être effacée");
     assert!(compter(&mut a, "INBOX", &message_id).is_empty(), "purgé de la source");
     let dans_b = compter(&mut b, "Archive", &message_id);
     assert_eq!(dans_b.len(), 1, "présent une fois dans la cible");
@@ -616,10 +614,9 @@ fn deplacement_entre_boites_et_retour() {
 
     // Retour B/Archive → A/INBOX.
     synchro::synchroniser(&mut b, &magasin, cb, "Archive").unwrap();
-    let rapport = deplacement::entre_boites(
-        &mut b, &mut annexe_a, &magasin, cb, "Archive", &dans_b, ca, "INBOX", &atelier,
-    )
-    .expect("déplacement B → A");
+    let rapport =
+        deplacement::entre_boites(&mut b, &mut annexe_a, &magasin, cb, "Archive", &dans_b, ca, "INBOX", &atelier)
+            .expect("déplacement B → A");
     assert_eq!(rapport.deplaces, 1);
     assert!(compter(&mut b, "Archive", &message_id).is_empty());
     assert_eq!(compter(&mut a, "INBOX", &message_id).len(), 1);
@@ -719,9 +716,7 @@ fn base64_simple(octets: &[u8]) -> String {
     const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut sortie = String::new();
     for bloc in octets.chunks(3) {
-        let n = (bloc[0] as u32) << 16
-            | (*bloc.get(1).unwrap_or(&0) as u32) << 8
-            | *bloc.get(2).unwrap_or(&0) as u32;
+        let n = (bloc[0] as u32) << 16 | (*bloc.get(1).unwrap_or(&0) as u32) << 8 | *bloc.get(2).unwrap_or(&0) as u32;
         for i in 0..4 {
             if i <= bloc.len() {
                 sortie.push(TABLE[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -730,12 +725,7 @@ fn base64_simple(octets: &[u8]) -> String {
             }
         }
     }
-    sortie
-        .as_bytes()
-        .chunks(76)
-        .map(|l| std::str::from_utf8(l).unwrap())
-        .collect::<Vec<_>>()
-        .join("\r\n")
+    sortie.as_bytes().chunks(76).map(|l| std::str::from_utf8(l).unwrap()).collect::<Vec<_>>().join("\r\n")
 }
 
 /// Envoi par la soumission SMTP de la boîte A vers la boîte B, pièce jointe
@@ -809,13 +799,8 @@ fn vidage_partiel_de_la_corbeille() {
     // 0.6.24 : la date de réception se cherche sur le serveur, l'objet se
     // vérifie sur le poste ; seuls les messages comptés partent.
     let mut a = session();
-    let corbeille = a
-        .dossiers()
-        .expect("LIST")
-        .into_iter()
-        .find(|d| d.role() == Some("Trash"))
-        .expect("corbeille")
-        .chemin;
+    let corbeille =
+        a.dossiers().expect("LIST").into_iter().find(|d| d.role() == Some("Trash")).expect("corbeille").chemin;
     let mut deposer = |objet: &str, date: &str| {
         let (id, brut) = message_essai(objet);
         let uid = a.deposer(&corbeille, &[], date, &brut).expect("APPEND").expect("APPENDUID");
@@ -932,17 +917,26 @@ fn recherche_dans_le_texte() {
     let patiente = client.chercher_patiemment(&mot, &[], Champs::Texte, attente.clone()).expect("SEARCH patient");
     // Objet et expéditeur seulement (0.6.38) : le mot du corps n'y est pas ;
     // un mot de l'objet et le nom de l'expéditeur, si.
-    let objet_corps = client.chercher_patiemment(&mot, &[], Champs::ObjetExpediteur, attente.clone()).expect("SEARCH objet");
-    let objet = client.chercher_patiemment("recherche essai", &[], Champs::ObjetExpediteur, attente.clone()).expect("SEARCH objet");
-    let copie_expediteur = client.chercher_patiemment(&copie, &[], Champs::ObjetExpediteur, attente.clone()).expect("SEARCH objet");
+    let objet_corps =
+        client.chercher_patiemment(&mot, &[], Champs::ObjetExpediteur, attente.clone()).expect("SEARCH objet");
+    let objet = client
+        .chercher_patiemment("recherche essai", &[], Champs::ObjetExpediteur, attente.clone())
+        .expect("SEARCH objet");
+    let copie_expediteur =
+        client.chercher_patiemment(&copie, &[], Champs::ObjetExpediteur, attente.clone()).expect("SEARCH objet");
     // Objet et destinataires (éléments envoyés et brouillons) : « À » et
     // « Cc » ; ni l'expéditeur, ni le corps.
-    let a = client.chercher_patiemment("test@exemple.fr recherche", &[], Champs::ObjetDestinataires, attente.clone())
+    let a = client
+        .chercher_patiemment("test@exemple.fr recherche", &[], Champs::ObjetDestinataires, attente.clone())
         .expect("SEARCH destinataires");
-    let cc = client.chercher_patiemment(&copie, &[], Champs::ObjetDestinataires, attente.clone()).expect("SEARCH destinataires");
-    let expediteur = client.chercher_patiemment("mmail@exemple.fr", &[], Champs::ObjetDestinataires, attente.clone())
+    let cc = client
+        .chercher_patiemment(&copie, &[], Champs::ObjetDestinataires, attente.clone())
         .expect("SEARCH destinataires");
-    let corps = client.chercher_patiemment(&mot, &[], Champs::ObjetDestinataires, attente).expect("SEARCH destinataires");
+    let expediteur = client
+        .chercher_patiemment("mmail@exemple.fr", &[], Champs::ObjetDestinataires, attente.clone())
+        .expect("SEARCH destinataires");
+    let corps =
+        client.chercher_patiemment(&mot, &[], Champs::ObjetDestinataires, attente).expect("SEARCH destinataires");
     client.supprimer(&[uid]).expect("purge");
     assert_eq!(trouves, vec![uid]);
     assert_eq!(accent, vec![uid]);
@@ -983,9 +977,11 @@ fn recherche_dans_le_nom_des_pieces() {
         continuer: std::sync::Arc::new(|| true),
     };
     let texte = client.chercher_patiemment(&numero, &[], Champs::Texte, attente.clone()).expect("SEARCH texte");
-    let pieces = client.chercher_patiemment(&numero, &[], Champs::TexteEtNomsDePieces, attente.clone()).expect("SEARCH pièces");
+    let pieces =
+        client.chercher_patiemment(&numero, &[], Champs::TexteEtNomsDePieces, attente.clone()).expect("SEARCH pièces");
     // Le texte du corps se trouve toujours par la seconde passe.
-    let corps = client.chercher_patiemment("ci-joint", &[], Champs::TexteEtNomsDePieces, attente).expect("SEARCH corps");
+    let corps =
+        client.chercher_patiemment("ci-joint", &[], Champs::TexteEtNomsDePieces, attente).expect("SEARCH corps");
     client.supprimer(&[uid]).expect("purge");
     println!("texte seul : {texte:?} ; avec le nom des pièces : {pieces:?}");
     assert_eq!(pieces, vec![uid]);
@@ -1000,10 +996,8 @@ fn recherche_dans_le_nom_des_pieces() {
 fn requete_agenda(methode: &str, url: &str, corps: &str) -> u16 {
     let (utilisateur, mot_de_passe) = (variable("MMAIL_UTILISATEUR"), variable("MMAIL_MOTDEPASSE"));
     let jeton = crate::smtp::base64(format!("{utilisateur}:{mot_de_passe}").as_bytes());
-    let entetes = [
-        ("Authorization", format!("Basic {jeton}")),
-        ("Content-Type", "text/calendar; charset=utf-8".to_string()),
-    ];
+    let entetes =
+        [("Authorization", format!("Basic {jeton}")), ("Content-Type", "text/calendar; charset=utf-8".to_string())];
     crate::http::envoyer(&crate::http::Demande {
         methode,
         url,
@@ -1048,7 +1042,8 @@ fn carnet_decouvert_synchronise_et_suivi() {
     let magasin = Magasin::en_memoire().unwrap();
     let compte = magasin.compte(&utilisateur, &hote, 993, &utilisateur).unwrap();
     let acces = Acces { utilisateur: &utilisateur, mot_de_passe: &mot_de_passe };
-    let synchro = || carddav::synchroniser(&magasin, compte, &hote, &acces, maintenant, false).expect("synchronisation");
+    let synchro =
+        || carddav::synchroniser(&magasin, compte, &hote, &acces, maintenant, false).expect("synchronisation");
 
     let bilan = synchro();
     assert!(bilan.carnets >= 1, "{bilan:?}");
@@ -1094,7 +1089,8 @@ fn carnet_ecrit_par_mmail() {
     let magasin = Magasin::en_memoire().unwrap();
     let compte = magasin.compte(&utilisateur, &hote, 993, &utilisateur).unwrap();
     let acces = Acces { utilisateur: &utilisateur, mot_de_passe: &mot_de_passe };
-    let synchro = || carddav::synchroniser(&magasin, compte, &hote, &acces, maintenant, false).expect("synchronisation");
+    let synchro =
+        || carddav::synchroniser(&magasin, compte, &hote, &acces, maintenant, false).expect("synchronisation");
     synchro();
     let carnets = magasin.carnets_locaux().unwrap();
     for c in &carnets {
@@ -1114,7 +1110,11 @@ fn carnet_ecrit_par_mmail() {
         prenom: "Épreuve".into(),
         nom: format!("Écriture {maintenant}"),
         organisation: "MMEDIA; essai, carnet".into(),
-        courriels: vec![fiche::Coordonnee { genre: "travail".into(), valeur: format!("ecriture-{maintenant}@exemple.fr"), cle: None }],
+        courriels: vec![fiche::Coordonnee {
+            genre: "travail".into(),
+            valeur: format!("ecriture-{maintenant}@exemple.fr"),
+            cle: None,
+        }],
         note: "ligne 1\nligne 2".into(),
         ..Default::default()
     };
@@ -1134,7 +1134,12 @@ END:VCARD\r\n"
     );
     assert!(matches!(requete_dav("PUT", &url, "text/vcard; charset=utf-8", &riche), 201 | 204));
     synchro();
-    let index = magasin.fiche_contact(magasin.fiche_par_adresse(&format!("riche-{maintenant}@exemple.fr")).unwrap().expect("fiche lue")).unwrap().unwrap();
+    let index = magasin
+        .fiche_contact(
+            magasin.fiche_par_adresse(&format!("riche-{maintenant}@exemple.fr")).unwrap().expect("fiche lue"),
+        )
+        .unwrap()
+        .unwrap();
     println!("fiche telle que SOGo la rend :\n{}", index.vcard);
     let origine = fiche::lire(&index.vcard).unwrap();
     let mut changee = origine.clone();
@@ -1152,7 +1157,15 @@ END:VCARD\r\n"
     // SOGo écrit noms de propriétés et groupes en capitales (ITEM1.X-ABLABEL) :
     // la comparaison n'en tient pas compte.
     let texte = apres.vcard.to_uppercase();
-    for garde in ["X-PROPRE-MMAIL:GARDE-MOI", "CATEGORIES:CLIENTS,ESSAI", "BDAY:1970-01-01", "ITEM1.X-ABLABEL", "PHOTO", "ORG:EXEMPLE SA", "05 53 00 00 00"] {
+    for garde in [
+        "X-PROPRE-MMAIL:GARDE-MOI",
+        "CATEGORIES:CLIENTS,ESSAI",
+        "BDAY:1970-01-01",
+        "ITEM1.X-ABLABEL",
+        "PHOTO",
+        "ORG:EXEMPLE SA",
+        "05 53 00 00 00",
+    ] {
         assert!(texte.contains(garde), "{garde} perdu");
     }
     carddav::retirer(&acces, &carnet.adresse, &url, &apres.etag).expect("retrait");
@@ -1186,7 +1199,9 @@ fn agenda_decouvert_synchronise_et_suivi() {
     let magasin = Magasin::en_memoire().unwrap();
     let compte = magasin.compte(&utilisateur, &hote, 993, &utilisateur).unwrap();
     let acces = Acces { utilisateur: &utilisateur, mot_de_passe: &mot_de_passe };
-    let synchro = |insister| caldav::synchroniser(&magasin, compte, &hote, &acces, maintenant, insister).expect("synchronisation");
+    let synchro = |insister| {
+        caldav::synchroniser(&magasin, compte, &hote, &acces, maintenant, insister).expect("synchronisation")
+    };
 
     let bilan = synchro(false);
     assert!(bilan.agendas >= 1, "{bilan:?}");
@@ -1236,7 +1251,9 @@ fn objet_par_uid(magasin: &Magasin, uid: &str) -> Option<crate::magasin::ObjetLo
 fn debuts_fevrier_2030(magasin: &Magasin, uid: &str) -> Vec<String> {
     let (de, a) = ("2030-02-01T00:00:00Z".parse().unwrap(), "2030-03-01T00:00:00Z".parse().unwrap());
     objet_par_uid(magasin, uid)
-        .map(|o| crate::agenda::occurrences(&o.ical, de, a).iter().map(|o| o.debut.format("%d %H:%M").to_string()).collect())
+        .map(|o| {
+            crate::agenda::occurrences(&o.ical, de, a).iter().map(|o| o.debut.format("%d %H:%M").to_string()).collect()
+        })
         .unwrap_or_default()
 }
 
@@ -1251,7 +1268,9 @@ fn agenda_ecriture_serie_occurrence_conflit_retrait() {
     let magasin = Magasin::en_memoire().unwrap();
     let compte = magasin.compte(&utilisateur, &hote, 993, &utilisateur).unwrap();
     let acces = Acces { utilisateur: &utilisateur, mot_de_passe: &mot_de_passe };
-    let synchro = || caldav::synchroniser(&magasin, compte, &hote, &acces, maintenant.timestamp(), false).expect("synchronisation");
+    let synchro = || {
+        caldav::synchroniser(&magasin, compte, &hote, &acces, maintenant.timestamp(), false).expect("synchronisation")
+    };
     synchro();
     let agendas = magasin.agendas().unwrap();
     let agenda = agendas.iter().find(|a| a.ecriture && a.adresse.ends_with("/personal/")).unwrap_or(&agendas[0]);
@@ -1325,7 +1344,9 @@ fn invitation_acceptee_puis_inscrite_et_annulee() {
     let magasin = Magasin::en_memoire().unwrap();
     let (ca, cb) = (magasin.compte(&ua, &hote, 993, &ua).unwrap(), magasin.compte(&ub, &hote, 993, &ub).unwrap());
     let (aa, ab) = (Acces { utilisateur: &ua, mot_de_passe: &ma }, Acces { utilisateur: &ub, mot_de_passe: &mb });
-    let synchro = |compte, acces: &Acces| caldav::synchroniser(&magasin, compte, &hote, acces, maintenant.timestamp(), false).expect("synchronisation");
+    let synchro = |compte, acces: &Acces| {
+        caldav::synchroniser(&magasin, compte, &hote, acces, maintenant.timestamp(), false).expect("synchronisation")
+    };
     synchro(ca, &aa);
     synchro(cb, &ab);
     assert_eq!(magasin.planification(ca).unwrap(), Some(true), "le serveur doit distribuer les invitations");
@@ -1445,10 +1466,7 @@ fn message_lu_sans_ses_pieces_jointes() {
     // Taille d'après la structure : à 2 % près de la vraie.
     let (estimee, vraie) = (pieces_allege[0].taille as f64, pieces_entier[0].taille as f64);
     assert!((estimee - vraie).abs() / vraie < 0.02, "taille estimée {estimee}, vraie {vraie}");
-    assert_eq!(
-        crate::rendu::corps_html(&allege).map(|c| c.html),
-        crate::rendu::corps_html(&entier).map(|c| c.html)
-    );
+    assert_eq!(crate::rendu::corps_html(&allege).map(|c| c.html), crate::rendu::corps_html(&entier).map(|c| c.html));
     assert_eq!(crate::index::corps_affichable(&allege), crate::index::corps_affichable(&entier));
     nettoyer(&mut client, "INBOX", &id);
     client.fermer();

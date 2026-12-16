@@ -414,7 +414,7 @@ ColumnLayout {
                         flat: true
                         onClicked: fenetre.enregistrerPiece(lignePiece.modelData)
                         ToolTip.visible: hovered && lignePiece.modelData.risquee
-                        ToolTip.text: qsTr("Programme ou script : il s'enregistre, il ne s'ouvre pas depuis MMail.")
+                        ToolTip.text: qsTr("Peut lancer un programme ou un script : il s'enregistre, il ne s'ouvre pas depuis MMail.")
                     }
                 }
             }

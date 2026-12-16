@@ -36,12 +36,7 @@ pub mod qobject {
         /// Nous venons d'y écrire nous-mêmes.
         #[qinvokable]
         #[cxx_name = "ecriture"]
-        fn ecriture(
-            self: Pin<&mut ReglePressePapier>,
-            texte: &QString,
-            origine: &QString,
-            maintenant: f64,
-        );
+        fn ecriture(self: Pin<&mut ReglePressePapier>, texte: &QString, origine: &QString, maintenant: f64);
 
         /// Un Ctrl+C explicite va déposer : dire d'où, avant que Qt ne le signale.
         #[qinvokable]
@@ -69,11 +64,7 @@ pub struct ReglePressePapierRust {
 
 impl Default for ReglePressePapierRust {
     fn default() -> Self {
-        Self {
-            libelle: QString::from(Origine::Inconnue.libelle()),
-            restant: 0,
-            regle: Regle::default(),
-        }
+        Self { libelle: QString::from(Origine::Inconnue.libelle()), restant: 0, regle: Regle::default() }
     }
 }
 
@@ -83,27 +74,14 @@ impl qobject::ReglePressePapier {
     }
 
     pub fn depot(mut self: Pin<&mut Self>, texte: &QString, maintenant: f64) -> QString {
-        let origine = self
-            .as_mut()
-            .rust_mut()
-            .regle
-            .depot(&texte.to_string(), maintenant);
+        let origine = self.as_mut().rust_mut().regle.depot(&texte.to_string(), maintenant);
         self.as_mut().publier(maintenant);
         QString::from(origine.cle())
     }
 
-    pub fn ecriture(
-        mut self: Pin<&mut Self>,
-        texte: &QString,
-        origine: &QString,
-        maintenant: f64,
-    ) {
+    pub fn ecriture(mut self: Pin<&mut Self>, texte: &QString, origine: &QString, maintenant: f64) {
         let origine = Origine::depuis_cle(&origine.to_string());
-        self.as_mut().rust_mut().regle.ecriture_interne(
-            &texte.to_string(),
-            origine,
-            maintenant,
-        );
+        self.as_mut().rust_mut().regle.ecriture_interne(&texte.to_string(), origine, maintenant);
         self.as_mut().publier(maintenant);
     }
 

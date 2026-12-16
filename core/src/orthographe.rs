@@ -157,11 +157,7 @@ pub fn suggestions(mot: &str) -> Vec<String> {
         }
         _ => dict.suggest(&mot, &mut proposees),
     }
-    proposees
-        .into_iter()
-        .map(|s| if courbe { s.replace('\'', "’") } else { s })
-        .take(6)
-        .collect()
+    proposees.into_iter().map(|s| if courbe { s.replace('\'', "’") } else { s }).take(6).collect()
 }
 
 #[cxx_qt::bridge]

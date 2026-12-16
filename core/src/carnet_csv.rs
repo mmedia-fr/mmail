@@ -235,7 +235,9 @@ pub fn lire(octets: &[u8]) -> Result<Lecture, String> {
         matches!(c, Colonne::Prenom | Colonne::Nom | Colonne::NomAffiche | Colonne::Courriel | Colonne::Telephone(_))
     });
     if !utiles {
-        return Err("ce fichier n'a pas les colonnes d'un carnet d'adresses (nom, adresse de messagerie, téléphone)".into());
+        return Err(
+            "ce fichier n'a pas les colonnes d'un carnet d'adresses (nom, adresse de messagerie, téléphone)".into()
+        );
     }
     let mut lecture = Lecture::default();
     for champs in lignes {
@@ -266,7 +268,11 @@ pub fn lire(octets: &[u8]) -> Result<Lecture, String> {
                 }
                 Colonne::Telephone(genre) => {
                     if !fiche.telephones.iter().any(|t| t.valeur == valeur) {
-                        fiche.telephones.push(Coordonnee { genre: genre.to_string(), valeur: valeur.to_string(), cle: None });
+                        fiche.telephones.push(Coordonnee {
+                            genre: genre.to_string(),
+                            valeur: valeur.to_string(),
+                            cle: None,
+                        });
                     }
                 }
                 Colonne::Adresse(genre, rubrique) => {
@@ -340,7 +346,9 @@ mod tests {
               \"Client depuis 2020;\r\nappeler le matin\";\"\"\r\n",
         );
         octets.extend_from_slice(b";;;;;;;;;;;;;;;;;;\r\n");
-        octets.extend_from_slice(b"\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\"\r\n");
+        octets.extend_from_slice(
+            b"\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\";\"\"\r\n",
+        );
         let lecture = lire(&octets).unwrap();
         assert_eq!(lecture.fiches.len(), 1);
         let f = &lecture.fiches[0];
@@ -348,11 +356,18 @@ mod tests {
         assert_eq!((f.organisation.as_str(), f.fonction.as_str()), ("Exemple SARL", "Gérant"));
         let courriels: Vec<(&str, &str)> = f.courriels.iter().map(|c| (c.genre.as_str(), c.valeur.as_str())).collect();
         assert_eq!(courriels, vec![("travail", "rene.dupont@exemple.fr"), ("autre", "rene@perso.exemple")]);
-        let telephones: Vec<(&str, &str)> = f.telephones.iter().map(|c| (c.genre.as_str(), c.valeur.as_str())).collect();
-        assert_eq!(telephones, vec![("fax", "05 53 00 00 01"), ("travail", "05 53 00 00 00"), ("portable", "06 00 00 00 00")]);
+        let telephones: Vec<(&str, &str)> =
+            f.telephones.iter().map(|c| (c.genre.as_str(), c.valeur.as_str())).collect();
+        assert_eq!(
+            telephones,
+            vec![("fax", "05 53 00 00 01"), ("travail", "05 53 00 00 00"), ("portable", "06 00 00 00 00")]
+        );
         assert_eq!(f.adresse.genre, "travail");
         assert_eq!(f.adresse.rue, "12 rue des Essais\nBâtiment B");
-        assert_eq!((f.adresse.code_postal.as_str(), f.adresse.ville.as_str(), f.adresse.pays.as_str()), ("47000", "Agen", "France"));
+        assert_eq!(
+            (f.adresse.code_postal.as_str(), f.adresse.ville.as_str(), f.adresse.pays.as_str()),
+            ("47000", "Agen", "France")
+        );
         assert_eq!(f.note, "Client depuis 2020;\nappeler le matin");
     }
 

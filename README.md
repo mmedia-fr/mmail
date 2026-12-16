@@ -5,6 +5,9 @@ sur le poste dans le cadre de la sortie de Microsoft 365.
 
 Noyau en **Rust**, interface en **Qt 6 / QML**, sous **GNU GPL v3**.
 
+Ce que MMail envoie, et à qui : [politique de confidentialité](CONFIDENTIALITE.md).
+Signature des fichiers Windows : [Code signing policy](#code-signing-policy).
+
 ## Ce qu'il cherche à faire
 
 **La boîte n'est pas une cloison.** Tous les clients existants, libres ou
@@ -16,9 +19,11 @@ Le cadrage complet — exigences, décisions actées (les « décisions » numé
 citées dans le code), pistes écartées et leur motif — est tenu dans un dossier
 de projet interne.
 
-## État — 0.2.2
+## État
 
-**Lecture, tri, rédaction et envoi.**
+**Lecture, tri, rédaction et envoi.** La version en cours est la dernière
+publiée sur la page des versions du dépôt ; un numéro entre parenthèses, plus
+bas, dit dans quelle version une fonction est arrivée.
 
 - **rédaction** dans une fenêtre à part (un volet sur téléphone) : nouveau
   message, réponse, réponse à tous, transfert — à la manière d'Outlook, avec
@@ -368,8 +373,12 @@ de projet interne.
   porte la marque « provenant d'Internet » : Office l'ouvre en mode protégé,
   SmartScreen avertit avant de lancer un programme. Sous Windows, un type que le système ne sait
   pas ouvrir fait choisir le logiciel par MMail, qui le retient d'emblée :
-  choisi dans la fenêtre de Windows, il lui échappait. Un programme ou un
-  script (`.exe`, `.js`, `.bat`…) ne s'ouvre pas depuis MMail, il s'enregistre ;
+  choisi dans la fenêtre de Windows, il lui échappait. Ce qui peut lancer un
+  programme ou un script ne s'ouvre pas depuis MMail, il s'enregistre :
+  programmes et scripts (`.exe`, `.js`, `.bat`…), pages web (`.html`, `.svg`…),
+  connexions Bureau à distance (`.rdp`), carnets OneNote (`.one`) et documents
+  Office à macros (`.docm`, `.xlsm`, `.pptm`…), y compris quand leur nom finit
+  par des points ou des espaces, que Windows retire ;
 - **zoom propre à chaque colonne** : Ctrl + molette sur la colonne, ou Ctrl +,
   Ctrl − et Ctrl 0 sur la dernière colonne survolée ; pincement au doigt. Au
   volet de lecture comme dans la fenêtre d'un message, il grossit le message
@@ -717,8 +726,15 @@ passe, les noms et signatures avec leurs images, les dossiers favoris, masqués
 ou repliés, les agendas affichés, l'apparence et les réglages. Restent sur le
 poste la position de la fenêtre et les logiciels choisis pour les pièces
 jointes. La sauvegarde se refait d'elle-même, chaque minute où la
-configuration a changé ; « Comptes › Sauvegarder la configuration » la fait
+configuration a changé ; « Réglages › Sauvegarder la configuration » la fait
 sur-le-champ.
+
+La sauvegarde automatique se coupe (0.8.0) : « Réglages › Sauvegarder la
+configuration automatiquement », la case de l'installeur Windows, ou
+`SauvegardeAutomatique` à 0 pour toute la machine (cf. « Serveur partagé »).
+Coupée, MMail ne s'adresse plus de lui-même au service, pas même pour chercher
+une sauvegarde à reprendre sur un poste neuf ; la sauvegarde et la
+restauration par le menu restent possibles.
 
 Elle est **chiffrée sur le poste**, par une clé tirée de l'adresse et du mot de
 passe de chaque compte (PBKDF2-HMAC-SHA256, 600 000 tours) : chaque compte en
@@ -728,7 +744,7 @@ boîte partagée ne donne pas ceux des autres comptes, qui sont redemandés à l
 restauration.
 D'où la restauration sans code à garder : sur un poste neuf, dès que le premier
 compte est ajouté — à la main ou par un lien de configuration —, MMail propose
-de reprendre la configuration sauvegardée. « Comptes › Restaurer une
+de reprendre la configuration sauvegardée. « Réglages › Restaurer une
 configuration sauvegardée… » le fait à tout moment. Un changement de mot de
 passe rend illisibles les copies antérieures ; la suivante se fait avec le
 nouveau. Si les mots de passe ne sont pas gardés sur le poste, ils ne sont pas
@@ -805,7 +821,8 @@ variable d'environnement :
 | `DossierProfil` | `MMAIL_DOSSIER_PROFIL` | emplacement du profil, variables développées — par exemple `D:\MMail\%USERNAME%`. Un profil itinérant ou redirigé partirait sur le réseau, où l'index SQLite se comporte mal. MMail réserve ce dossier à l'utilisateur, à SYSTEM et aux Administrateurs (droits sans héritage), et refuse de démarrer s'il ne peut pas le faire |
 | `JoursCache` | `MMAIL_JOURS_CACHE` | jours de messages gardés sur le poste (31 par défaut ; 0 : aucun) |
 | `TailleCache` | `MMAIL_TAILLE_CACHE` | taille, en Mio, au-delà de laquelle un message n'est pas gardé sur le poste (10 par défaut ; 0 : sans plafond) |
-| `AvisVersion` | `MMAIL_AVIS_VERSION` | 0 : ne pas signaler les nouvelles versions (parc dont l'administrateur déploie les mises à jour) |
+| `AvisVersion` | `MMAIL_AVIS_VERSION` | 0 : ne pas chercher les nouvelles versions (parc dont l'administrateur déploie les mises à jour). Posée aussi par l'installation pour tous les utilisateurs, case « Rechercher les nouvelles versions » décochée (0.8.0) |
+| `SauvegardeAutomatique` | `MMAIL_SAUVEGARDE_AUTOMATIQUE` | 0 : pas de sauvegarde automatique de la configuration (0.8.0) ; la sauvegarde et la restauration par le menu restent possibles. Posée aussi par l'installation pour tous les utilisateurs, case de la sauvegarde décochée |
 | `Rendu` | `MMAIL_RENDU` | `logiciel` ou `materiel` : impose le moteur de rendu de l'interface. Sans ce réglage (0.6.9), MMail choisit seul : sur une machine sans carte graphique — serveur RDS, machine virtuelle —, Direct3D retomberait sur WARP, le rendu logiciel de Windows, trois à quatre fois plus coûteux en processeur que le moteur logiciel de Qt Quick, que MMail prend alors. `QT_QUICK_BACKEND`, s'il est posé, l'emporte. « À propos » indique « rendu logiciel » |
 
 Un seul MMail s'ouvre par profil : un second lancement ramène au premier plan
@@ -819,7 +836,9 @@ MMail dans la barre des tâches propose **« Ramener la fenêtre »** (`mmail
 
 MMail signale une nouvelle version par un bandeau, après avoir demandé à
 l'API de GitHub la dernière publication du dépôt — au démarrage, puis une fois
-par jour. Rien d'autre n'est envoyé ; `AvisVersion` à 0 le coupe.
+par jour. Rien d'autre n'est envoyé. « Réglages › Rechercher les nouvelles
+versions » la coupe pour l'utilisateur (0.8.0), la case de l'installeur
+Windows ou `AvisVersion` à 0 pour toute la machine.
 
 **Mise à jour assistée.** Le bandeau propose de l'installer **maintenant**, **à
 la fermeture** de MMail, ou **jamais** :
@@ -847,9 +866,35 @@ version. En AppImage, le fichier est remplacé sur place, sous son nom : ses
 raccourcis restent bons. Les rédactions ouvertes au redémarrage sont gardées et
 reproposées.
 
+## Installation sous Windows
+
+L'installeur (`MMail-<version>-setup.exe`) s'installe pour la personne qui le
+lance, sans droits d'administrateur, ou pour tous les utilisateurs de
+l'ordinateur. Il présente la licence, puis la [politique de
+confidentialité](CONFIDENTIALITE.md), puis le dossier d'installation et les
+tâches : raccourci sur le Bureau, et les deux connexions automatiques,
+cochées par défaut — « Sauvegarder automatiquement la configuration chez
+M-Media » et « Rechercher les nouvelles versions de MMail auprès de GitHub ».
+Décochées pour tous les utilisateurs, elles sont coupées pour la machine
+(`SauvegardeAutomatique`, `AvisVersion`) ; pour une seule personne, ses
+réglages de MMail passent à faux, et elle peut les rallumer dans le menu
+« Réglages ». Une mise à jour garde les choix de l'installation précédente.
+
+Déploiement sans question : `MMail-<version>-setup.exe /VERYSILENT /ALLUSERS`
+(ou `/CURRENTUSER`), et `/MERGETASKS="!sauvegardeauto,!versions"` pour
+décocher les deux connexions automatiques.
+
+Désinstallation : Paramètres de Windows › Applications › MMail, ou
+`unins000.exe` dans le dossier d'installation (`/VERYSILENT` pour la faire sans
+question). Elle retire le programme, ses raccourcis et ce qu'il a déclaré à
+Windows ; le profil et les réglages restent sur le poste (cf. « Données sur le
+poste »).
+
 ## Limites connues
 
-- Connexion en **IMAPS (port 993)** seulement ; pas de STARTTLS ni d'OAuth2.
+- Connexion en **IMAPS (port 993)** et envoi en **SMTP sur TLS (port 465)**
+  seulement ; pas de STARTTLS. OAuth2 pour les seuls comptes Microsoft et
+  Google (cf. plus haut) ; les autres comptes se connectent par mot de passe.
 - Le rendu HTML est celui du texte riche de Qt : pas de mise en page par
   feuille de style élaborée. Les tableaux de mise en page à une colonne des
   lettres d'information sont ramenés à des blocs, et une image plus large que
@@ -942,6 +987,39 @@ serveur ni noyau (`core/essais-qml/tst_*.qml` ; les noms qu'ils empruntent à
 ```sh
 QT_QPA_PLATFORM=offscreen qmltestrunner -input core/essais-qml -import core/essais-qml/modules
 ```
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io),
+certificate by [SignPath Foundation](https://signpath.org).
+
+Les fichiers Windows de MMail sont signés par le certificat de SignPath
+Foundation : `MMail.exe`, les fournisseurs MAPI `MMailMAPI32.dll` et
+`MMailMAPI64.dll`, et l'installeur `MMail-<version>-setup.exe`. Ils sont
+construits par l'intégration continue de ce dépôt (GitHub Actions,
+`.github/workflows/socle.yml`), à partir du code source publié ici ; aucun
+fichier construit ailleurs n'est signé. Chacun porte le nom de produit
+« MMail » et le numéro de la version. Les bibliothèques d'autres éditeurs
+livrées avec MMail (Qt, runtime Visual C++ de Microsoft) ne sont pas signées
+par ce certificat. Chaque version est **approuvée à la main** par un
+approbateur avant d'être signée, puis publiée sur la [page des
+versions](https://github.com/mmedia-fr/mmail/releases).
+
+Rôles (*roles*) :
+
+- **Committers and reviewers** (auteurs et relecteurs) :
+  [madmanu47](https://github.com/madmanu47), mainteneur, seul compte à pouvoir
+  écrire dans le dépôt. Toute contribution extérieure passe par une demande de
+  fusion (*pull request*), relue par lui avant d'être fusionnée.
+- **Approvers** (approbateurs) : [madmanu47](https://github.com/madmanu47).
+
+**Privacy policy** (politique de confidentialité) :
+[CONFIDENTIALITE.md](CONFIDENTIALITE.md), affichée par l'installeur. Elle
+décrit les deux connexions que MMail ouvre de lui-même — sauvegarde chiffrée de
+la configuration chez M-Media, recherche des nouvelles versions auprès de
+GitHub —, qui se coupent à l'installation et dans les réglages, et renvoie aux
+déclarations de confidentialité de GitHub, de Microsoft et de Google pour les
+comptes que l'utilisateur y ajoute.
 
 ## Licence
 

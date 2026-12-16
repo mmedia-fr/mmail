@@ -4,7 +4,8 @@
 ;   ISCC.exe /DAppVersion=0.1.1 build\socle-mmail.iss
 ;
 ; Prérequis : dist\MMail\ doit contenir MMail.exe et les bibliothèques Qt
-; déposées par windeployqt (cf. le workflow « socle », étape « Paquet Windows »).
+; déposées par windeployqt, et dist\CONFIDENTIALITE.rtf la politique de
+; confidentialité (cf. le workflow « socle », étape « Paquet Windows »).
 ; Sortie    : dist\MMail-<version>-setup.exe
 ;
 ; L'AppId est propre à MMail — distinct de celui de MMdedit, dont ce script est
@@ -41,6 +42,25 @@ SetupIconFile=..\assets\mmail.ico
 ; Licence presentee a l'installation (exigence morale du copyleft : l'utilisateur
 ; doit savoir sous quels termes il recoit le programme).
 LicenseFile=..\LICENSE
+; Politique de confidentialité (0.8.0), affichée après la licence : ce que MMail
+; envoie, et à qui. C'est CONFIDENTIALITE.md, que l'étape « Paquet Windows » de
+; la CI met en RTF (build/confidentialite-rtf.py) : la page afficherait le
+; markdown tel quel, dièses et tirets compris. Les deux connexions automatiques
+; qu'elle décrit se décochent à la page des tâches (cf. [Tasks]). Condition de
+; la signature par SignPath Foundation, comme les informations de version qui
+; suivent.
+InfoBeforeFile=..\dist\CONFIDENTIALITE.rtf
+; Informations de version de l'installeur : nom du produit et version de MMail,
+; les mêmes que celles de MMail.exe (build/mmail.rc.in) et des fournisseurs
+; MAPI (mapi/mmail_mapi.rc).
+VersionInfoVersion={#AppVersion}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoProductName={#AppName}
+VersionInfoProductVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
+VersionInfoCompany=SAS M-Media
+VersionInfoDescription=Installation de {#AppName}
+VersionInfoCopyright=SAS M-Media - GPL-3.0-or-later
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -69,6 +89,20 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Créer un raccourci sur le &Bureau"; \
     GroupDescription: "Raccourcis :"; Flags: unchecked
+; Connexions automatiques (0.8.0) : les deux que décrit la politique de
+; confidentialité, cochées par défaut, comme MMail se comportait avant.
+; Décochées, une installation pour tous les utilisateurs les coupe pour la
+; machine, une installation pour un seul utilisateur pose ses réglages à faux
+; (cf. [Registry]). En silence : /MERGETASKS="!sauvegardeauto,!versions".
+; Une mise à jour reprend les choix de l'installation précédente
+; (UsePreviousTasks) ; une case cochée n'efface jamais une coupure posée par
+; l'administrateur.
+Name: "sauvegardeauto"; \
+    Description: "Sauvegarder automatiquement la configuration chez M-Media (chiffrée sur ce poste)"; \
+    GroupDescription: "Connexions automatiques (voir la politique de confidentialité) :"
+Name: "versions"; \
+    Description: "Rechercher les nouvelles versions de MMail auprès de GitHub (une fois par jour)"; \
+    GroupDescription: "Connexions automatiques (voir la politique de confidentialité) :"
 
 [Files]
 ; Le dossier entier : le programme, les bibliothèques Qt et les greffons QML.
@@ -87,6 +121,7 @@ Source: "..\dist\MMail\MMailMAPI32.dll"; DestDir: "{syswow64}"; DestName: "MMail
     Flags: ignoreversion uninsrestartdelete; Check: IsAdminInstallMode; \
     BeforeInstall: EcarterFournisseurMapi
 Source: "..\LICENSE";        DestDir: "{app}"; Flags: ignoreversion
+Source: "..\CONFIDENTIALITE.md"; DestDir: "{app}"; Flags: ignoreversion
 ; Personnalisation à l'installation (0.8.6) : un dossier « personnalisation »
 ; posé à côté de l'installeur — icône, logo, couleurs d'une organisation —
 ; est copié avec MMail. Absent, rien ne change ; une mise à jour, lancée sans
@@ -144,6 +179,21 @@ Root: HKLM; Subkey: "SOFTWARE\Clients\Mail\MMail\DefaultIcon"; ValueType: string
     ValueData: "{app}\{#AppExe},0"; Check: IsAdminInstallMode
 Root: HKLM; Subkey: "SOFTWARE\Clients\Mail\MMail\shell\open\command"; ValueType: string; ValueName: ""; \
     ValueData: """{app}\{#AppExe}"""; Check: IsAdminInstallMode
+; Connexions automatiques décochées (cf. [Tasks]). Pour tous les utilisateurs :
+; coupées pour la machine, comme un administrateur le fait à la main
+; (SauvegardeAutomatique et AvisVersion à 0, lus par cpp/main.cpp) ; la
+; désinstallation retire ces valeurs.
+Root: HKLM; Subkey: "Software\M-Media\MMail"; ValueType: string; ValueName: "SauvegardeAutomatique"; \
+    ValueData: "0"; Flags: uninsdeletevalue; Tasks: not sauvegardeauto; Check: IsAdminInstallMode
+Root: HKLM; Subkey: "Software\M-Media\MMail"; ValueType: string; ValueName: "AvisVersion"; \
+    ValueData: "0"; Flags: uninsdeletevalue; Tasks: not versions; Check: IsAdminInstallMode
+; Pour un seul utilisateur : ses réglages de MMail (Settings de Main.qml, en
+; texte comme Qt les écrit), posés seulement s'ils n'existent pas encore — un
+; choix fait ensuite dans MMail l'emporte sur les mises à jour.
+Root: HKCU; Subkey: "Software\M-Media\MMail\sauvegarde"; ValueType: string; ValueName: "automatique"; \
+    ValueData: "false"; Flags: createvalueifdoesntexist; Tasks: not sauvegardeauto; Check: not IsAdminInstallMode
+Root: HKCU; Subkey: "Software\M-Media\MMail\miseAJour"; ValueType: string; ValueName: "automatique"; \
+    ValueData: "false"; Flags: createvalueifdoesntexist; Tasks: not versions; Check: not IsAdminInstallMode
 
 [UninstallDelete]
 Type: dirifempty; Name: "{app}"

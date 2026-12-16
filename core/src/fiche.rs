@@ -946,8 +946,8 @@ pub fn doublons(fiches: &[(i64, Fiche)]) -> Vec<Vec<i64>> {
         }
     }
     let mut groupes: HashMap<usize, Vec<usize>> = HashMap::new();
-    for i in 0..n {
-        if !est_vide(&fiches[i].1) {
+    for (i, (_, fiche)) in fiches.iter().enumerate() {
+        if !est_vide(fiche) {
             let r = racine(&mut parent, i);
             groupes.entry(r).or_default().push(i);
         }

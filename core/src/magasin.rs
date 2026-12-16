@@ -1961,7 +1961,7 @@ impl Magasin {
                 trouves.push(m);
             }
         }
-        trouves.sort_by(|a, b| (b.horodatage, b.uid).cmp(&(a.horodatage, a.uid)));
+        trouves.sort_by_key(|a| std::cmp::Reverse((a.horodatage, a.uid)));
         Ok(trouves)
     }
 
@@ -1976,7 +1976,7 @@ impl Magasin {
                 trouves.push(t);
             }
         }
-        trouves.sort_by(|a, b| (b.message.horodatage, b.message.uid).cmp(&(a.message.horodatage, a.message.uid)));
+        trouves.sort_by_key(|a| std::cmp::Reverse((a.message.horodatage, a.message.uid)));
         Ok(trouves)
     }
 
@@ -2187,10 +2187,10 @@ impl Magasin {
 
     // ------------------------------------------------------------- agenda
 
-    /// Adresse CalDAV d'un compte (vide si elle n'est pas connue) et heure du
-    /// dernier essai de découverte infructueux.
     // ------------------------------------------------------ carnets d'adresses
 
+    /// Adresse CardDAV d'un compte (vide si elle n'est pas connue) et heure du
+    /// dernier essai de découverte infructueux.
     pub fn carddav(&self, compte: i64) -> Resultat<(String, i64)> {
         Ok(self
             .base
@@ -2392,6 +2392,8 @@ impl Magasin {
             .optional()?)
     }
 
+    /// Adresse CalDAV d'un compte (vide si elle n'est pas connue) et heure du
+    /// dernier essai de découverte infructueux.
     pub fn caldav(&self, compte: i64) -> Resultat<(String, i64)> {
         Ok(self
             .base
@@ -2661,8 +2663,8 @@ pub(crate) fn distance_debut(mot: &[char], cible: &[char]) -> usize {
     for (i, ligne) in d.iter_mut().enumerate() {
         ligne[0] = i;
     }
-    for j in 0..=n {
-        d[0][j] = j;
+    for (j, case) in d[0].iter_mut().enumerate() {
+        *case = j;
     }
     for i in 1..=m {
         for j in 1..=n {

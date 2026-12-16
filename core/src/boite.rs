@@ -29,6 +29,11 @@
 //! elles sont locales, et l'index est en WAL, qui laisse lire pendant que les
 //! fils de travail écrivent.
 
+// Le pont cxx-qt (`qobject`) reprend tels quels les signaux et méthodes vus
+// de QML : `corpsRecu` porte onze valeurs. L'avertissement vise aussi le code
+// que le pont génère : il se règle donc pour tout le module.
+#![allow(clippy::too_many_arguments)]
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -2004,6 +2009,9 @@ fn regrouper(file: Vec<Commande>) -> (Vec<Commande>, usize) {
 }
 
 /// Ce que le fil de travail rend à l'interface.
+// Une valeur à la fois passe d'un fil à l'autre : la taille de la plus grosse
+// variante (`Parti`, qui porte la rédaction) ne coûte rien qui vaille un `Box`.
+#[allow(clippy::large_enum_variant)]
 enum Issue {
     Connecte,
     Arborescence,
@@ -2966,11 +2974,7 @@ impl qobject::Boite {
 
     /// Écrit dans un agenda depuis un fil à part, avec les identifiants de sa
     /// boîte ; relit ensuite l'agenda — réussite ou conflit — et rend compte.
-    fn lancer_ecriture(
-        mut self: Pin<&mut Self>,
-        agenda: i64,
-        travail: Box<dyn FnOnce(&crate::caldav::Acces, &crate::magasin::AgendaLocal) -> Result<(), String> + Send>,
-    ) {
+    fn lancer_ecriture(mut self: Pin<&mut Self>, agenda: i64, travail: TravailAgenda) {
         let Some(magasin) = self.magasin.as_ref() else { return };
         let Some(local) = magasin.agendas().unwrap_or_default().into_iter().find(|a| a.id == agenda) else {
             self.as_mut().evenement_enregistre(false, &QString::from("agenda introuvable"));
@@ -3310,11 +3314,7 @@ impl qobject::Boite {
     /// Comme `lancer_ecriture`, pour une écriture dont l'agenda ne se décide
     /// qu'après avoir relu ceux de la boîte `compte` : le travail reçoit
     /// l'index à jour.
-    fn lancer_pour_compte(
-        mut self: Pin<&mut Self>,
-        compte: i64,
-        travail: Box<dyn FnOnce(&crate::caldav::Acces, &Magasin) -> Result<(), String> + Send>,
-    ) {
+    fn lancer_pour_compte(mut self: Pin<&mut Self>, compte: i64, travail: TravailCompte) {
         let Some(id) = self.identites.get(&compte).cloned() else {
             self.as_mut().evenement_enregistre(false, &QString::from("cette boîte n'est pas connectée"));
             return;
@@ -7231,6 +7231,13 @@ fn atelier(profil: &str) -> PathBuf {
 
 /// Dossier de travail des pièces jointes ouvertes, à côté de l'index. Vidé à
 /// chaque ouverture du profil.
+/// Écriture dans un agenda, faite sur un fil à part (cf. `lancer_ecriture`).
+type TravailAgenda = Box<dyn FnOnce(&crate::caldav::Acces, &crate::magasin::AgendaLocal) -> Result<(), String> + Send>;
+
+/// Écriture dans un agenda choisi après relecture de ceux de la boîte (cf.
+/// `lancer_pour_compte`).
+type TravailCompte = Box<dyn FnOnce(&crate::caldav::Acces, &Magasin) -> Result<(), String> + Send>;
+
 /// Travail d'une écriture dans les carnets (cf. `lancer_contacts`) : rend le
 /// compte rendu, ou le motif de l'échec et s'il vient d'un conflit.
 type TravailContacts = Box<dyn FnOnce(&Magasin, &HashMap<i64, Identifiants>) -> Result<String, (String, bool)> + Send>;
@@ -7992,7 +7999,7 @@ impl Travail {
         // Le dossier ouvert ; à défaut, la boîte de réception : un compte que
         // l'on ne regarde pas voit arriver son courrier sans attendre la veille
         // (compteurs, pastille, boîte de réception unifiée).
-        let ouvert = Some(dossier_surveille(e)).filter(|_| e.client.sait("IDLE"));
+        let ouvert = e.client.sait("IDLE").then(|| dossier_surveille(e));
         if let Some(chemin) = ouvert {
             let debut = assurer_selection(&mut e.client, &chemin).and_then(|()| Ok(e.client.idle_commencer()?));
             match debut {
@@ -8165,6 +8172,8 @@ impl Travail {
     }
 
     /// Connexion, authentification et relevé de l'arborescence.
+    // L'échec rend l'`Issue` remise telle quelle à l'interface (cf. `Issue`).
+    #[allow(clippy::result_large_err)]
     fn etablir(&self, p: &Identifiants) -> Result<Etabli, Issue> {
         let perdue = |etape, message| Issue::Echec { etape, message, session_perdue: true };
         let magasin = Magasin::ouvrir(&self.profil).map_err(|e| perdue("connexion", format!("index local : {e}")))?;
@@ -9181,7 +9190,7 @@ fn differes_echus(
             }
             condstore
                 || maintenant >= echeance + RELAIS_AUTRE_POSTE
-                || champ_differe(&en.brut, redaction::ENTETE_POSTE).map_or(true, |p| p == poste)
+                || champ_differe(&en.brut, redaction::ENTETE_POSTE).is_none_or(|p| p == poste)
         })
         .map(|en| (en.uid, en.modseq))
         .collect()
@@ -9853,18 +9862,16 @@ fn lire_corps(
     Ok(Some((lu, non_lu)))
 }
 
+/// Message lu sans ses grosses pièces jointes, et ses drapeaux.
+type SansPieces = (Vec<u8>, Vec<String>);
+
 /// Un message que cette lecture ne garderait pas sur le poste — reçu il y a
 /// plus d'un mois, ou au-delà du plafond de taille — et assez gros pour que
 /// cela compte, lu sans ses grosses pièces jointes (#179) : avec ses drapeaux,
 /// ou `None` s'il se lit entier. La source (`brut`) se lit toujours entière.
 /// Un refus du serveur ou une réponse qui ne se recompose pas le font lire
 /// entier ; une session perdue remonte.
-fn lire_sans_pieces(
-    e: &mut Etabli,
-    dossier: i64,
-    uid: u32,
-    brut: bool,
-) -> Result<Option<(Vec<u8>, Vec<String>)>, Echec> {
+fn lire_sans_pieces(e: &mut Etabli, dossier: i64, uid: u32, brut: bool) -> Result<Option<SansPieces>, Echec> {
     if brut {
         return Ok(None);
     }
@@ -10083,24 +10090,28 @@ const APLAT_PNG: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
+/// Image distante téléchargée : type MIME et octets ; `None` si elle n'est pas
+/// venue.
+type ImageDistante = Option<(String, Vec<u8>)>;
+
 /// Images distantes d'un message, à la demande de l'utilisateur : HTTPS seul,
 /// 5 Mo par image, quatre téléchargements à la fois, une seconde tentative
 /// après une erreur de réseau. Une image qui ne vient pas reste un aplat —
 /// rien n'empêche l'affichage du message. `None` si
 /// `actuel` cesse d'être vrai : vérifié entre deux lots, il abandonne les
 /// téléchargements d'un message que l'utilisateur a quitté.
-fn telecharger(adresses: &[String], actuel: &dyn Fn() -> bool) -> Option<Vec<Option<(String, Vec<u8>)>>> {
+fn telecharger(adresses: &[String], actuel: &dyn Fn() -> bool) -> Option<Vec<ImageDistante>> {
     const TAILLE: usize = 5 * 1024 * 1024;
     const MAX: usize = 60;
     const EN_PARALLELE: usize = 4;
-    let mut resultats: Vec<Option<(String, Vec<u8>)>> = vec![None; adresses.len()];
+    let mut resultats: Vec<ImageDistante> = vec![None; adresses.len()];
     let a_faire: Vec<usize> =
         (0..adresses.len().min(MAX)).filter(|&i| adresses[i].to_ascii_lowercase().starts_with("https://")).collect();
     for lot in a_faire.chunks(EN_PARALLELE) {
         if !actuel() {
             return None;
         }
-        let lus: Vec<(usize, Option<(String, Vec<u8>)>)> = thread::scope(|portee| {
+        let lus: Vec<(usize, ImageDistante)> = thread::scope(|portee| {
             let fils: Vec<_> = lot
                 .iter()
                 .map(|&i| {
@@ -11722,7 +11733,7 @@ mod tests {
             selectionnable,
             ..Default::default()
         };
-        let dossiers = vec![
+        let dossiers = [
             d("INBOX", "", 3, true),
             d("INBOX/clients", "", 2, true),
             d("INBOX/clients/2026", "", 1, true),
@@ -12031,7 +12042,7 @@ mod tests {
             separateur: "/".into(),
             role: String::new(),
         };
-        let json = json_trouves(&[t.clone()], &HashMap::new());
+        let json = json_trouves(std::slice::from_ref(&t), &HashMap::new());
         assert!(
             json.contains(r#""proprietaire":"","rolePartage":"","segments":["INBOX","Clients"],"role":""}]"#),
             "{json}"

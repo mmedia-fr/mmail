@@ -243,7 +243,7 @@ fn relever_boite(
     let detail: Vec<String> = non_lus.iter().take(PLAFOND).map(u32::to_string).collect();
     let mut entetes = client.entetes(&detail.join(","))?;
     entetes.retain(|e| non_lus.contains(&e.uid));
-    entetes.sort_by(|a, b| b.uid.cmp(&a.uid));
+    entetes.sort_by_key(|a| std::cmp::Reverse(a.uid));
     let messages = entetes
         .iter()
         .map(|e| {

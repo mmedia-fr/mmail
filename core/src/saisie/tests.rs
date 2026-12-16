@@ -225,7 +225,7 @@ fn reunion_participants_et_reponses_gardees() {
     let (_, ical) = creer(&s, paris(), maintenant()).unwrap();
     assert!(ical.contains("ORGANIZER;CN=Alice Martin:mailto:alice@exemple.fr"), "{ical}");
     let racine = analyser(&ical).unwrap();
-    let (organisateur, invites) = personnes(&racine.enfants.iter().find(|c| c.nom == "VEVENT").unwrap());
+    let (organisateur, invites) = personnes(racine.enfants.iter().find(|c| c.nom == "VEVENT").unwrap());
     assert_eq!(organisateur.unwrap().adresse, "alice@exemple.fr");
     assert_eq!(
         invites.iter().map(|p| (p.nom.as_str(), p.adresse.as_str(), p.statut.as_str())).collect::<Vec<_>>(),

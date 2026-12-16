@@ -386,7 +386,7 @@ fn par_decalages(definition: &Composant) -> Option<chrono_tz::Tz> {
             .iter()
             .filter(|c| c.nom == genre)
             .filter_map(|c| c.propriete("TZOFFSETTO").and_then(|p| lire_decalage(&p.valeur)))
-            .last()
+            .next_back()
     };
     let nom = match (decalage("STANDARD"), decalage("DAYLIGHT")) {
         (Some(60), Some(120)) => "Europe/Paris",

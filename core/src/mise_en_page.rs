@@ -175,9 +175,12 @@ fn texte_visible(noeuds: &[Noeud]) -> usize {
         .sum()
 }
 
+/// Élément en cours de lecture : nom, attributs, enfants déjà lus.
+type ElementOuvert = (String, Vec<(String, String)>, Vec<Noeud>);
+
 /// Arbre du HTML, ou `None` s'il n'est pas bien formé.
 fn analyser(html: &str) -> Option<Vec<Noeud>> {
-    let mut pile: Vec<(String, Vec<(String, String)>, Vec<Noeud>)> = vec![(String::new(), Vec::new(), Vec::new())];
+    let mut pile: Vec<ElementOuvert> = vec![(String::new(), Vec::new(), Vec::new())];
     let mut reste = html;
     while let Some(debut) = reste.find('<') {
         if debut > 0 {

@@ -521,10 +521,13 @@ mod essais_ecriture {
     const PERSO: &str = "/dav/u/Contacts/personal/";
     const PARTAGE: &str = "/dav/u/Contacts/partage/";
 
+    /// Un carnet du faux serveur : étiquette, et par fiche son ETag et son texte.
+    type CarnetFaux = (u32, BTreeMap<String, (String, String)>);
+
     #[derive(Default)]
     struct Faux {
         /// Par carnet : étiquette, et par fiche son ETag et son texte.
-        carnets: RefCell<BTreeMap<String, (u32, BTreeMap<String, (String, String)>)>>,
+        carnets: RefCell<BTreeMap<String, CarnetFaux>>,
         version: RefCell<u32>,
     }
 

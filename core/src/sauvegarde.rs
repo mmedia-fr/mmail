@@ -535,7 +535,7 @@ pub fn analyser_liste(corps: &[u8]) -> Vec<Copie> {
                 .collect()
         })
         .unwrap_or_default();
-    copies.sort_by(|a, b| b.date.cmp(&a.date));
+    copies.sort_by_key(|a| std::cmp::Reverse(a.date));
     copies
 }
 

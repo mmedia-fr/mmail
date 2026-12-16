@@ -534,7 +534,9 @@ pub fn assembler(images: &[(Pixmap, u16)], vitesse: i32) -> Result<Vec<u8>, Stri
             let couleurs: Vec<u8> = (0..cote * cote).filter(|i| dessines[*i]).flat_map(|i| cible[i]).collect();
             let distinctes: std::collections::BTreeSet<[u8; 4]> =
                 couleurs.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
-            let (palette, indice): (Vec<u8>, Box<dyn Fn(&[u8; 4]) -> u8>) = if distinctes.len() <= 255 {
+            // Rang d'une couleur dans la palette.
+            type Indice = Box<dyn Fn(&[u8; 4]) -> u8>;
+            let (palette, indice): (Vec<u8>, Indice) = if distinctes.len() <= 255 {
                 let liste: Vec<[u8; 4]> = distinctes.into_iter().collect();
                 let palette = liste.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
                 (palette, Box::new(move |c: &[u8; 4]| liste.binary_search(c).map(|i| i as u8).unwrap_or(0)))
@@ -639,11 +641,11 @@ mod tests {
         // Valeurs de `jitter` calculées par node (même calcul en f64) : les
         // lamelles glissent comme dans le Hub.
         for (i, js) in [
-            (0, -0.34877714588947129),
+            (0, -0.348_777_145_889_471_3),
             (1, 0.6180793925159378),
             (2, 0.45235397027863655),
             (10, 0.47423375733160356),
-            (21, -0.34728005858232791),
+            (21, -0.347_280_058_582_327_9),
         ] {
             assert!((alea(i) - js).abs() < 1e-9, "{i} : {} au lieu de {js}", alea(i));
         }

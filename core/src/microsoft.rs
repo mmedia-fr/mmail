@@ -773,17 +773,17 @@ fn dossier_graph_par(t: &mut Transport, jeton: &str, chemin: &str, separateur: &
 /// à partir du lien rendu.
 const PAGES_DELTA: usize = 20;
 
+/// Ce que rend `categories_delta` : les `(Message-ID, catégories)` vus, et le
+/// lien du prochain passage.
+pub type CategoriesDelta = (Vec<(String, Vec<String>)>, String);
+
 /// Catégories des messages d'un dossier par la requête « delta » de Graph : la
 /// première fois (`lien` vide), tout le dossier ; ensuite, ce qui a changé
 /// depuis le lien rendu la fois d'avant. Rend les `(Message-ID, catégories)`
 /// vus — un message sans catégorie en rend une liste vide, pour effacer celles
 /// qu'il avait — et le lien du prochain passage. Un lien périmé
 /// (`SyncStateNotFound`, HTTP 410) fait repartir de zéro.
-pub fn categories_delta(
-    jeton: &str,
-    dossier: &str,
-    lien: &str,
-) -> Result<(Vec<(String, Vec<String>)>, String), ErreurOAuth> {
+pub fn categories_delta(jeton: &str, dossier: &str, lien: &str) -> Result<CategoriesDelta, ErreurOAuth> {
     categories_delta_par(&mut |d: &Demande| http::envoyer(d), jeton, dossier, lien)
 }
 
@@ -792,7 +792,7 @@ fn categories_delta_par(
     jeton: &str,
     dossier: &str,
     lien: &str,
-) -> Result<(Vec<(String, Vec<String>)>, String), ErreurOAuth> {
+) -> Result<CategoriesDelta, ErreurOAuth> {
     let depart =
         format!("{GRAPH}/mailFolders/{}/messages/delta?$select=internetMessageId,categories", encoder(dossier));
     let mut url = if lien.is_empty() { depart.clone() } else { lien.to_string() };
@@ -2446,8 +2446,8 @@ mod tests {
         assert_eq!(preset_proche("rouge"), None);
         assert_eq!(preset_proche("#12345"), None);
         // Chaque couleur d'Outlook revient à elle-même.
-        for n in 0..25 {
-            assert_eq!(preset_proche(COULEURS_OUTLOOK[n]), Some(format!("preset{n}")));
+        for (n, couleur) in COULEURS_OUTLOOK.iter().enumerate() {
+            assert_eq!(preset_proche(couleur), Some(format!("preset{n}")));
         }
     }
 

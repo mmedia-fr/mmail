@@ -401,10 +401,12 @@ pub fn analyser_fetch(reponse: &str, litteraux: &[Vec<u8>]) -> Vec<Entete> {
         let Some((corps, _)) = ligne.find(" FETCH ").and_then(|i| entre_parentheses(&ligne[i + 7..])) else {
             continue;
         };
-        let mut entete = Entete::default();
-        entete.uid = nombre_apres(&corps, "UID ").unwrap_or(0) as u32;
-        entete.taille = nombre_apres(&corps, "RFC822.SIZE ").unwrap_or(0) as u32;
-        entete.modseq = nombre_apres(&corps, "MODSEQ (").unwrap_or(0);
+        let mut entete = Entete {
+            uid: nombre_apres(&corps, "UID ").unwrap_or(0) as u32,
+            taille: nombre_apres(&corps, "RFC822.SIZE ").unwrap_or(0) as u32,
+            modseq: nombre_apres(&corps, "MODSEQ (").unwrap_or(0),
+            ..Default::default()
+        };
         if let Some(reste) = corps.split_once("FLAGS ").map(|(_, r)| r) {
             if let Some((drapeaux, _)) = entre_parentheses(reste) {
                 entete.drapeaux = drapeaux.split_whitespace().map(str::to_string).collect();

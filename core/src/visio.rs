@@ -370,7 +370,7 @@ mod essais {
     #[test]
     fn alphabet_sans_signes_ambigus() {
         assert_eq!(ALPHABET.len(), 32);
-        for o in [b'l', b'o', b'0', b'1'] {
+        for o in *b"lo01" {
             assert!(!ALPHABET.contains(&o));
         }
         // Chaque reste d'octet tombe sur un signe, chaque signe sur 8 octets.

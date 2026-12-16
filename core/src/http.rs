@@ -346,9 +346,13 @@ pub fn analyser_reponse(brut: &[u8]) -> Resultat<Reponse> {
     analyser_reponse_bornee(brut, TAILLE_MAX)
 }
 
+/// Tête d'une réponse : statut, en-têtes (noms en minuscules), position où
+/// commence le corps.
+type Tete = (u16, Vec<(String, String)>, usize);
+
 /// Statut et en-têtes (noms en minuscules) d'une réponse, dont `brut` contient
 /// au moins la tête ; et la position où commence le corps.
-fn analyser_tete(brut: &[u8]) -> Resultat<(u16, Vec<(String, String)>, usize)> {
+fn analyser_tete(brut: &[u8]) -> Resultat<Tete> {
     let fin = brut
         .windows(4)
         .position(|w| w == b"\r\n\r\n")

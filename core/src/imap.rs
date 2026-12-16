@@ -81,6 +81,10 @@ const CHAMPS_ENTETE: &str = "FROM TO CC SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFE
 
 pub type Resultat<T> = Result<T, Erreur>;
 
+/// Ce que le serveur dit d'un déplacement (`COPYUID`, UIDPLUS) : validité des
+/// UID de la cible et, pour chaque message, (UID source, UID cible).
+pub type CopieUid = (u32, Vec<(u32, u32)>);
+
 #[derive(Debug)]
 pub enum Erreur {
     Reseau(String),
@@ -624,7 +628,7 @@ impl Client {
     /// UIDPLUS) : sa validité et, pour chaque message, (UID source, UID
     /// cible) — de quoi annuler le déplacement sans chercher les messages.
     /// `None` si le serveur ne le dit pas.
-    pub fn deplacer(&mut self, uids: &[u32], cible: &str) -> Resultat<Option<(u32, Vec<(u32, u32)>)>> {
+    pub fn deplacer(&mut self, uids: &[u32], cible: &str) -> Resultat<Option<CopieUid>> {
         if uids.is_empty() {
             return Ok(None);
         }

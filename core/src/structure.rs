@@ -90,7 +90,7 @@ fn lire<'a>(texte: &'a str, litteraux: &[Vec<u8>]) -> Option<(Valeur, &'a str)> 
         let octets = litteraux.get(indice)?.clone();
         return Some((Valeur::Texte(octets), &apres[fin + MARQUEUR.len_utf8()..]));
     }
-    let fin = texte.find(|c: char| matches!(c, ' ' | '(' | ')' | '\r' | '\n')).unwrap_or(texte.len());
+    let fin = texte.find([' ', '(', ')', '\r', '\n']).unwrap_or(texte.len());
     if fin == 0 {
         return None;
     }

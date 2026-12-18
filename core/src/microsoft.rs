@@ -127,6 +127,15 @@ const PORTEE_AUTORISATION_REGLAGES: &str =
 pub const PORTEE_AGENDA: &str = "offline_access https://graph.microsoft.com/Calendars.ReadWrite";
 const PORTEE_AUTORISATION_AGENDA: &str = "offline_access openid https://graph.microsoft.com/Calendars.ReadWrite";
 
+/// Agendas des collègues : ceux d'autres boîtes de l'organisation dont le
+/// propriétaire a donné le droit de lecture (`/users/{adresse}/calendar`),
+/// ajoutés un à un dans MMail. Demandé à part, comme toute autorisation
+/// nouvelle, la première fois qu'un tel agenda est ajouté : un compte qui n'en
+/// suit aucun ne le demande jamais. Lecture seule (`Read.Shared`).
+pub const PORTEE_AGENDAS_COLLEGUES: &str = "offline_access https://graph.microsoft.com/Calendars.Read.Shared";
+const PORTEE_AUTORISATION_AGENDAS_COLLEGUES: &str =
+    "offline_access openid https://graph.microsoft.com/Calendars.Read.Shared";
+
 /// Contacts (0.9.0) : lus par Graph (`contacts`), Exchange Online n'offrant
 /// pas CardDAV. Demandé à part, comme les agendas, depuis le carnet
 /// d'adresses ; `ReadWrite` dès la lecture, pour l'écriture qui suivra.
@@ -147,6 +156,9 @@ const MICROSOFT_CLIENT_ID_AVANT: &str = "7b6c8863-79ca-42b3-8149-313df37a3993";
 
 /// Graph, pour le compte de la personne connectée.
 const GRAPH: &str = "https://graph.microsoft.com/v1.0/me";
+
+/// Graph, pour une autre boîte de l'organisation (agendas des collègues).
+const GRAPH_BOITES: &str = "https://graph.microsoft.com/v1.0/users";
 
 pub mod agenda;
 pub mod contacts;
@@ -252,6 +264,18 @@ pub fn url_autorisation_agenda(client: &str, redirection: &str, defi: &str, etat
     url_autorisation_de(client, redirection, defi, etat, adresse, PORTEE_AUTORISATION_AGENDA, "")
 }
 
+/// Page de Microsoft qui demande l'autorisation de lire les agendas des
+/// collègues d'un compte déjà connecté (`PORTEE_AGENDAS_COLLEGUES`).
+pub fn url_autorisation_agendas_collegues(
+    client: &str,
+    redirection: &str,
+    defi: &str,
+    etat: &str,
+    adresse: &str,
+) -> String {
+    url_autorisation_de(client, redirection, defi, etat, adresse, PORTEE_AUTORISATION_AGENDAS_COLLEGUES, "")
+}
+
 /// Page de Microsoft qui demande l'autorisation de lire les contacts de la
 /// boîte d'un compte déjà connecté (`PORTEE_CONTACTS`).
 pub fn url_autorisation_contacts(client: &str, redirection: &str, defi: &str, etat: &str, adresse: &str) -> String {
@@ -316,6 +340,18 @@ pub fn echanger_code_agenda(
     adresse: &str,
 ) -> Result<ReponseJeton, ErreurOAuth> {
     echanger_code_pour(client, code, verificateur, redirection, adresse, PORTEE_AGENDA)
+}
+
+/// Comme `echanger_code`, pour le jeton des agendas des collègues
+/// (`PORTEE_AGENDAS_COLLEGUES`).
+pub fn echanger_code_agendas_collegues(
+    client: &str,
+    code: &str,
+    verificateur: &str,
+    redirection: &str,
+    adresse: &str,
+) -> Result<ReponseJeton, ErreurOAuth> {
+    echanger_code_pour(client, code, verificateur, redirection, adresse, PORTEE_AGENDAS_COLLEGUES)
 }
 
 /// Comme `echanger_code`, pour le jeton des contacts (`PORTEE_CONTACTS`).
@@ -2596,6 +2632,13 @@ mod tests {
         let url = url_autorisation_contacts("C", "http://localhost:1", "D", "E", "a@exemple.fr");
         assert!(url.contains(&format!("scope={}", encoder(PORTEE_AUTORISATION_CONTACTS))), "{url}");
         assert!(url.contains("Contacts.ReadWrite") && !url.contains("Calendars") && !url.contains("prompt="), "{url}");
+        // Les agendas des collègues : leur portée seule, en lecture.
+        let url = url_autorisation_agendas_collegues("C", "http://localhost:1", "D", "E", "a@exemple.fr");
+        assert!(url.contains(&format!("scope={}", encoder(PORTEE_AUTORISATION_AGENDAS_COLLEGUES))), "{url}");
+        assert!(
+            url.contains("Calendars.Read.Shared") && !url.contains("Calendars.ReadWrite") && !url.contains("prompt="),
+            "{url}"
+        );
     }
 
     /// Un filtre tel quel, sans le contrôle de `filtres::lire` (qui refuse

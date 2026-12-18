@@ -426,6 +426,16 @@ le poste, dans le fuseau du poste ; les fuseaux nommés à la manière de Window
 connexion ; il se synchronise au démarrage, tous les quarts d'heure, et sur
 « Actualiser ».
 
+**Agenda d'un collègue (Microsoft 365)** : Microsoft ne donne à MMail que les
+agendas que la boîte a ajoutés à sa liste. L'agenda d'un collègue qui vous en a
+donné la lecture dans Outlook s'ajoute par « Agenda d'un collègue… », sous la
+liste des agendas, et l'adresse de sa boîte. Il se range sous « Collègues », au
+nom de son propriétaire, en lecture seule et sans rappels ; sa croix le retire
+de MMail sans rien changer chez Microsoft. La première fois, MMail demande à
+part le droit de lire les agendas partagés avec la boîte
+(`Calendars.Read.Shared`) : une organisation qui réserve ce consentement à son
+administrateur doit l'accorder.
+
 **Créer, modifier, supprimer** : « Nouvel événement », ou un double clic sur un
 créneau de la semaine, du jour ou sur une case du mois, ou encore, à la
 souris, un cliquer-glisser sur les demi-heures voulues de la semaine ou du jour

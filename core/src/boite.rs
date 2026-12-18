@@ -1059,6 +1059,33 @@ pub mod qobject {
         #[cxx_name = "autoriserAgendasMicrosoft"]
         fn autoriser_agendas_microsoft(self: Pin<&mut Boite>, compte: i32) -> QString;
 
+        /// Comptes Microsoft 365 connectés, pour les agendas des collègues, en
+        /// JSON : `[{compte, adresse, etat}]`, comme `agendasMicrosoft` ;
+        /// `a_autoriser` : un agenda de collègue est suivi, sa lecture n'est
+        /// pas autorisée.
+        #[qinvokable]
+        #[cxx_name = "agendasCollegues"]
+        fn agendas_collegues(&self) -> QString;
+
+        /// Agendas des collègues : comme `autoriserAgendasMicrosoft`, pour
+        /// leur autorisation à part. Issue : `agendasColleguesAutorises`.
+        #[qinvokable]
+        #[cxx_name = "autoriserAgendasCollegues"]
+        fn autoriser_agendas_collegues(self: Pin<&mut Boite>, compte: i32) -> QString;
+
+        /// Ajoute aux agendas du compte Microsoft 365 `compte` celui de la
+        /// boîte `adresse` d'un collègue, qui en a donné la lecture, puis
+        /// relance la synchronisation. Rend ce qui l'empêche, vide sinon.
+        #[qinvokable]
+        #[cxx_name = "ajouterAgendaCollegue"]
+        fn ajouter_agenda_collegue(self: Pin<&mut Boite>, compte: i32, adresse: &QString) -> QString;
+
+        /// Retire l'agenda d'un collègue de MMail (rien n'est touché chez
+        /// Microsoft). Faux si `agenda` n'est pas l'agenda d'un collègue.
+        #[qinvokable]
+        #[cxx_name = "retirerAgendaCollegue"]
+        fn retirer_agenda_collegue(self: Pin<&mut Boite>, agenda: i32) -> bool;
+
         /// Comptes Microsoft 365 connectés, pour le carnet d'adresses (0.9.0),
         /// en JSON : `[{compte, adresse, etat}]`, comme `agendasMicrosoft`.
         #[qinvokable]
@@ -1406,6 +1433,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "contactsMicrosoftAutorises"]
         fn contacts_microsoft_autorises(self: Pin<&mut Boite>, compte: i32, message: &QString);
+
+        /// Issue de `autoriserAgendasCollegues`, comme pour les agendas.
+        #[qsignal]
+        #[cxx_name = "agendasColleguesAutorises"]
+        fn agendas_collegues_autorises(self: Pin<&mut Boite>, compte: i32, message: &QString);
 
         /// Écriture dans l'agenda terminée : `message` dit pourquoi elle a
         /// échoué.
@@ -2246,6 +2278,9 @@ pub struct BoiteRust {
     agendas_microsoft: HashMap<i64, bool>,
     /// De même pour la lecture des contacts Microsoft 365 (0.9.0).
     contacts_microsoft: HashMap<i64, bool>,
+    /// Par compte Microsoft 365 : la lecture des agendas des collègues est-elle
+    /// autorisée (dernière demande de jeton) ?
+    agendas_collegues: HashMap<i64, bool>,
     /// Comptes dont le serveur est (ou n'est pas) celui de MMEDIA, vérifié
     /// une fois par lancement avec la synchronisation des agendas (cf.
     /// `visio::meme_serveur`) : service de visio d'office.
@@ -2371,6 +2406,7 @@ impl Default for BoiteRust {
             agenda_occupe: false,
             agendas_microsoft: HashMap::new(),
             contacts_microsoft: HashMap::new(),
+            agendas_collegues: HashMap::new(),
             serveurs_mmedia: HashMap::new(),
             agendas_a_relire: false,
             contacts_occupe: false,
@@ -2466,6 +2502,8 @@ impl qobject::Boite {
                     "invitations": crate::microsoft::agenda::est_graph(&a.adresse)
                         || magasin.planification(a.compte).ok().flatten().unwrap_or(false),
                     "microsoft": crate::microsoft::agenda::est_graph(&a.adresse),
+                    // L'agenda d'un collègue (lecture seule, retiré à la main).
+                    "collegue": crate::microsoft::agenda::collegue(&a.adresse).is_some(),
                     // Le service de visio du compte ; jamais pour un agenda
                     // Microsoft 365, dont les réunions passent par Teams.
                     "visio": comptes.iter().find(|c| c.id == a.compte).map(|c| crate::visio::service_de_l_agenda(
@@ -2505,6 +2543,16 @@ impl qobject::Boite {
         // Par compte Microsoft 365 : ses agendas, ses contacts (0.9.0), chacun
         // selon son autorisation.
         let mut microsoft: Vec<(i64, String, crate::oauth::Partage, bool, bool)> = Vec::new();
+        // Comptes Microsoft 365 qui suivent l'agenda d'un collègue, selon leur
+        // autorisation à part.
+        let mut collegues: Vec<(i64, String, crate::oauth::Partage)> = Vec::new();
+        let suivis: Vec<i64> = magasin
+            .agendas()
+            .unwrap_or_default()
+            .iter()
+            .filter(|a| crate::microsoft::agenda::collegue(&a.adresse).is_some())
+            .map(|a| a.compte)
+            .collect();
         for c in magasin.comptes().unwrap_or_default() {
             let Some(id) = self.identites.get(&c.id) else { continue };
             match &id.oauth {
@@ -2512,6 +2560,9 @@ impl qobject::Boite {
                 Some(j) if crate::oauth::fournisseur(j) == crate::oauth::Fournisseur::Microsoft => {
                     let agenda = insister || self.agendas_microsoft.get(&c.id) != Some(&false);
                     let contacts = insister || self.contacts_microsoft.get(&c.id) != Some(&false);
+                    if suivis.contains(&c.id) && (insister || self.agendas_collegues.get(&c.id) != Some(&false)) {
+                        collegues.push((c.id, c.adresse.clone(), j.clone()));
+                    }
                     if agenda || contacts {
                         microsoft.push((c.id, c.adresse, j.clone(), agenda, contacts));
                     }
@@ -2519,7 +2570,7 @@ impl qobject::Boite {
                 Some(_) => {}
             }
         }
-        if comptes.is_empty() && microsoft.is_empty() {
+        if comptes.is_empty() && microsoft.is_empty() && collegues.is_empty() {
             return;
         }
         // Serveur de MMEDIA ou non : une fois par compte et par lancement,
@@ -2545,6 +2596,7 @@ impl qobject::Boite {
             let mut erreurs = Vec::new();
             let (mut autorises, mut refuses) = (Vec::new(), Vec::new());
             let (mut contacts_autorises, mut contacts_refuses) = (Vec::new(), Vec::new());
+            let (mut collegues_autorises, mut collegues_refuses) = (Vec::new(), Vec::new());
             match Magasin::ouvrir(&profil) {
                 Ok(magasin) => {
                     for (compte, adresse, jetons, _, contacts) in &microsoft {
@@ -2594,6 +2646,31 @@ impl qobject::Boite {
                             Err(_) => refuses.push(*compte),
                         }
                     }
+                    // Les agendas des collègues, après ceux de la boîte : sa
+                    // synchronisation garde leurs lignes.
+                    for (compte, adresse, jetons) in &collegues {
+                        match crate::microsoft::jeton_acces(jetons, crate::microsoft::PORTEE_AGENDAS_COLLEGUES) {
+                            Ok(jeton) => {
+                                collegues_autorises.push(*compte);
+                                match crate::microsoft::agenda::synchroniser_collegues(
+                                    &magasin,
+                                    *compte,
+                                    &jeton,
+                                    chrono::Utc::now(),
+                                ) {
+                                    Ok(bilan) => {
+                                        change |= bilan.change;
+                                        erreurs.extend(bilan.erreurs.into_iter().map(|e| format!("{adresse} : {e}")));
+                                    }
+                                    Err(e) => erreurs.push(format!("{adresse} (agendas des collègues) : {e}")),
+                                }
+                            }
+                            Err(crate::microsoft::ErreurOAuth::Reseau(m)) => {
+                                erreurs.push(format!("{adresse} (agendas des collègues) : {m}"))
+                            }
+                            Err(_) => collegues_refuses.push(*compte),
+                        }
+                    }
                     for (compte, adresse, id) in &comptes {
                         let acces =
                             crate::caldav::Acces { utilisateur: &id.utilisateur, mot_de_passe: &id.mot_de_passe };
@@ -2628,6 +2705,12 @@ impl qobject::Boite {
                 for compte in contacts_refuses {
                     boite.as_mut().rust_mut().contacts_microsoft.insert(compte, false);
                 }
+                for compte in collegues_autorises {
+                    boite.as_mut().rust_mut().agendas_collegues.insert(compte, true);
+                }
+                for compte in collegues_refuses {
+                    boite.as_mut().rust_mut().agendas_collegues.insert(compte, false);
+                }
                 boite.as_mut().set_agenda_occupe(false);
                 boite.as_mut().agendas_synchronises(change, &QString::from(&erreurs.join("\n")));
                 if std::mem::take(&mut boite.as_mut().rust_mut().agendas_a_relire) {
@@ -2646,6 +2729,58 @@ impl qobject::Boite {
 
     pub fn contacts_microsoft(&self) -> QString {
         self.etats_microsoft(&self.contacts_microsoft)
+    }
+
+    pub fn agendas_collegues(&self) -> QString {
+        self.etats_microsoft(&self.agendas_collegues)
+    }
+
+    pub fn ajouter_agenda_collegue(mut self: Pin<&mut Self>, compte: i32, adresse: &QString) -> QString {
+        let compte = compte as i64;
+        let boite = adresse.to_string().trim().to_lowercase();
+        if !crate::microsoft::agenda::boite_valide(&boite) {
+            return QString::from("adresse de boîte invalide");
+        }
+        let microsoft = self
+            .identites
+            .get(&compte)
+            .and_then(|id| id.oauth.as_ref())
+            .is_some_and(|j| crate::oauth::fournisseur(j) == crate::oauth::Fournisseur::Microsoft);
+        if !microsoft {
+            return QString::from("l'agenda d'un collègue ne s'ajoute qu'à une boîte Microsoft 365 connectée");
+        }
+        let Some(magasin) = self.magasin.as_ref() else {
+            return QString::from("index local indisponible");
+        };
+        let propre = magasin.compte_par_id(compte).ok().flatten().map(|c| c.adresse.to_lowercase());
+        if propre.as_deref() == Some(boite.as_str()) {
+            return QString::from("c'est l'adresse de cette boîte : ses agendas y sont déjà");
+        }
+        let adresse_index = crate::microsoft::agenda::adresse_collegue(&boite);
+        match magasin.ajouter_agenda(compte, &adresse_index, &boite) {
+            Ok((_, false)) => return QString::from("cet agenda est déjà dans la liste"),
+            Ok(_) => {}
+            Err(e) => return QString::from(&format!("index local : {e}")),
+        }
+        // Une autorisation refusée plus tôt se redemande par le bouton ; sinon
+        // la lecture part tout de suite.
+        if self.agenda_occupe {
+            self.as_mut().rust_mut().agendas_a_relire = true;
+        } else {
+            self.as_mut().synchroniser_agendas(true);
+        }
+        QString::default()
+    }
+
+    pub fn retirer_agenda_collegue(self: Pin<&mut Self>, agenda: i32) -> bool {
+        let Some(magasin) = self.magasin.as_ref() else { return false };
+        let suivi = magasin
+            .agendas()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|a| a.id == agenda as i64)
+            .is_some_and(|a| crate::microsoft::agenda::collegue(&a.adresse).is_some());
+        suivi && magasin.retirer_agenda(agenda as i64).unwrap_or(false)
     }
 
     /// Comptes Microsoft 365 connectés et l'état d'une autorisation à part
@@ -3266,6 +3401,11 @@ impl qobject::Boite {
             self.as_mut().evenement_enregistre(false, &QString::from("agenda introuvable"));
             return;
         };
+        // L'agenda d'un collègue se lit seulement (`Calendars.Read.Shared`).
+        if crate::microsoft::agenda::collegue(&local.adresse).is_some() {
+            self.as_mut().evenement_enregistre(false, &QString::from("agenda d'un collègue, en lecture seule"));
+            return;
+        }
         self.lancer_graph(local.compte, ecriture);
     }
 
@@ -3566,6 +3706,10 @@ impl qobject::Boite {
         self.autoriser_graph(compte as i64, AutorisationGraph::Contacts)
     }
 
+    pub fn autoriser_agendas_collegues(self: Pin<&mut Self>, compte: i32) -> QString {
+        self.autoriser_graph(compte as i64, AutorisationGraph::AgendasCollegues)
+    }
+
     /// Demande à part une autorisation de Microsoft 365 (agendas, contacts)
     /// pour un compte déjà connecté : l'adresse de la page de Microsoft, à
     /// ouvrir dans le navigateur ; l'issue revient par le signal du volet.
@@ -3608,6 +3752,9 @@ impl qobject::Boite {
             AutorisationGraph::Contacts => {
                 ms::url_autorisation_contacts(&client, &ecoute.redirection, &pkce.defi, &etat, &adresse)
             }
+            AutorisationGraph::AgendasCollegues => {
+                ms::url_autorisation_agendas_collegues(&client, &ecoute.redirection, &pkce.defi, &etat, &adresse)
+            }
         };
         let fil = self.qt_thread();
         let lance = thread::Builder::new().name("mmail-microsoft".into()).spawn(move || {
@@ -3619,6 +3766,9 @@ impl qobject::Boite {
                     AutorisationGraph::Contacts => {
                         ms::echanger_code_contacts(&client, &code, &pkce.verificateur, &ecoute.redirection, &adresse)
                     }
+                    AutorisationGraph::AgendasCollegues => ms::echanger_code_agendas_collegues(
+                        &client, &code, &pkce.verificateur, &ecoute.redirection, &adresse,
+                    ),
                 })
                 .map(|r| crate::oauth::retenir(&jetons, quoi.portee(), &r.acces, r.duree))
                 .map_err(|x| x.to_string());
@@ -3639,6 +3789,7 @@ impl qobject::Boite {
             match quoi {
                 AutorisationGraph::Agendas => self.as_mut().rust_mut().agendas_microsoft.insert(compte, true),
                 AutorisationGraph::Contacts => self.as_mut().rust_mut().contacts_microsoft.insert(compte, true),
+                AutorisationGraph::AgendasCollegues => self.as_mut().rust_mut().agendas_collegues.insert(compte, true),
             };
         }
         match quoi {
@@ -3647,6 +3798,9 @@ impl qobject::Boite {
             }
             AutorisationGraph::Contacts => {
                 self.as_mut().contacts_microsoft_autorises(compte as i32, &QString::from(&message))
+            }
+            AutorisationGraph::AgendasCollegues => {
+                self.as_mut().agendas_collegues_autorises(compte as i32, &QString::from(&message))
             }
         }
         if issue.is_ok() {
@@ -7254,6 +7408,7 @@ fn erreur_contacts(e: Erreur) -> (String, bool) {
 enum AutorisationGraph {
     Agendas,
     Contacts,
+    AgendasCollegues,
 }
 
 impl AutorisationGraph {
@@ -7261,6 +7416,7 @@ impl AutorisationGraph {
         match self {
             AutorisationGraph::Agendas => crate::microsoft::PORTEE_AGENDA,
             AutorisationGraph::Contacts => crate::microsoft::PORTEE_CONTACTS,
+            AutorisationGraph::AgendasCollegues => crate::microsoft::PORTEE_AGENDAS_COLLEGUES,
         }
     }
 
@@ -7268,6 +7424,7 @@ impl AutorisationGraph {
         match self {
             AutorisationGraph::Agendas => "les agendas",
             AutorisationGraph::Contacts => "les contacts",
+            AutorisationGraph::AgendasCollegues => "les agendas de vos collègues",
         }
     }
 }

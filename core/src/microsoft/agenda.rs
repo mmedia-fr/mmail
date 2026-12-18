@@ -21,13 +21,22 @@
 //! occurrence ou d'un événement, de toute une série (sans toucher à son
 //! horaire ni à sa répétition, qui se changent dans Outlook), réponse aux
 //! réunions — Exchange envoie lui-même invitations et réponses.
+//!
+//! Agendas des collègues : `/me/calendars` ne donne que ceux que la boîte a
+//! ajoutés à sa liste. L'agenda d'une autre boîte de l'organisation, dont le
+//! propriétaire a donné le droit de lecture, s'ajoute donc dans MMail par son
+//! adresse (`adresse_collegue`) : sa ligne dans l'index est l'abonnement, que
+//! la synchronisation des agendas de la boîte garde. Il se lit par
+//! `/users/{adresse}/calendar` (`synchroniser_collegues`), avec son
+//! autorisation à part (`PORTEE_AGENDAS_COLLEGUES`), en lecture seule et sans
+//! rappels : ce sont les rendez-vous d'un autre.
 
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_json::Value;
 
-use super::{appeler_avec, reponse_json, Transport, GRAPH};
+use super::{appeler_avec, reponse_json, Transport, GRAPH, GRAPH_BOITES};
 use crate::agenda::{echapper, Composant, Propriete};
 use crate::http::{self, Demande};
 use crate::magasin::{Magasin, ObjetAgenda};
@@ -46,6 +55,35 @@ pub fn est_graph(adresse: &str) -> bool {
 /// L'identifiant Graph d'un agenda, d'après son adresse dans l'index.
 pub fn identifiant(adresse: &str) -> &str {
     adresse.strip_prefix(PREFIXE).unwrap_or(adresse)
+}
+
+/// Préfixe de l'adresse de l'agenda d'un collègue dans l'index, devant
+/// l'adresse de sa boîte. Un identifiant Graph ne contient ni `:` ni `@` :
+/// pas de confusion avec un agenda de la boîte.
+pub const PREFIXE_COLLEGUE: &str = "graph:de:";
+
+/// L'adresse dans l'index de l'agenda principal de la boîte `boite`.
+pub fn adresse_collegue(boite: &str) -> String {
+    format!("{PREFIXE_COLLEGUE}{}", boite.trim().to_lowercase())
+}
+
+/// La boîte du collègue dont l'agenda a l'adresse `adresse` dans l'index ;
+/// `None` pour un agenda de la boîte elle-même.
+pub fn collegue(adresse: &str) -> Option<&str> {
+    adresse.strip_prefix(PREFIXE_COLLEGUE).filter(|b| !b.is_empty())
+}
+
+/// Une adresse de boîte plausible : `nom@domaine.tld`, sans espace ni
+/// caractère qui changerait l'adresse Graph.
+pub fn boite_valide(boite: &str) -> bool {
+    let b = boite.trim();
+    let Some((nom, domaine)) = b.split_once('@') else { return false };
+    !nom.is_empty()
+        && domaine.contains('.')
+        && !domaine.starts_with('.')
+        && !domaine.ends_with('.')
+        && !domaine.contains('@')
+        && b.chars().all(|c| c.is_ascii_alphanumeric() || "@.-_+'".contains(c))
 }
 
 /// Période lue autour du jour : six mois en arrière, dix-huit en avant.
@@ -121,8 +159,18 @@ fn synchroniser_par(
     maintenant: DateTime<Utc>,
 ) -> Result<Bilan, String> {
     let distants = agendas_par(t, jeton).map_err(|e| e.to_string())?;
-    let descriptions: Vec<(String, String, String, bool)> =
+    let mut descriptions: Vec<(String, String, String, bool)> =
         distants.iter().map(|a| (format!("{PREFIXE}{}", a.id), a.nom.clone(), a.couleur.clone(), a.ecriture)).collect();
+    // Les agendas des collègues ne sont pas dans la liste de la boîte : ils
+    // restent tels quels (cf. `synchroniser_collegues`).
+    descriptions.extend(
+        magasin
+            .agendas()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|l| l.compte == compte && collegue(&l.adresse).is_some())
+            .map(|l| (l.adresse, l.nom, l.couleur, l.ecriture)),
+    );
     let mut bilan = Bilan { agendas: distants.len(), ..Bilan::default() };
     bilan.change |= magasin.poser_agendas(compte, &descriptions).map_err(|e| e.to_string())?;
     let (de, a) = (maintenant - Duration::days(JOURS_AVANT), maintenant + Duration::days(JOURS_APRES));
@@ -130,7 +178,9 @@ fn synchroniser_par(
     for distant in &distants {
         let cle = format!("{PREFIXE}{}", distant.id);
         let Some(local) = locaux.iter().find(|l| l.compte == compte && l.adresse == cle) else { continue };
-        match synchroniser_agenda(t, magasin, local.id, &distant.id, adresse, jeton, de, a) {
+        let racine = format!("{GRAPH}/calendars/{}", encoder(&distant.id));
+        let source = Source { racine: &racine, boite: GRAPH, moi: adresse, rappels: true };
+        match synchroniser_agenda(t, magasin, local.id, &source, jeton, de, a) {
             Ok((lus, retires)) => {
                 bilan.lus += lus;
                 bilan.retires += retires;
@@ -140,6 +190,94 @@ fn synchroniser_par(
         }
     }
     Ok(bilan)
+}
+
+/// Synchronise les agendas des collègues suivis par le compte `compte` (cf.
+/// `adresse_collegue`). `jeton` : un jeton de `PORTEE_AGENDAS_COLLEGUES`.
+/// Un agenda illisible — droit retiré, boîte disparue — n'arrête pas les
+/// autres : son motif est dans `erreurs`, ses rendez-vous restent.
+pub fn synchroniser_collegues(
+    magasin: &Magasin,
+    compte: i64,
+    jeton: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<Bilan, String> {
+    synchroniser_collegues_par(&mut |d: &Demande| http::envoyer(d), magasin, compte, jeton, maintenant)
+}
+
+fn synchroniser_collegues_par(
+    t: &mut Transport,
+    magasin: &Magasin,
+    compte: i64,
+    jeton: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<Bilan, String> {
+    let suivis: Vec<_> = magasin
+        .agendas()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|l| l.compte == compte && collegue(&l.adresse).is_some())
+        .collect();
+    let mut bilan = Bilan { agendas: suivis.len(), ..Bilan::default() };
+    let (de, a) = (maintenant - Duration::days(JOURS_AVANT), maintenant + Duration::days(JOURS_APRES));
+    for local in &suivis {
+        let Some(boite) = collegue(&local.adresse) else { continue };
+        let base = format!("{GRAPH_BOITES}/{}", encoder(boite));
+        let racine = format!("{base}/calendar");
+        let description = match decrire_collegue(t, jeton, &racine, boite) {
+            Ok(d) => d,
+            Err(e) => {
+                bilan.erreurs.push(format!("agenda de {boite} : {}", motif_collegue(&e)));
+                continue;
+            }
+        };
+        bilan.change |= magasin.decrire_agenda(local.id, &description.0, &description.1).map_err(|e| e.to_string())?;
+        let source = Source { racine: &racine, boite: &base, moi: boite, rappels: false };
+        match synchroniser_agenda(t, magasin, local.id, &source, jeton, de, a) {
+            Ok((lus, retires)) => {
+                bilan.lus += lus;
+                bilan.retires += retires;
+                bilan.change |= lus + retires > 0;
+            }
+            Err(e) => bilan.erreurs.push(format!("agenda de {boite} : {e}")),
+        }
+    }
+    Ok(bilan)
+}
+
+/// Nom et couleur de l'agenda d'un collègue : le nom de son propriétaire —
+/// celui de l'agenda est le plus souvent « Calendrier » —, sinon son adresse.
+fn decrire_collegue(
+    t: &mut Transport,
+    jeton: &str,
+    racine: &str,
+    boite: &str,
+) -> Result<(String, String), ErreurOAuth> {
+    let url = format!("{racine}?$select=id,name,color,hexColor,owner");
+    let a = reponse_json(&appeler_avec(t, jeton, "GET", &url, "", b"", PAGE_LEGERE, &[])?)?;
+    let proprietaire = a.pointer("/owner/name").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    let nom = if proprietaire.is_empty() { boite.to_string() } else { proprietaire.to_string() };
+    Ok((nom, couleur_de(&a)))
+}
+
+/// Ce que Graph répond quand l'agenda d'un collègue ne se lit pas, en clair.
+fn motif_collegue(e: &ErreurOAuth) -> String {
+    match e {
+        ErreurOAuth::Refus { code, .. }
+            if matches!(code.as_str(), "ErrorAccessDenied" | "AccessDenied" | "ErrorItemNotFound" | "HTTP 403") =>
+        {
+            "son propriétaire ne l'a pas partagé avec vous".into()
+        }
+        ErreurOAuth::Refus { code, .. }
+            if matches!(
+                code.as_str(),
+                "ErrorInvalidUser" | "MailboxNotEnabledForRESTAPI" | "ResourceNotFound" | "HTTP 404"
+            ) =>
+        {
+            "boîte inconnue de Microsoft 365".into()
+        }
+        autre => autre.to_string(),
+    }
 }
 
 /// Les agendas de la boîte.
@@ -183,11 +321,21 @@ fn couleur_de(a: &Value) -> String {
     .to_string()
 }
 
-/// La période d'un agenda, champs `champs`.
-fn vue(agenda: &str, de: DateTime<Utc>, a: DateTime<Utc>, champs: &str) -> String {
+/// D'où se lit un agenda : son adresse Graph (`racine`), celle de la boîte
+/// qui le porte (`boite`, pour lire une occurrence par son identifiant),
+/// l'adresse de la personne dont les réponses aux réunions sont celles de
+/// `responseStatus` (`moi`), et si ses rappels sont à montrer.
+struct Source<'a> {
+    racine: &'a str,
+    boite: &'a str,
+    moi: &'a str,
+    rappels: bool,
+}
+
+/// La période d'un agenda (`racine`), champs `champs`.
+fn vue(racine: &str, de: DateTime<Utc>, a: DateTime<Utc>, champs: &str) -> String {
     format!(
-        "{GRAPH}/calendars/{}/calendarView?startDateTime={}&endDateTime={}&$select={champs}&$top={PAGE}",
-        encoder(agenda),
+        "{racine}/calendarView?startDateTime={}&endDateTime={}&$select={champs}&$top={PAGE}",
         de.format("%Y-%m-%dT%H:%M:%SZ"),
         a.format("%Y-%m-%dT%H:%M:%SZ"),
     )
@@ -220,9 +368,10 @@ fn lister(t: &mut Transport, jeton: &str, depart: String, taille: usize) -> Resu
     Ok(sortie)
 }
 
-/// Une occurrence, par son identifiant ; `None` si elle a disparu entre-temps.
-fn lire_une(t: &mut Transport, jeton: &str, id: &str) -> Result<Option<Value>, ErreurOAuth> {
-    let url = format!("{GRAPH}/events/{}?$select={CHAMPS}", encoder(id));
+/// Une occurrence de la boîte `boite`, par son identifiant ; `None` si elle a
+/// disparu entre-temps.
+fn lire_une(t: &mut Transport, jeton: &str, boite: &str, id: &str) -> Result<Option<Value>, ErreurOAuth> {
+    let url = format!("{boite}/events/{}?$select={CHAMPS}", encoder(id));
     let r = appeler_avec(t, jeton, "GET", &url, "", b"", PAGE_COMPLETE, &preferences())?;
     if r.statut == 404 {
         return Ok(None);
@@ -233,18 +382,16 @@ fn lire_une(t: &mut Transport, jeton: &str, id: &str) -> Result<Option<Value>, E
 /// Compare les occurrences de la période à celles de l'index : relit les
 /// nouvelles et les modifiées, retire celles qui ont disparu — de l'agenda,
 /// ou de la période. Rend le nombre d'occurrences lues et retirées.
-#[allow(clippy::too_many_arguments)]
 fn synchroniser_agenda(
     t: &mut Transport,
     magasin: &Magasin,
     agenda: i64,
-    id: &str,
-    moi: &str,
+    source: &Source,
     jeton: &str,
     de: DateTime<Utc>,
     a: DateTime<Utc>,
 ) -> Result<(usize, usize), String> {
-    let legere = lister(t, jeton, vue(id, de, a, "id,changeKey"), PAGE_LEGERE).map_err(|e| e.to_string())?;
+    let legere = lister(t, jeton, vue(source.racine, de, a, "id,changeKey"), PAGE_LEGERE).map_err(|e| e.to_string())?;
     let distants: HashMap<String, String> = legere
         .iter()
         .filter_map(|o| {
@@ -263,29 +410,39 @@ fn synchroniser_agenda(
     let completes: Vec<Value> = if a_lire.len() <= UNE_A_UNE {
         let mut liste = Vec::new();
         for id in &a_lire {
-            if let Some(o) = lire_une(t, jeton, id).map_err(|e| e.to_string())? {
+            if let Some(o) = lire_une(t, jeton, source.boite, id).map_err(|e| e.to_string())? {
                 liste.push(o);
             }
         }
         liste
     } else {
-        lister(t, jeton, vue(id, de, a, CHAMPS), PAGE_COMPLETE)
+        lister(t, jeton, vue(source.racine, de, a, CHAMPS), PAGE_COMPLETE)
             .map_err(|e| e.to_string())?
             .into_iter()
             .filter(|o| o.get("id").and_then(Value::as_str).is_some_and(|i| a_lire.contains(i)))
             .collect()
     };
-    let objets: Vec<ObjetAgenda> = completes.iter().filter_map(|o| ranger(o, moi)).collect();
+    let objets: Vec<ObjetAgenda> = completes.iter().filter_map(|o| ranger(o, source.moi, source.rappels)).collect();
     magasin.poser_evenements(agenda, &objets).map_err(|e| e.to_string())?;
     Ok((objets.len(), a_retirer.len()))
 }
 
 /// Une occurrence prête à ranger. Illisible, elle est rangée sans texte : son
 /// `changeKey` retenu, elle n'est pas redemandée tant qu'elle ne change pas.
-fn ranger(o: &Value, moi: &str) -> Option<ObjetAgenda> {
+/// Sans `rappels`, elle n'en porte aucun (agenda d'un collègue).
+fn ranger(o: &Value, moi: &str, rappels: bool) -> Option<ObjetAgenda> {
     let href = o.get("id").and_then(Value::as_str).filter(|v| !v.is_empty())?.to_string();
     let etag = o.get("changeKey").and_then(Value::as_str).unwrap_or_default().to_string();
-    let ical = vevent(o, moi).unwrap_or_default();
+    let ical = if rappels {
+        vevent(o, moi)
+    } else {
+        let mut sans = o.clone();
+        if let Some(objet) = sans.as_object_mut() {
+            objet.insert("isReminderOn".into(), Value::Bool(false));
+        }
+        vevent(&sans, moi)
+    }
+    .unwrap_or_default();
     let (debut, fin) = crate::agenda::etendue(&ical).unwrap_or((0, i64::MIN));
     Some(ObjetAgenda { href, etag, ical, debut, fin })
 }
@@ -1187,5 +1344,118 @@ mod tests {
         let journal = faux.journal.borrow();
         assert!(!journal.iter().any(|u| u.contains("/events/")), "pas une à une");
         assert_eq!(journal.iter().filter(|u| u.contains("/calendarView?")).count(), 2);
+    }
+
+    #[test]
+    fn adresses_des_agendas_de_collegues() {
+        assert_eq!(adresse_collegue(" Paul@Exemple.fr "), "graph:de:paul@exemple.fr");
+        assert_eq!(collegue("graph:de:paul@exemple.fr"), Some("paul@exemple.fr"));
+        assert_eq!(collegue("graph:AAMkAGI2T="), None);
+        assert_eq!(collegue("graph:de:"), None);
+        assert!(est_graph(&adresse_collegue("paul@exemple.fr")));
+        assert!(boite_valide("paul.martin@exemple.fr") && boite_valide("o'brien+agenda@exemple.co.uk"));
+        for faux in [
+            "paul", "paul@", "@exemple.fr", "paul@exemple", "paul@.fr", "paul@exemple.", "a@b@c.fr",
+            "paul @exemple.fr", "paul@exemple.fr/x", "paul@exemple.fr?a=1",
+        ] {
+            assert!(!boite_valide(faux), "{faux}");
+        }
+    }
+
+    /// Deux collègues suivis : l'un a partagé son agenda, l'autre non.
+    struct FauxCollegues {
+        journal: RefCell<Vec<String>>,
+    }
+
+    impl FauxCollegues {
+        fn repondre(&self, d: &Demande) -> crate::imap::Resultat<http::Reponse> {
+            self.journal.borrow_mut().push(d.url.to_string());
+            let json = |statut: u16, v: Value| http::Reponse {
+                statut,
+                type_contenu: "application/json".into(),
+                redirection: None,
+                corps: v.to_string().into_bytes(),
+                adresse: String::new(),
+                entetes: Vec::new(),
+            };
+            let url = d.url;
+            let mut reunion = simple("p1", "a", "Chantier", 9);
+            reunion["isReminderOn"] = Value::Bool(true);
+            reunion["reminderMinutesBeforeStart"] = serde_json::json!(15);
+            if url.contains("/users/zoe%40exemple.fr/") {
+                return Ok(json(
+                    403,
+                    serde_json::json!({"error": {"code": "ErrorAccessDenied", "message": "Access is denied."}}),
+                ));
+            }
+            if url.starts_with("https://graph.microsoft.com/v1.0/users/paul%40exemple.fr/calendar?$select=") {
+                return Ok(json(
+                    200,
+                    serde_json::json!({"id": "P", "name": "Calendrier", "color": "lightGreen", "hexColor": "",
+                                       "owner": {"name": "Paul Martin", "address": "paul@exemple.fr"}}),
+                ));
+            }
+            if url.starts_with("https://graph.microsoft.com/v1.0/users/paul%40exemple.fr/calendar/calendarView?") {
+                let valeur = if url.contains("$select=id,changeKey&") {
+                    serde_json::json!([{"id": "p1", "changeKey": "a"}])
+                } else {
+                    serde_json::json!([reunion])
+                };
+                return Ok(json(200, serde_json::json!({ "value": valeur })));
+            }
+            if url.starts_with("https://graph.microsoft.com/v1.0/users/paul%40exemple.fr/events/p1?") {
+                return Ok(json(200, reunion));
+            }
+            Ok(json(404, serde_json::json!({"error": {"code": "Inconnu", "message": url}})))
+        }
+    }
+
+    #[test]
+    fn agendas_des_collegues() {
+        let magasin = Magasin::en_memoire().unwrap();
+        let compte = magasin.compte("moi@exemple.fr", "outlook.office365.com", 993, "moi@exemple.fr").unwrap();
+        let (paul, ajoute) =
+            magasin.ajouter_agenda(compte, &adresse_collegue("Paul@exemple.fr"), "paul@exemple.fr").unwrap();
+        assert!(ajoute);
+        assert_eq!(
+            magasin.ajouter_agenda(compte, &adresse_collegue("paul@exemple.fr"), "paul@exemple.fr").unwrap(),
+            (paul, false),
+            "déjà suivi"
+        );
+        magasin.ajouter_agenda(compte, &adresse_collegue("zoe@exemple.fr"), "zoe@exemple.fr").unwrap();
+        let faux = FauxCollegues { journal: RefCell::new(Vec::new()) };
+        let maintenant = utc("2026-11-06T08:00:00Z");
+        let bilan =
+            synchroniser_collegues_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "J", maintenant).unwrap();
+        assert_eq!((bilan.agendas, bilan.lus, bilan.change), (2, 1, true));
+        assert_eq!(bilan.erreurs, vec!["agenda de zoe@exemple.fr : son propriétaire ne l'a pas partagé avec vous"]);
+        // Le nom du propriétaire, sa couleur, en lecture seule ; la réunion
+        // sans son rappel : c'est celui d'un autre.
+        let agendas = magasin.agendas().unwrap();
+        let a = agendas.iter().find(|a| a.id == paul).unwrap();
+        assert_eq!((a.nom.as_str(), a.couleur.as_str(), a.ecriture), ("Paul Martin", "#5FB35F", false));
+        assert_eq!(titres(&magasin), vec!["Chantier"]);
+        let ical = magasin.evenements_periode(0, i64::MAX).unwrap().into_iter().map(|(_, _, i)| i).collect::<String>();
+        assert!(!ical.contains("VALARM"), "{ical}");
+        // La réunion d'un collègue n'est pas celle de la boîte (invitations).
+        assert!(magasin.objet_par_uid(compte, "UID-p1").unwrap().is_none());
+        // La synchronisation des agendas de la boîte garde ceux des
+        // collègues, et ne les lit pas.
+        let mut boite = Faux {
+            agendas: vec![serde_json::json!({"id": "CAL1", "name": "Calendrier", "canEdit": true})],
+            periodes: HashMap::from([("CAL1".to_string(), vec![simple("e1", "a", "Un", 9)])]),
+            journal: RefCell::new(Vec::new()),
+        };
+        let bilan =
+            synchroniser_par(&mut |d: &Demande| boite.repondre(d), &magasin, compte, "moi@exemple.fr", "J", maintenant)
+                .unwrap();
+        assert_eq!((bilan.agendas, bilan.lus), (1, 1));
+        assert!(!boite.journal.get_mut().iter().any(|u| u.contains("/users/")));
+        let noms: Vec<String> = magasin.agendas().unwrap().iter().map(|a| a.nom.clone()).collect();
+        assert_eq!(noms, vec!["Calendrier", "Paul Martin", "zoe@exemple.fr"], "ceux de la boîte d'abord");
+        assert_eq!(titres(&magasin), vec!["Chantier", "Un"]);
+        // Retiré, l'agenda emporte ses rendez-vous.
+        assert!(magasin.retirer_agenda(paul).unwrap());
+        assert_eq!(titres(&magasin), vec!["Un"]);
     }
 }

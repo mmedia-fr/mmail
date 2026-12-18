@@ -21,6 +21,7 @@ Item {
         id: noyau
         signal agendasSynchronises(bool change, string erreurs)
         signal agendasMicrosoftAutorises(string compte, string message)
+        signal agendasColleguesAutorises(string compte, string message)
         signal visioPrete(string lien, string message)
         signal evenementEnregistre(bool ok, string message)
         property string erreur: ""
@@ -31,6 +32,7 @@ Item {
                                      affiche: true, ecriture: true, invitations: true, microsoft: false, visio: "" }])
         }
         function agendasMicrosoft() { return "[]" }
+        function agendasCollegues() { return "[]" }
         function vueAgenda(genre, jour) {
             var j = []
             for (var i = 0; i < 7; ++i)

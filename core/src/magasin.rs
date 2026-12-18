@@ -2417,7 +2417,7 @@ impl Magasin {
         let mut requete = self.base.prepare(
             "SELECT g.id, g.account_id, g.adresse, g.nom, g.couleur, g.ctag, g.affiche, g.ecriture
              FROM agendas g JOIN accounts a ON a.id = g.account_id
-             ORDER BY a.rang IS NULL, a.rang, a.id, g.nom COLLATE NOCASE, g.id",
+             ORDER BY a.rang IS NULL, a.rang, a.id, g.adresse LIKE 'graph:de:%', g.nom COLLATE NOCASE, g.id",
         )?;
         let agendas = requete
             .query_map([], |l| {
@@ -2471,6 +2471,36 @@ impl Magasin {
         }
         transaction.commit()?;
         Ok(change)
+    }
+
+    /// Ajoute à la boîte `compte` un agenda que sa synchronisation ne donne
+    /// pas d'elle-même (l'agenda d'un collègue, cf.
+    /// `microsoft::agenda::adresse_collegue`). Rend son identifiant, et faux
+    /// s'il y était déjà.
+    pub fn ajouter_agenda(&self, compte: i64, adresse: &str, nom: &str) -> Resultat<(i64, bool)> {
+        let ajoute = self.base.execute(
+            "INSERT OR IGNORE INTO agendas (account_id, adresse, nom, couleur, ecriture) VALUES (?1, ?2, ?3, '', 0)",
+            params![compte, adresse, nom],
+        )? > 0;
+        let id = self.base.query_row(
+            "SELECT id FROM agendas WHERE account_id = ?1 AND adresse = ?2",
+            params![compte, adresse],
+            |l| l.get(0),
+        )?;
+        Ok((id, ajoute))
+    }
+
+    /// Retire un agenda de l'index, et ses événements.
+    pub fn retirer_agenda(&self, agenda: i64) -> Resultat<bool> {
+        Ok(self.base.execute("DELETE FROM agendas WHERE id = ?1", params![agenda])? > 0)
+    }
+
+    /// Change le nom et la couleur d'un agenda. Vrai s'ils ont changé.
+    pub fn decrire_agenda(&self, agenda: i64, nom: &str, couleur: &str) -> Resultat<bool> {
+        Ok(self.base.execute(
+            "UPDATE agendas SET nom = ?2, couleur = ?3 WHERE id = ?1 AND (nom <> ?2 OR couleur <> ?3)",
+            params![agenda, nom, couleur],
+        )? > 0)
     }
 
     pub fn poser_ctag(&self, agenda: i64, ctag: &str) -> Resultat<()> {
@@ -2554,7 +2584,8 @@ impl Magasin {
 
     /// Objet des agendas d'un compte qui porte l'UID `uid`. Le texte est filtré
     /// sur un morceau de l'UID — une ligne longue peut être pliée plus loin —,
-    /// puis l'UID de chaque candidat vérifié.
+    /// puis l'UID de chaque candidat vérifié. Les agendas des collègues n'en
+    /// sont pas : la même réunion y est la copie d'un autre, pas la sienne.
     pub fn objet_par_uid(&self, compte: i64, uid: &str) -> Resultat<Option<ObjetLocal>> {
         if uid.is_empty() {
             return Ok(None);
@@ -2562,7 +2593,7 @@ impl Magasin {
         let morceau: String = uid.chars().take(40).collect();
         let mut requete = self.base.prepare(
             "SELECT e.id, e.agenda_id, e.href, e.etag, e.ical FROM evenements e JOIN agendas g ON g.id = e.agenda_id
-             WHERE g.account_id = ?1 AND instr(e.ical, ?2) > 0",
+             WHERE g.account_id = ?1 AND instr(e.ical, ?2) > 0 AND g.adresse NOT LIKE 'graph:de:%'",
         )?;
         let candidats = requete
             .query_map(params![compte, morceau], |l| {

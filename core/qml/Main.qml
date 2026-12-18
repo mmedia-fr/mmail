@@ -348,17 +348,10 @@ ApplicationWindow {
     property var inachevesPartout: []
     readonly property int resultatsMax: 1000
     property bool resultatsTronques: false
-    // Tri des résultats d'une recherche (demande du mainteneur, 11/10) : fait sur le
-    // poste, jamais demandé au serveur — un tri IMAP sur un gros dossier
-    // continue de tourner après qu'on l'a abandonné (constaté le 05/10).
-    property string triRecherche: "recents"
-    readonly property var trisRecherche: [
-        { cle: "recents", libelle: qsTr("Plus récents") },
-        { cle: "anciens", libelle: qsTr("Plus anciens") },
-        { cle: "expediteur", libelle: qsTr("Expéditeur") },
-        { cle: "objet", libelle: qsTr("Objet") },
-        { cle: "taille", libelle: qsTr("Plus gros") }
-    ].concat(rechercheGlobale ? [{ cle: "dossier", libelle: qsTr("Dossier") }] : [])
+    // « Trier par » (cf. TriMessages.qml) : les tris proposés et celui en
+    // vigueur, pour la liste d'un dossier, une recherche ou Toutes les BàL.
+    readonly property var trisListe: triMessages.tris
+    readonly property string triListe: triMessages.cle
     property string cleChoisie: ""
     property var dossierAvantRecherche: null
     // Recherche en cours dans une seule boîte, tous ses dossiers (0.8.3) : son
@@ -572,6 +565,10 @@ ApplicationWindow {
         // Liste des messages regroupée par date de réception, comme Outlook
         // (0.6.29, demande du mainteneur du 30/10 ; cf. fenetre.bornesGroupes).
         property bool groupesDates: true
+        // « Trier par » de la liste, pour tous les dossiers et les
+        // recherches (cf. fenetre.trisListe) : « recents », « anciens »,
+        // « expediteur », « objet », « taille », « dossier ».
+        property string triListe: "recents"
         // Boutons de la barre du message et de la barre du haut : le nom à
         // côté du pictogramme (demande du mainteneur du 12/11, « Affichage ›
         // Boutons des barres »). Au bureau seulement : cf. libellesBarres.
@@ -1909,6 +1906,14 @@ ApplicationWindow {
             groupe: ""
         }
         Component.onCompleted: clear()
+    }
+    TriMessages {
+        id: triMessages
+        choisi: reglages.triListe
+        rechercheGlobale: fenetre.rechercheGlobale
+        listeMulti: fenetre.listeMulti
+        roleCourant: fenetre.roleCourant
+        modele: modeleMessages
     }
 
     SplitView {
@@ -4787,7 +4792,23 @@ ApplicationWindow {
         var enHaut = listeEnHaut()
         var c = JSON.parse(boite.changementsListe(complet === true))
         if (c.complet !== undefined) {
-            poserListe(c.complet, c.suite === true)
+            if (triMessages.autreQueLIndex)
+                poserListeTriee(c.complet, c.suite === true)
+            else
+                poserListe(c.complet, c.suite === true)
+            return
+        }
+        // Rangée autrement que l'index : chaque ligne se place, ou se
+        // retrouve, selon le tri.
+        if (triMessages.autreQueLIndex) {
+            var bornesTri = bornesGroupes()
+            var hors = triMessages.appliquer(c, function(uid) { return fenetre.masquee(cleDeplacement(uid)) },
+                                             function(h) { return groupeDate(h, bornesTri) })
+            if (enHaut)
+                colonneListe.vueMessages.positionViewAtBeginning()
+            oublierAbsents(hors)
+            majInfoDossier()
+            majCategoriesAffichees()
             return
         }
         var absents = {}
@@ -4926,6 +4947,25 @@ ApplicationWindow {
     function completerListe() {
         while (minuteurSuite.running)
             chargerSuite()
+    }
+
+    /// Liste d'un dossier rangée autrement que l'index, qui la rend du plus
+    /// récent au plus ancien, par pages (demande d'un utilisateur du
+    /// 18/12/2026) : elle se lit en entier, d'un trait, puis se trie sur le
+    /// poste. Le coût vient surtout de l'analyse du JSON et du tri : de l'ordre
+    /// d'une seconde pour 40 000 messages, quelques dizaines de millisecondes
+    /// pour quelques milliers. Les changements suivants s'appliquent ligne à
+    /// ligne (cf. TriMessages.appliquer). `premiere` : la première page ; le
+    /// reste se lit tout de suite si `suite`.
+    function poserListeTriee(premiere, suite) {
+        arreterSuite()
+        var lignes = premiere
+        while (suite) {
+            var r = JSON.parse(boite.suiteListe(5000))
+            lignes = lignes.concat(r.lignes)
+            suite = r.suite === true
+        }
+        poserListe(triMessages.poser(lignes))
     }
 
     /// Retire de la sélection et de l'affichage les messages disparus.
@@ -5095,7 +5135,7 @@ ApplicationWindow {
             // Les plus récents d'abord pour la coupure, puis le tri choisi.
             trouves.sort(function(a, b) { return b.h - a.h || b.uid - a.uid })
             resultatsTronques = trouves.length > resultatsMax
-            poserListe(trierResultats(trouves.slice(0, resultatsMax).map(function(r) {
+            poserListe(triMessages.trier(trouves.slice(0, resultatsMax).map(function(r) {
                 // Une liste JS deviendrait un sous-modèle dans la ListModel.
                 r.cheminAffiche = cheminResultat(r)
                 delete r.segments
@@ -5119,36 +5159,27 @@ ApplicationWindow {
             lignes = lignes.filter(function(r) { return !r.lu || nonLusMontres[r.uid] })
             lignes.forEach(function(r) { nonLusMontres[r.uid] = true })
         }
-        poserListe(trierResultats(lignes))
+        poserListe(triMessages.trier(lignes))
     }
 
-    /// Résultats rangés selon `triRecherche` ; à égalité, les plus récents
-    /// d'abord. L'objet se compare sans ses « RE : », « TR : » : une
-    /// conversation reste groupée.
-    function trierResultats(lignes) {
-        var recents = function(a, b) { return b.h - a.h || b.uid - a.uid }
-        var parTexte = function(valeur) {
-            return function(a, b) { return valeur(a).localeCompare(valeur(b)) || recents(a, b) }
-        }
-        var comparer = {
-            anciens: function(a, b) { return a.h - b.h || a.uid - b.uid },
-            expediteur: parTexte(function(m) { return (m.expediteur || m.adresse || "").toLowerCase() }),
-            objet: parTexte(function(m) {
-                return (m.sujet || "").replace(/^\s*((re|tr|fw|fwd|aw|wg)\s*(\[\d+\])?\s*:\s*)+/i, "")
-                        .toLowerCase()
-            }),
-            taille: function(a, b) { return b.taille - a.taille || recents(a, b) },
-            dossier: parTexte(function(m) { return (m.cheminAffiche || "").toLowerCase() })
-        }[triRecherche] || recents
-        return lignes.slice().sort(comparer)
-    }
-
-    function trierRecherche(cle) {
-        triRecherche = cle
-        if (!enRecherche)
-            return
-        poserResultats()
+    /// « Trier par » : la liste affichée — dossier, recherche ou toutes les
+    /// BàL — se range selon `cle`, et le choix reste pour les suivantes.
+    function trierListe(cle) {
+        // Maj+clic étend ensuite la sélection depuis le même message, à son
+        // nouveau rang : ce qui le range est noté avant que la liste change.
+        var a = ancre >= 0 && ancre < modeleMessages.count ? modeleMessages.get(ancre) : null
+        var repere = a ? { uid: a.uid, h: a.h, taille: a.taille, expediteur: a.expediteur, adresse: a.adresse,
+                           destinataires: a.destinataires, sujet: a.sujet, role: a.role,
+                           cheminAffiche: a.cheminAffiche } : null
+        reglages.triListe = cle
+        if (enRecherche)
+            poserResultats()
+        else if (vueUnifiee)
+            poserBoitesUnifiees()
+        else if (boite.dossierCourant.length > 0)
+            rafraichirListe(true)
         colonneListe.vueMessages.positionViewAtBeginning()
+        ancre = repere ? triMessages.rangExact(repere, triMessages.cleDe(repere)) : -1
     }
 
     function sortirRechercheGlobale() {
@@ -5292,13 +5323,15 @@ ApplicationWindow {
     /// leur, et la vue sa position.
     function poserBoitesUnifiees() {
         arreterSuite()
-        var lignes = grouper(JSON.parse(boite.boitesDeReception()).map(function(r) {
+        // Rangées selon « Trier par », comme un dossier (18/12/2026) : le
+        // noyau les rend du plus récent au plus ancien.
+        var lignes = triMessages.trier(grouper(JSON.parse(boite.boitesDeReception()).map(function(r) {
             r.cheminAffiche = cheminResultat(r)
             delete r.segments
             return r
         }).filter(function(r) {
             return !fenetre.masquee(r.compte + "|" + r.chemin + "|" + r.uid)
-        }))
+        })))
         var cle = function(m) { return fenetre.cleResultat(m.compte, m.chemin, m.uid) }
         var voulues = {}
         for (var i = 0; i < lignes.length; ++i)
@@ -5315,7 +5348,7 @@ ApplicationWindow {
                 else
                     modeleMessages.remove(k)
             }
-            // Le noyau rend les lignes dans l'ordre de la liste : chacune est
+            // Les lignes arrivent dans l'ordre de la liste : chacune est
             // à son rang, à mettre à jour, à insérer, ou plus bas — deux
             // messages de même date peuvent changer d'ordre d'une lecture à
             // l'autre.
@@ -6841,11 +6874,9 @@ ApplicationWindow {
             lignes[i].groupe = groupeDate(lignes[i].h, bornes)
         return lignes
     }
-    // Groupes montrés : liste triée par date seulement — une recherche rangée
+    // Groupes montrés : liste triée par date seulement — une liste rangée
     // par expéditeur, objet, taille ou dossier n'en a pas.
-    readonly property bool groupesVisibles: reglages.groupesDates
-                                            && (!enRecherche || triRecherche === "recents"
-                                                || triRecherche === "anciens")
+    readonly property bool groupesVisibles: reglages.groupesDates && triMessages.parDate
     // Passé minuit, « Aujourd'hui » devient « Hier » : le jour se relève chaque
     // minute — un minuteur calé sur minuit manquerait le réveil d'un poste
     // mis en veille la veille au soir.

@@ -59,8 +59,10 @@ SwipeDelegate {
                                                        model.motsCles || "", boite.revisionCategories)
     // Éléments envoyés : les destinataires, comme Outlook, plutôt que
     // l'expéditeur, partout soi-même (demande d'une utilisatrice, 18/10). Tant que
-    // le dossier n'a pas été relu, ou sans « À » ni « Cc », l'expéditeur.
-    readonly property string auteurLigne: roleLigne === "Sent" && (model.destinataires || "") !== ""
+    // le dossier n'a pas été relu, ou sans « À » ni « Cc », l'expéditeur. Les
+    // brouillons aussi (18/12/2026) : la liste s'y trie par destinataire.
+    readonly property string auteurLigne: (roleLigne === "Sent" || roleLigne === "Drafts")
+                                          && (model.destinataires || "") !== ""
                                           ? qsTr("À : %1").arg(model.destinataires) : model.expediteur
     swipe.enabled: fenetre.tactile
     swipe.left: roleLigne === "Trash" ? null : fondIndesirable

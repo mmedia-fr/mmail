@@ -7387,6 +7387,9 @@ ApplicationWindow {
                 scenarios.lancerScenarioAnnuler()
             if (essai.scenario === "molette")
                 scenarios.lancerScenarioMolette()
+            // « ascenseurs » : flèches des ascenseurs, demande du 18/12/2026.
+            if (essai.scenario === "ascenseurs")
+                scenarios.lancerScenarioAscenseurs()
             if (essai.scenario === "groupes-replier")
                 scenarios.lancerScenarioGroupesReplier()
             // « groupes-minuit » (banc DATES=1) : signalement du 04/11/2026.

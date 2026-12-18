@@ -4143,6 +4143,87 @@ QtObject {
         }
     }
 
+    /// Scénario « ascenseurs » (demande d'un utilisateur du 18/12/2026 ; boîte
+    /// dont la réception dépasse la hauteur de la liste) : un seul ascenseur
+    /// par colonne, ses deux flèches, et de vrais clics dessus — un appui,
+    /// une ligne ; en haut de la liste, la flèche du haut ne fait rien.
+    function lancerScenarioAscenseurs() {
+        var s = { echecs: 0 }
+        var bilan = function(texte, bon) { bilanEssai(s, texte, bon) }
+        // Le ScrollView d'une vue : le premier parent qui porte un ascenseur.
+        var cadreDe = function(vue) {
+            var p = vue.parent
+            while (p && !(p.ScrollBar && p.ScrollBar.vertical))
+                p = p.parent
+            return p
+        }
+        var debout = function(cadre) {
+            var n = 0
+            for (var i = 0; i < cadre.children.length; ++i) {
+                var e = cadre.children[i]
+                if (e.hasOwnProperty("policy") && e.orientation === Qt.Vertical && e.visible)
+                    n++
+            }
+            return n
+        }
+        var fleche = function(barre, nom) {
+            for (var i = 0; i < barre.children.length; ++i)
+                if (barre.children[i].objectName === nom)
+                    return barre.children[i]
+            return null
+        }
+        var appuyer = function(f) { gestesEssai.clic(f, f.width / 2, f.height / 2, Qt.LeftButton) }
+        var v = colonneListe.vueMessages
+        plusTard(8000, function() {
+            ouvrirDossier(comptesConnus[0].compte, "INBOX")
+            plusTard(5000, function() {
+                fenetre.completerListe()
+                v.positionViewAtBeginning()
+                plusTard(500, function() {
+                    var cadre = cadreDe(v)
+                    var barre = cadre.ScrollBar.vertical
+                    var hauteur = colonneListe.hauteurLigne()
+                    console.log("scenario: " + modeleMessages.count + " messages, ligne de " + Math.round(hauteur)
+                                + " px, vue de " + Math.round(v.height) + " px")
+                    bilan("liste : " + debout(cadre) + " ascenseur debout", debout(cadre) === 1)
+                    bilan("liste : ascenseur de " + barre.width + " px, de quoi défiler : " + (barre.size < 1),
+                          barre.width === 16 && barre.size < 1)
+                    bilan("liste : place réservée de " + cadre.rightPadding + " px", cadre.rightPadding === 16)
+                    var haut = fleche(barre, "flecheDebut")
+                    var bas = fleche(barre, "flecheFin")
+                    bilan("liste : deux flèches visibles", haut !== null && bas !== null && haut.visible && bas.visible)
+                    var y0 = v.contentY
+                    appuyer(haut)
+                    bilan("en haut, la flèche du haut ne fait rien : " + Math.round(v.contentY - y0) + " px",
+                          Math.abs(v.contentY - y0) < 1)
+                    appuyer(bas)
+                    bilan("flèche du bas : " + Math.round(v.contentY - y0) + " px, une ligne de " + Math.round(hauteur),
+                          Math.abs(v.contentY - y0 - hauteur) < 1)
+                    appuyer(bas)
+                    appuyer(bas)
+                    bilan("trois appuis : " + Math.round(v.contentY - y0) + " px", Math.abs(v.contentY - y0 - 3 * hauteur) < 1)
+                    appuyer(haut)
+                    bilan("flèche du haut : " + Math.round(v.contentY - y0) + " px", Math.abs(v.contentY - y0 - 2 * hauteur) < 1)
+                    // La molette de la liste (03/11) passe toujours.
+                    var y1 = v.contentY
+                    gestesEssai.molette(v, v.width / 2, v.height / 2, -120, 0)
+                    bilan("un cran de molette : " + Math.round(v.contentY - y1) + " px", v.contentY - y1 >= hauteur - 1)
+                    // Les deux autres colonnes : un seul ascenseur chacune.
+                    var cadreDossiers = cadreDe(colonneArborescence.vueArborescence)
+                    bilan("arborescence : " + debout(cadreDossiers) + " ascenseur debout, de "
+                          + cadreDossiers.ScrollBar.vertical.width + " px",
+                          debout(cadreDossiers) === 1 && cadreDossiers.ScrollBar.vertical.width === 16)
+                    var cadreCorps = colonneLecture.cadreCorps
+                    bilan("message : " + debout(cadreCorps) + " ascenseur debout, de "
+                          + cadreCorps.ScrollBar.vertical.width + " px",
+                          debout(cadreCorps) === 1 && cadreCorps.ScrollBar.vertical.width === 16)
+                    console.log("scenario: ascenseurs " + (s.echecs === 0 ? "OK" : "ECHEC (" + s.echecs + ")"))
+                    Qt.quit()
+                })
+            })
+        })
+    }
+
     /// Scénario « molette » (banc NOMBRE=60) : de vrais crans de molette sur
     /// la liste (gestesEssai) — d'abord sans la molette de MMail, pour
     /// mesurer le défilement propre de Qt, puis avec.

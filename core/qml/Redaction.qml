@@ -1416,7 +1416,10 @@ Page {
             id: defilementCorps
             Layout.fillWidth: true
             Layout.fillHeight: true
-            ScrollBar.vertical.policy: ScrollBar.vertical.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+            ScrollBar.vertical: Ascenseur {
+                cadre: defilementCorps
+                policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+            }
             rightPadding: ScrollBar.vertical.width
             // Au doigt (retour du mainteneur du 18/10 : « l'affichage bouge, impossible
             // de sélectionner correctement un mot ») : tant qu'un choix de texte

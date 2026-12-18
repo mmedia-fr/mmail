@@ -261,11 +261,11 @@ Dialog {
             Layout.fillHeight: true
             clip: true
             model: dlgCarnet.contacts
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: Ascenseur {}
             delegate: ItemDelegate {
                 required property var modelData
                 required property int index
-                width: ListView.view.width
+                width: ListView.view.width - vueContacts.ScrollBar.vertical.reserve
                 highlighted: index === dlgCarnet.ouvert
                 onClicked: dlgCarnet.ouvert = dlgCarnet.ouvert === index ? -1 : index
                 Accessible.name: modelData.nom + (modelData.organisation ? ", " + modelData.organisation : "")

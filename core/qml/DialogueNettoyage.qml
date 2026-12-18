@@ -211,11 +211,11 @@ Dialog {
             Layout.fillHeight: true
             clip: true
             model: dlgNettoyage.lignes
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: Ascenseur {}
             delegate: ColumnLayout {
                 id: ligne
                 required property var modelData
-                width: ListView.view.width - 12
+                width: ListView.view.width - Math.max(12, vue.ScrollBar.vertical.reserve)
                 spacing: 0
                 Label {
                     visible: ligne.modelData.genre === "carnet"

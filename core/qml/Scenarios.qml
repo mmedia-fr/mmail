@@ -3986,11 +3986,11 @@ QtObject {
                     plusTard(1000, function() {
                         bilan("option rendue : " + intitules().length + " intitulé(s)", intitules().length >= 3)
                         lancerRecherche("Essai")
-                        trierRecherche("expediteur")
+                        trierListe("expediteur")
                         plusTard(3000, function() {
                             bilan("recherche triée par expéditeur : " + intitules().length + " intitulé(s)",
                                   !groupesVisibles && intitules().length === 0)
-                            trierRecherche("recents")
+                            trierListe("recents")
                             plusTard(1000, function() {
                                 bilan("recherche triée par date : " + intitules().join(" | "),
                                       groupesVisibles && intitules().length >= 1)

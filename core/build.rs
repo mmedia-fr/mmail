@@ -69,6 +69,7 @@ fn main() {
         "qml/DialogueCategorie.qml",
         "qml/DialogueCategories.qml",
         "qml/FenetreMessage.qml",
+        "qml/FenetreAgenda.qml",
         "qml/DialogueBadge.qml",
         "qml/ImagesAnimees.qml",
         "qml/DialogueProprietesDossier.qml",

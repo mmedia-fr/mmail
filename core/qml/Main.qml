@@ -7439,6 +7439,11 @@ ApplicationWindow {
                 scenarios.lancerScenarioRechercheEffacee()
             if (essai.scenario === "majuscule")
                 scenarios.lancerScenarioMajuscule()
+            // « tri-liste », puis « tri-liste-relance » sur le même profil :
+            // « Trier par » hors recherche, demande d'un utilisateur du
+            // 18/12/2026.
+            if (essai.scenario === "tri-liste" || essai.scenario === "tri-liste-relance")
+                scenarios.lancerScenarioTriListe(essai.scenario === "tri-liste-relance")
             // Scénarios de la 0.6.14 : disposition de l'en-tête, inversion de
             // la sélection, menu du clic droit d'un champ ; menus ouverts pour
             // une capture.

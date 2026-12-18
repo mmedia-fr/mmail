@@ -120,19 +120,27 @@ bas, dit dans quelle version une fonction est arrivée.
   « Avant-hier », le nom des autres jours de la semaine (qui commence le
   lundi), « La semaine dernière », « Il y a deux semaines », « Il y a trois
   semaines », « Plus tôt ce mois-ci », « Le mois dernier », « Plus ancien » ;
-  dans un dossier, dans « Toutes les BàL » et dans une recherche triée par
+  dans un dossier, dans « Toutes les BàL » et dans une recherche, triés par
   date. Les intitulés suivent le jour (« Aujourd'hui » devient « Hier » passé
   minuit) ; « Affichage › Regrouper les messages par date » les retire. Un
   clic sur un intitulé replie ou déplie son groupe ; le clic droit (l'appui
   long sous Android) les replie ou les déplie tous — dossier par dossier, le
   temps de la session. Le clavier et Maj+clic sautent les messages repliés ;
+- **« Trier par »** au-dessus de la liste : plus récents (par défaut), plus
+  anciens, expéditeur, objet, plus gros — dans un dossier, dans « Toutes les
+  BàL » et dans une recherche (« Dossier » en plus dans toutes les boîtes). Un
+  seul choix, gardé d'une session à l'autre, pour tous les dossiers ; dans les
+  éléments envoyés et les brouillons, « Expéditeur » devient « Destinataire »,
+  et la liste y nomme les destinataires. Le tri se fait sur le poste ; l'objet
+  se compare sans ses « RE : », « TR : » ;
 - **molette** : dans la liste des messages, un cran fait défiler autant de
   messages que le réglage du poste (« Nombre de lignes à faire défiler » sous
   Windows, 3 par défaut), comme Outlook ; un pavé tactile garde son défilement
   fin ;
 - **gros dossiers** : la liste s'affiche dès sa première page (une vingtaine
   de millisecondes pour 40 000 messages), le reste suit par paquets sans figer
-  la fenêtre ; de même en sortant d'une recherche ;
+  la fenêtre ; de même en sortant d'une recherche. Triée autrement que du plus
+  récent au plus ancien, elle se lit en entier avant de s'afficher ;
 - **« Toutes les BàL »** : les boîtes de réception de tous les comptes en une
   seule liste (les 1 000 messages les plus récents), chacun avec son compte ;
   un message s'y lit, s'y répond, s'y déplace comme ailleurs. Celles des

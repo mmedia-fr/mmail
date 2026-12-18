@@ -570,6 +570,7 @@ ApplicationWindow {
             id: cadreCorps
             Layout.fillWidth: true
             Layout.fillHeight: true
+            ScrollBar.vertical: Ascenseur { cadre: cadreCorps }
             rightPadding: ScrollBar.vertical.width
             clip: true
             contentWidth: fenetreMessage.source ? -1 : availableWidth

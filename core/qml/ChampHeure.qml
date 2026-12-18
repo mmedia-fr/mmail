@@ -132,7 +132,7 @@ TextField {
             anchors.fill: parent
             clip: true
             model: 96
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: Ascenseur { policy: ScrollBar.AsNeeded }
             delegate: ItemDelegate {
                 required property int index
                 width: vueHeures.width

@@ -466,12 +466,18 @@ ColumnLayout {
         id: cadreCorps
         Layout.fillWidth: true
         Layout.fillHeight: true
-        ScrollBar.vertical.policy: ScrollBar.vertical.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        ScrollBar.vertical: Ascenseur {
+            cadre: cadreCorps
+            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
         // Réserve fixe : le texte se replie, sa hauteur dépend donc de la
         // largeur, et une réserve qui suivrait le débordement bouclerait.
         rightPadding: ScrollBar.vertical.width
         // La source n'est pas repliée : elle défile aussi en largeur.
-        ScrollBar.horizontal.policy: ScrollBar.horizontal.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        ScrollBar.horizontal: Ascenseur {
+            cadre: cadreCorps
+            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
         bottomPadding: fenetre.sourceVisible ? ScrollBar.horizontal.height : 0
         clip: true
         contentWidth: fenetre.sourceVisible ? -1 : availableWidth

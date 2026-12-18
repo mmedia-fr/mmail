@@ -34,7 +34,10 @@ ColumnLayout {
         id: voletFavoris
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(vueFavoris.contentHeight, colonneArborescence.height * 0.4)
-        ScrollBar.vertical.policy: ScrollBar.vertical.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        ScrollBar.vertical: Ascenseur {
+            cadre: voletFavoris
+            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
         rightPadding: ScrollBar.vertical.size < 1 ? ScrollBar.vertical.width : 0
         clip: true
         contentWidth: availableWidth
@@ -72,7 +75,10 @@ ColumnLayout {
         // place est réservée : posés par-dessus, ils masquaient les compteurs
         // de non-lus. La réserve suit `size`, pas `visible` : un ascenseur
         // qui n'a rien à faire défiler reste `visible`, seulement transparent.
-        ScrollBar.vertical.policy: ScrollBar.vertical.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        ScrollBar.vertical: Ascenseur {
+            cadre: voletArborescence
+            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
         rightPadding: ScrollBar.vertical.size < 1 ? ScrollBar.vertical.width : 0
         clip: true
         contentWidth: availableWidth

@@ -186,11 +186,11 @@ Dialog {
                 clip: true
                 model: dlgFiltres.liste
                 currentIndex: dlgFiltres.choisi
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: Ascenseur {}
                 delegate: ItemDelegate {
                     required property var modelData
                     required property int index
-                    width: ListView.view.width
+                    width: ListView.view.width - vueFiltres.ScrollBar.vertical.reserve
                     highlighted: index === dlgFiltres.choisi
                     onClicked: dlgFiltres.choisi = index
                     contentItem: ColumnLayout {

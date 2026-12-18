@@ -6731,7 +6731,8 @@ QtObject {
         var bilan = function(texte, bon) { bilanEssai(s, texte, bon) }
         var v = colonneListe.vueMessages
         var combo = objetNomme(colonneListe, "choixTri")
-        var compte = comptesConnus[0].compte
+        // Le compte se connecte après le lancement du scénario : lu au moment voulu.
+        var compte = function() { return comptesConnus[0].compte }
         var uids = function() {
             var r = []
             for (var i = 0; i < modeleMessages.count; ++i)
@@ -6794,7 +6795,7 @@ QtObject {
 
         if (relance) {
             plusTard(8000, function() {
-                ouvrirDossier(compte, "INBOX")
+                ouvrirDossier(compte(), "INBOX")
                 plusTard(4000, function() {
                     bilan("au démarrage, tri gardé : « " + combo.displayText + " »",
                           triListe === "expediteur" && combo.displayText === "Expéditeur")
@@ -6807,7 +6808,7 @@ QtObject {
         }
 
         plusTard(8000, function() {
-            ouvrirDossier(compte, "INBOX")
+            ouvrirDossier(compte(), "INBOX")
             plusTard(5000, function() {
                 // 1. Par défaut : par date, groupes, « Trier par » visible
                 // hors recherche.
@@ -6888,12 +6889,12 @@ QtObject {
         // 9. Éléments envoyés et brouillons : « Destinataire », les
         // destinataires nommés et rangés.
         var etapeTriListeEnvois = function() {
-            ouvrirDossier(compte, "Sent")
+            ouvrirDossier(compte(), "Sent")
             plusTard(5000, function() {
                 bilan("éléments envoyés : « " + combo.displayText + " », " + modeleMessages.count + " messages : "
                       + tete(4), combo.displayText === "Destinataire" && complete() && rangee()
                       && tete(1).indexOf("À") === 0)
-                ouvrirDossier(compte, "Drafts")
+                ouvrirDossier(compte(), "Drafts")
                 plusTard(5000, function() {
                     bilan("brouillons : « " + combo.displayText + " », " + modeleMessages.count + " messages : "
                           + tete(4), combo.displayText === "Destinataire" && modeleMessages.count > 1 && rangee()
@@ -6902,7 +6903,7 @@ QtObject {
                     plusTard(3000, function() {
                         bilan("Toutes les BàL : « " + combo.displayText + " », " + modeleMessages.count + " messages, rangées : "
                               + tete(3), combo.displayText === "Expéditeur" && modeleMessages.count > 1 && rangee())
-                        ouvrirDossier(compte, "INBOX")
+                        ouvrirDossier(compte(), "INBOX")
                         plusTard(4000, function() { etapeTriListeChaqueTri(["Objet", "Plus gros", "Plus anciens", "Plus récents"]) })
                     })
                 })

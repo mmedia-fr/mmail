@@ -226,8 +226,15 @@ fn filtrer(
     }
     match (balise, attribut) {
         (_, "hidden") => Some("hidden".to_string()),
-        (_, "style") if masque(valeur) => Some(REPERE_MASQUE.to_string()),
-        (_, "style") => Some(repli_generique(&marges_sans_auto(&css_sur(valeur)))),
+        // Le style tel que Qt le lira, échappements décodés (cf. `sans_echappements`).
+        (_, "style") => {
+            let valeur = sans_echappements(valeur);
+            Some(if masque(&valeur) {
+                REPERE_MASQUE.to_string()
+            } else {
+                repli_generique(&marges_sans_auto(&css_sur(&valeur)))
+            })
+        }
         ("a", "href") => {
             let minuscule = valeur.trim().to_ascii_lowercase();
             if minuscule.starts_with("www.") {
@@ -434,8 +441,9 @@ fn feuilles_de_style(html: &str) -> String {
         css.push('\n');
         depart = contenu + g;
     }
-    let css =
-        repli_generique(&marges_sans_auto(&css_sur(&sans_regles_at(&css.replace("<!--", "").replace("-->", "")))));
+    // Échappements décodés avant tout : `\40import` doit être vu comme `@import`.
+    let css = sans_echappements(&css.replace("<!--", "").replace("-->", ""));
+    let css = repli_generique(&marges_sans_auto(&css_sur(&sans_regles_at(&css))));
     // Une feuille ne doit pas pouvoir refermer l'élément qui la porte.
     css.replace('<', "")
 }
@@ -521,9 +529,59 @@ fn marges_sans_auto(css: &str) -> String {
     sortie
 }
 
+/// Décode les échappements CSS : `\75` (« u » en hexadécimal, six chiffres
+/// au plus, un blanc qui suit compris) et `\x` (le caractère lui-même). Le
+/// moteur de Qt les décode avant de découper la feuille (`Scanner::preprocess`,
+/// puis `Parser::lexem` qui retire les barres restantes) : `\75rl(` y
+/// redevient `url(`, et allait chercher l'adresse à l'ouverture du message,
+/// sans passer par « Télécharger les images » (relecture du 20/12/2026). Les
+/// gardes qui suivent cherchent des mots en clair : elles doivent lire le texte
+/// que Qt lira. Une barre oblique obtenue par décodage (`\5c`) est retirée,
+/// sans quoi Qt décoderait une seconde fois ; `<` et `>` aussi, qu'un style
+/// ne doit pas porter.
+fn sans_echappements(css: &str) -> String {
+    let mut sortie = String::with_capacity(css.len());
+    let mut caracteres = css.chars().peekable();
+    while let Some(c) = caracteres.next() {
+        if c != '\\' {
+            sortie.push(c);
+            continue;
+        }
+        let mut hexa = String::new();
+        while hexa.len() < 6 {
+            match caracteres.peek() {
+                Some(h) if h.is_ascii_hexdigit() => {
+                    hexa.push(*h);
+                    caracteres.next();
+                }
+                _ => break,
+            }
+        }
+        let decode = if hexa.is_empty() {
+            match caracteres.next() {
+                // Fin de ligne échappée, ou barre finale : rien.
+                None | Some('\n' | '\r' | '\x0c') => continue,
+                Some(autre) => autre,
+            }
+        } else {
+            if matches!(caracteres.peek(), Some(' ' | '\t' | '\n' | '\r' | '\x0c')) {
+                caracteres.next();
+            }
+            u32::from_str_radix(&hexa, 16).ok().and_then(char::from_u32).filter(|c| *c != '\0').unwrap_or('\u{FFFD}')
+        };
+        if !matches!(decode, '\\' | '<' | '>') {
+            sortie.push(decode);
+        }
+    }
+    sortie
+}
+
 /// Un style sans rien qui aille chercher un fichier : les `url(…)` deviennent
-/// `none`, `expression(` et `@import` disparaissent.
+/// `none`, `expression(` et `@import` disparaissent. Les échappements sont
+/// décodés d'abord (cf. `sans_echappements`).
 pub fn css_sur(css: &str) -> String {
+    let decode = sans_echappements(css);
+    let css = decode.as_str();
     let mut sortie = String::with_capacity(css.len());
     let minuscule = css.to_ascii_lowercase();
     let mut i = 0;
@@ -1458,6 +1516,44 @@ mod tests {
         assert_eq!(css_sur("a:url(\"x)y\");b:1"), "a:none;b:1");
         assert_eq!(css_sur("width:expression(alert(1))"), "width:nonealert(1))");
         assert_eq!(css_sur("color:URL(x"), "color:none");
+    }
+
+    /// Relecture du 20/12/2026 : Qt décode les échappements avant de lire la
+    /// feuille ; `\75rl(` y redevenait `url(` après le filtre.
+    #[test]
+    fn css_sur_decode_les_echappements() {
+        assert_eq!(css_sur(r"background-image: \75rl(https://exemple.test/p.png)"), "background-image: none");
+        assert_eq!(css_sur(r"background-image: \55 RL(x)"), "background-image: none");
+        assert_eq!(css_sur(r"background-image: \000075rl(x)"), "background-image: none");
+        assert_eq!(css_sur(r"background: u\rl(x)"), "background: none");
+        assert_eq!(css_sur(r"width: \65xpression(alert(1))"), "width: nonealert(1))");
+        // Pas de seconde passe pour Qt : aucune barre ne reste.
+        let double = css_sur(r"background: \5c 75rl(x)");
+        assert!(!double.contains('\\') && !double.to_ascii_lowercase().contains("url("), "{double}");
+        assert_eq!(css_sur(r"color: red\3c/style\3e"), "color: red/style");
+        // Un échappement légitime garde son sens.
+        assert_eq!(css_sur(r#"content: "\2022 ""#), "content: \"\u{2022}\"");
+        assert_eq!(css_sur(r#"font-family: "Open\ Sans""#), "font-family: \"Open Sans\"");
+    }
+
+    #[test]
+    fn feuille_decode_les_echappements() {
+        let feuille = feuilles_de_style(r#"<style>\40import "https://exemple.test/f.css"; p { color: red }</style>"#);
+        assert!(!feuille.contains("exemple.test"), "{feuille}");
+        assert!(feuille.contains("color: red"), "{feuille}");
+        let fond = feuilles_de_style(r"<style>p { background: \75rl(https://exemple.test/p.png) }</style>");
+        assert!(!fond.contains("exemple.test"), "{fond}");
+    }
+
+    #[test]
+    fn attribut_style_decode_les_echappements() {
+        let html = corps_html(&message(r#"<div style="background-image: \75rl(https://exemple.test/p.png)">x</div>"#))
+            .unwrap()
+            .html;
+        assert!(!html.contains("exemple.test"), "{html}");
+        // Un masque écrit en échappements masque toujours.
+        let masque = corps_html(&message(r#"<p style="display:\6eone">aperçu caché</p><p>texte</p>"#)).unwrap().html;
+        assert!(!masque.contains("aperçu caché") && masque.contains("texte"), "{masque}");
     }
 
     #[test]

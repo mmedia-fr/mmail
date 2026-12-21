@@ -397,7 +397,9 @@ ApplicationWindow {
             visible: !fenetreMessage.source
             padding: 8
             topPadding: 4
-            font.pointSize: fenetre.tailleMessage
+            // À la taille de l'apparence, comme au volet de lecture : le zoom
+            // ne grossit que le corps du message.
+            font.pointSize: fenetre.tailleBase
             background: Rectangle { color: fenetre.palette.window }
             GridLayout {
                 width: parent.width
@@ -410,7 +412,7 @@ ApplicationWindow {
                     text: fenetreMessage.sujet
                     font.bold: true
                     font.family: fenetre.marque ? fenetre.policeTitres : fenetre.font.family
-                    font.pointSize: fenetre.tailleMessage * (fenetre.marque ? 1.2 : 1.1)
+                    font.pointSize: fenetre.tailleBase * (fenetre.marque ? 1.2 : 1.1)
                 }
                 Label { text: qsTr("De :"); opacity: 0.7 }
                 EnTeteSelectionnable {
@@ -452,7 +454,7 @@ ApplicationWindow {
                             avecNom: true
                             nom: modelData.nom
                             couleur: modelData.couleur
-                            taillePolice: fenetre.tailleMessage * 0.85
+                            taillePolice: fenetre.tailleBase * 0.85
                         }
                     }
                 }

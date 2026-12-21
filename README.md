@@ -363,7 +363,9 @@ bas, dit dans quelle version une fonction est arrivée.
   sélectionner), qu'un toucher ou le défilement referme ;
 - **barre d'information** : compte et dossier ouverts, nombre de messages et de
   non-lus, sélection, état de la synchronisation, déplacements en attente ;
-- **pièces jointes** mises en valeur sous l'en-tête du message, une ligne par
+- **pièces jointes** mises en valeur sous l'en-tête du message — sous Android,
+  sur une seule ligne qui défile au doigt, un appui sur une pièce ouvrant son
+  menu (ouvrir, enregistrer, joindre à un message) ; au bureau, une ligne par
   pièce : type en couleur (PDF, XLSX, JPG…), nom, taille, « Ouvrir » et
   « Enregistrer sous… » — qui propose le dernier dossier choisi, s'il existe
   encore, sinon les téléchargements ; clic droit, « Ouvrir avec… » un logiciel choisi, pour
@@ -381,10 +383,10 @@ bas, dit dans quelle version une fonction est arrivée.
   par des points ou des espaces, que Windows retire ;
 - **zoom propre à chaque colonne** : Ctrl + molette sur la colonne, ou Ctrl +,
   Ctrl − et Ctrl 0 sur la dernière colonne survolée ; pincement au doigt. Au
-  volet de lecture comme dans la fenêtre d'un message, il grossit le message
-  — en-tête et corps —, pas les boutons : barre d'actions, pièces jointes,
-  bandeaux des images et des invitations gardent la taille de l'apparence
-  (0.6.29) ;
+  volet de lecture comme dans la fenêtre d'un message, il grossit le corps du
+  message, et lui seul : barre d'actions, en-tête (objet, expéditeur,
+  destinataires), pièces jointes, bandeaux des images et des invitations
+  gardent la taille de l'apparence ;
 - **apparences** (menu « Affichage › Apparence ») : MMEDIA, aux couleurs du
   site mmedia.fr — en-tête en bandeau nuit, boutons en pastilles, non-lus en
   pastilles rouges, dossier et message choisis sur un cyan pâle, marqués d'un

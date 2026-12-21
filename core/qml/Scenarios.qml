@@ -6101,10 +6101,13 @@ QtObject {
         suivante(0)
     }
 
-    /// Scénario « zoom-lecture » (0.6.29) : le zoom du volet de lecture grossit
-    /// le message, pas les boutons. « Devis joint » (banc PIECE=1) affiché, le
-    /// zoom passe à 1,5 : le corps et l'objet grossissent d'autant ; le bouton
-    /// « Répondre » et le bandeau des pièces jointes gardent leur taille.
+    /// Scénario « zoom-lecture » (0.6.29, revu le 21/12) : le zoom du volet de
+    /// lecture grossit le corps du message, et lui seul. « Devis joint » (banc
+    /// PIECE=1) affiché, le zoom passe à 1,5 : le corps grossit d'autant ; le
+    /// bouton « Répondre », l'en-tête (objet, expéditeur, destinataires) et le
+    /// bandeau des pièces jointes gardent leur taille. Si le banc porte aussi
+    /// « Quatre pièces », son bandeau tient sur une seule ligne en vue tactile
+    /// (MMAIL_TACTILE=1, MMAIL_TAILLE=392x800) et sur quatre au bureau.
     // Scénario « recherche-boite » (0.6.45), banc PARTAGE=1 LOT1=1, un seul
     // compte : « Cette boîte » depuis la boîte de réception ne rend rien de la
     // boîte partagée de deux@, et depuis celle-ci rien d'autre qu'elle ; « Non
@@ -6361,10 +6364,44 @@ QtObject {
         var mesurer = function() {
             var b = objetNomme(colonneLecture, "boutonRepondre")
             var p = objetNomme(colonneLecture, "bandeauPieces")
+            var a = objetNomme(colonneLecture, "destinatairesA")
             return { bouton: b ? b.font.pointSize : -1, hauteur: b ? b.height : -1,
                      pieces: p && p.visible ? p.font.pointSize : -1,
+                     bandeau: p && p.visible ? p.height : -1,
                      corps: colonneLecture.vueCorps.font.pointSize,
-                     objet: colonneLecture.sujetAffiche.font.pointSize }
+                     objet: colonneLecture.sujetAffiche.font.pointSize,
+                     auteur: colonneLecture.auteurAffiche.font.pointSize,
+                     destinataires: a && a.visible ? a.height : -1 }
+        }
+        var finir = function() {
+            poserZoom("message", zoomAvant)
+            console.log("scenario: zoom-lecture " + (suivi.echecs === 0 ? "OK" : "ECHEC (" + suivi.echecs + ")"))
+            if (identifiantsEssai.dossier !== "garder")
+                Qt.quit()
+        }
+        // « Quatre pièces », s'il est au banc : une ligne en vue tactile.
+        var quatrePieces = function() {
+            var i = -1
+            for (var k = 0; k < modeleMessages.count; ++k)
+                if (modeleMessages.get(k).sujet === "Quatre pièces")
+                    i = k
+            if (i < 0) {
+                finir()
+                return
+            }
+            choisir(i, 0)
+            plusTard(4000, function() {
+                var p = objetNomme(colonneLecture, "bandeauPieces")
+                var r = objetNomme(colonneLecture, "rangeePieces")
+                var h = p && p.visible ? p.height : -1
+                if (fenetre.tactile)
+                    bilan("vue tactile, 4 pièces jointes sur une ligne : bandeau de " + h + " px, "
+                          + (r ? r.count : -1) + " pastilles", h > 0 && h <= 48 && r && r.visible && r.count === 4)
+                else
+                    bilan("bureau, 4 pièces jointes, une ligne par pièce : bandeau de " + h + " px",
+                          h > 80 && r && !r.visible)
+                finir()
+            })
         }
         var zoomAvant = reglages.zoomMessage
         plusTard(8000, function() {
@@ -6390,13 +6427,14 @@ QtObject {
                         var proche = function(a, b) { return Math.abs(a - b) < 0.01 }
                         bilan("boutons : " + dire("bouton") + " pt, " + dire("hauteur") + " px",
                               avant.bouton > 0 && apres.bouton === avant.bouton && apres.hauteur === avant.hauteur)
-                        bilan("pièces jointes : " + dire("pieces") + " pt", avant.pieces > 0 && apres.pieces === avant.pieces)
+                        bilan("pièces jointes : " + dire("pieces") + " pt, " + dire("bandeau") + " px",
+                              avant.pieces > 0 && apres.pieces === avant.pieces && apres.bandeau === avant.bandeau)
                         bilan("corps : " + dire("corps") + " pt", proche(apres.corps, avant.corps * 1.5))
-                        bilan("objet : " + dire("objet") + " pt", proche(apres.objet, avant.objet * 1.5))
-                        poserZoom("message", zoomAvant)
-                        console.log("scenario: zoom-lecture " + (suivi.echecs === 0 ? "OK" : "ECHEC (" + suivi.echecs + ")"))
-                        if (identifiantsEssai.dossier !== "garder")
-                            Qt.quit()
+                        bilan("objet : " + dire("objet") + " pt", avant.objet > 0 && apres.objet === avant.objet)
+                        bilan("expéditeur : " + dire("auteur") + " pt", avant.auteur > 0 && apres.auteur === avant.auteur)
+                        bilan("destinataires : " + dire("destinataires") + " px",
+                              avant.destinataires > 0 && apres.destinataires === avant.destinataires)
+                        quatrePieces()
                     })
                 })
             })

@@ -28,7 +28,10 @@ Dialog {
     ScrollView {
         id: defilementAide
         anchors.fill: parent
-        ScrollBar.vertical.policy: ScrollBar.vertical.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        ScrollBar.vertical: Ascenseur {
+            cadre: defilementAide
+            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
         // Réserve fixe, comme pour le corps du message : texte replié.
         rightPadding: ScrollBar.vertical.width
         contentWidth: availableWidth

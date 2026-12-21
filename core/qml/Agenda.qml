@@ -946,7 +946,7 @@ Pane {
                 contentHeight: 24 * grille.hh
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: Ascenseur { policy: ScrollBar.AsNeeded }
                 // Au départ, la journée de travail : de 7 h 30, ou d'une
                 // demi-heure avant le premier événement s'il commence plus tôt.
                 // Période pour laquelle le défilement a été placé : une

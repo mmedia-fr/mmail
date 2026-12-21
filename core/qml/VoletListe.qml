@@ -357,11 +357,11 @@ ColumnLayout {
                         clip: true
                         model: panneauHistorique.entrees
                         currentIndex: -1
-                        ScrollBar.vertical: ScrollBar {
+                        ScrollBar.vertical: Ascenseur {
                             policy: panneauHistorique.entrees.length > 10 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
                         }
                         delegate: ItemDelegate {
-                            width: ListView.view.width
+                            width: ListView.view.width - vueHistorique.ScrollBar.vertical.reserve
                             height: 30
                             text: modelData
                             highlighted: ListView.isCurrentItem
@@ -482,7 +482,10 @@ ColumnLayout {
         id: voletListe
         Layout.fillWidth: true
         Layout.fillHeight: true
-        ScrollBar.vertical.policy: ScrollBar.vertical.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        ScrollBar.vertical: Ascenseur {
+            cadre: voletListe
+            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
         rightPadding: ScrollBar.vertical.size < 1 ? ScrollBar.vertical.width : 0
         clip: true
         contentWidth: availableWidth

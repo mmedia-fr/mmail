@@ -77,7 +77,7 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            ScrollBar.vertical: ScrollBar {
+            ScrollBar.vertical: Ascenseur {
                 policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
             }
             model: ListModel { id: modeleCibles }

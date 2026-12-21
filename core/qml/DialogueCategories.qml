@@ -128,10 +128,10 @@ Dialog {
             Layout.preferredHeight: Math.min(contentHeight, 360)
             clip: true
             model: dlgCategories.etat.liste
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: Ascenseur {}
             delegate: RowLayout {
                 required property var modelData
-                width: vueCategories.width
+                width: vueCategories.width - vueCategories.ScrollBar.vertical.reserve
                 spacing: 8
                 PastilleCategorie {
                     taille: 14

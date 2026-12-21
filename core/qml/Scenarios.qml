@@ -4143,6 +4143,87 @@ QtObject {
         }
     }
 
+    /// Scénario « ascenseurs » (demande d'un utilisateur du 18/12/2026 ; boîte
+    /// dont la réception dépasse la hauteur de la liste) : un seul ascenseur
+    /// par colonne, ses deux flèches, et de vrais clics dessus — un appui,
+    /// une ligne ; en haut de la liste, la flèche du haut ne fait rien.
+    function lancerScenarioAscenseurs() {
+        var s = { echecs: 0 }
+        var bilan = function(texte, bon) { bilanEssai(s, texte, bon) }
+        // Le ScrollView d'une vue : le premier parent qui porte un ascenseur.
+        var cadreDe = function(vue) {
+            var p = vue.parent
+            while (p && !(p.ScrollBar && p.ScrollBar.vertical))
+                p = p.parent
+            return p
+        }
+        var debout = function(cadre) {
+            var n = 0
+            for (var i = 0; i < cadre.children.length; ++i) {
+                var e = cadre.children[i]
+                if (e.hasOwnProperty("policy") && e.orientation === Qt.Vertical && e.visible)
+                    n++
+            }
+            return n
+        }
+        var fleche = function(barre, nom) {
+            for (var i = 0; i < barre.children.length; ++i)
+                if (barre.children[i].objectName === nom)
+                    return barre.children[i]
+            return null
+        }
+        var appuyer = function(f) { gestesEssai.clic(f, f.width / 2, f.height / 2, Qt.LeftButton) }
+        var v = colonneListe.vueMessages
+        plusTard(8000, function() {
+            ouvrirDossier(comptesConnus[0].compte, "INBOX")
+            plusTard(5000, function() {
+                fenetre.completerListe()
+                v.positionViewAtBeginning()
+                plusTard(500, function() {
+                    var cadre = cadreDe(v)
+                    var barre = cadre.ScrollBar.vertical
+                    var hauteur = colonneListe.hauteurLigne()
+                    console.log("scenario: " + modeleMessages.count + " messages, ligne de " + Math.round(hauteur)
+                                + " px, vue de " + Math.round(v.height) + " px")
+                    bilan("liste : " + debout(cadre) + " ascenseur debout", debout(cadre) === 1)
+                    bilan("liste : ascenseur de " + barre.width + " px, de quoi défiler : " + (barre.size < 1),
+                          barre.width === 16 && barre.size < 1)
+                    bilan("liste : place réservée de " + cadre.rightPadding + " px", cadre.rightPadding === 16)
+                    var haut = fleche(barre, "flecheDebut")
+                    var bas = fleche(barre, "flecheFin")
+                    bilan("liste : deux flèches visibles", haut !== null && bas !== null && haut.visible && bas.visible)
+                    var y0 = v.contentY
+                    appuyer(haut)
+                    bilan("en haut, la flèche du haut ne fait rien : " + Math.round(v.contentY - y0) + " px",
+                          Math.abs(v.contentY - y0) < 1)
+                    appuyer(bas)
+                    bilan("flèche du bas : " + Math.round(v.contentY - y0) + " px, une ligne de " + Math.round(hauteur),
+                          Math.abs(v.contentY - y0 - hauteur) < 1)
+                    appuyer(bas)
+                    appuyer(bas)
+                    bilan("trois appuis : " + Math.round(v.contentY - y0) + " px", Math.abs(v.contentY - y0 - 3 * hauteur) < 1)
+                    appuyer(haut)
+                    bilan("flèche du haut : " + Math.round(v.contentY - y0) + " px", Math.abs(v.contentY - y0 - 2 * hauteur) < 1)
+                    // La molette de la liste (03/11) passe toujours.
+                    var y1 = v.contentY
+                    gestesEssai.molette(v, v.width / 2, v.height / 2, -120, 0)
+                    bilan("un cran de molette : " + Math.round(v.contentY - y1) + " px", v.contentY - y1 >= hauteur - 1)
+                    // Les deux autres colonnes : un seul ascenseur chacune.
+                    var cadreDossiers = cadreDe(colonneArborescence.vueArborescence)
+                    bilan("arborescence : " + debout(cadreDossiers) + " ascenseur debout, de "
+                          + cadreDossiers.ScrollBar.vertical.width + " px",
+                          debout(cadreDossiers) === 1 && cadreDossiers.ScrollBar.vertical.width === 16)
+                    var cadreCorps = colonneLecture.cadreCorps
+                    bilan("message : " + debout(cadreCorps) + " ascenseur debout, de "
+                          + cadreCorps.ScrollBar.vertical.width + " px",
+                          debout(cadreCorps) === 1 && cadreCorps.ScrollBar.vertical.width === 16)
+                    console.log("scenario: ascenseurs " + (s.echecs === 0 ? "OK" : "ECHEC (" + s.echecs + ")"))
+                    Qt.quit()
+                })
+            })
+        })
+    }
+
     /// Scénario « molette » (banc NOMBRE=60) : de vrais crans de molette sur
     /// la liste (gestesEssai) — d'abord sans la molette de MMail, pour
     /// mesurer le défilement propre de Qt, puis avec.
@@ -6101,10 +6182,13 @@ QtObject {
         suivante(0)
     }
 
-    /// Scénario « zoom-lecture » (0.6.29) : le zoom du volet de lecture grossit
-    /// le message, pas les boutons. « Devis joint » (banc PIECE=1) affiché, le
-    /// zoom passe à 1,5 : le corps et l'objet grossissent d'autant ; le bouton
-    /// « Répondre » et le bandeau des pièces jointes gardent leur taille.
+    /// Scénario « zoom-lecture » (0.6.29, revu le 21/12) : le zoom du volet de
+    /// lecture grossit le corps du message, et lui seul. « Devis joint » (banc
+    /// PIECE=1) affiché, le zoom passe à 1,5 : le corps grossit d'autant ; le
+    /// bouton « Répondre », l'en-tête (objet, expéditeur, destinataires) et le
+    /// bandeau des pièces jointes gardent leur taille. Si le banc porte aussi
+    /// « Quatre pièces », son bandeau tient sur une seule ligne en vue tactile
+    /// (MMAIL_TACTILE=1, MMAIL_TAILLE=392x800) et sur quatre au bureau.
     // Scénario « recherche-boite » (0.6.45), banc PARTAGE=1 LOT1=1, un seul
     // compte : « Cette boîte » depuis la boîte de réception ne rend rien de la
     // boîte partagée de deux@, et depuis celle-ci rien d'autre qu'elle ; « Non
@@ -6361,10 +6445,60 @@ QtObject {
         var mesurer = function() {
             var b = objetNomme(colonneLecture, "boutonRepondre")
             var p = objetNomme(colonneLecture, "bandeauPieces")
+            var a = objetNomme(colonneLecture, "destinatairesA")
             return { bouton: b ? b.font.pointSize : -1, hauteur: b ? b.height : -1,
                      pieces: p && p.visible ? p.font.pointSize : -1,
+                     bandeau: p && p.visible ? p.height : -1,
                      corps: colonneLecture.vueCorps.font.pointSize,
-                     objet: colonneLecture.sujetAffiche.font.pointSize }
+                     objet: colonneLecture.sujetAffiche.font.pointSize,
+                     auteur: colonneLecture.auteurAffiche.font.pointSize,
+                     destinataires: a && a.visible ? a.height : -1 }
+        }
+        var finir = function() {
+            poserZoom("message", zoomAvant)
+            console.log("scenario: zoom-lecture " + (suivi.echecs === 0 ? "OK" : "ECHEC (" + suivi.echecs + ")"))
+            if (identifiantsEssai.dossier !== "garder")
+                Qt.quit()
+        }
+        // « Quatre pièces », s'il est au banc : une ligne en vue tactile.
+        var quatrePieces = function() {
+            var i = -1
+            for (var k = 0; k < modeleMessages.count; ++k)
+                if (modeleMessages.get(k).sujet === "Quatre pièces")
+                    i = k
+            if (i < 0) {
+                finir()
+                return
+            }
+            choisir(i, 0)
+            plusTard(4000, function() {
+                var p = objetNomme(colonneLecture, "bandeauPieces")
+                var r = objetNomme(colonneLecture, "rangeePieces")
+                var h = p && p.visible ? p.height : -1
+                if (!fenetre.tactile) {
+                    bilan("bureau, 4 pièces jointes, une ligne par pièce : bandeau de " + h + " px",
+                          h > 80 && r && !r.visible)
+                    finir()
+                    return
+                }
+                bilan("vue tactile, 4 pièces jointes sur une ligne : bandeau de " + h + " px, "
+                      + (r ? r.count : -1) + " pastilles", h > 0 && h <= 48 && r && r.visible && r.count === 4)
+                // Un vrai appui sur la première pastille : le menu de la pièce.
+                var pastille = r ? r.itemAtIndex(0) : null
+                if (!pastille || typeof gestesEssai === "undefined") {
+                    bilan("pastille de la première pièce", false)
+                    finir()
+                    return
+                }
+                gestesEssai.clic(pastille, pastille.width / 2, pastille.height / 2, Qt.LeftButton)
+                plusTard(800, function() {
+                    bilan("appui sur la pastille : menu de « " + (menuPiece.piece ? menuPiece.piece.nom : "") + " »",
+                          menuPiece.visible && menuPiece.piece !== null
+                          && menuPiece.piece.nom === pastille.modelData.nom)
+                    menuPiece.close()
+                    finir()
+                })
+            })
         }
         var zoomAvant = reglages.zoomMessage
         plusTard(8000, function() {
@@ -6390,13 +6524,14 @@ QtObject {
                         var proche = function(a, b) { return Math.abs(a - b) < 0.01 }
                         bilan("boutons : " + dire("bouton") + " pt, " + dire("hauteur") + " px",
                               avant.bouton > 0 && apres.bouton === avant.bouton && apres.hauteur === avant.hauteur)
-                        bilan("pièces jointes : " + dire("pieces") + " pt", avant.pieces > 0 && apres.pieces === avant.pieces)
+                        bilan("pièces jointes : " + dire("pieces") + " pt, " + dire("bandeau") + " px",
+                              avant.pieces > 0 && apres.pieces === avant.pieces && apres.bandeau === avant.bandeau)
                         bilan("corps : " + dire("corps") + " pt", proche(apres.corps, avant.corps * 1.5))
-                        bilan("objet : " + dire("objet") + " pt", proche(apres.objet, avant.objet * 1.5))
-                        poserZoom("message", zoomAvant)
-                        console.log("scenario: zoom-lecture " + (suivi.echecs === 0 ? "OK" : "ECHEC (" + suivi.echecs + ")"))
-                        if (identifiantsEssai.dossier !== "garder")
-                            Qt.quit()
+                        bilan("objet : " + dire("objet") + " pt", avant.objet > 0 && apres.objet === avant.objet)
+                        bilan("expéditeur : " + dire("auteur") + " pt", avant.auteur > 0 && apres.auteur === avant.auteur)
+                        bilan("destinataires : " + dire("destinataires") + " px",
+                              avant.destinataires > 0 && apres.destinataires === avant.destinataires)
+                        quatrePieces()
                     })
                 })
             })

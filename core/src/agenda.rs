@@ -1241,7 +1241,9 @@ pub fn vue_dans<T: TimeZone>(magasin: &Magasin, genre: &str, date: NaiveDate, au
                 }
                 if !a.ecriture && f.modifiable {
                     f.modifiable = false;
-                    f.motif = if crate::microsoft::agenda::est_graph(&a.adresse) {
+                    f.motif = if crate::microsoft::agenda::collegue(&a.adresse).is_some() {
+                        "agenda d'un collègue, en lecture seule".into()
+                    } else if crate::microsoft::agenda::est_graph(&a.adresse) {
                         "agenda Microsoft 365 en lecture seule".into()
                     } else {
                         "agenda en lecture seule".into()

@@ -13,7 +13,8 @@ import fr.mmedia.mmail
 import fr.mmedia.mmail.natif
 
 /// Ligne d'en-tête du message affiché (objet, expéditeur) : un texte
-/// sélectionnable, sans cadre, aux couleurs d'un Label.
+/// sélectionnable, sans cadre, aux couleurs d'un Label, à la taille de
+/// l'apparence — le zoom du message ne grossit que son corps.
 TextEdit {
     readOnly: true
     selectByMouse: true
@@ -22,7 +23,7 @@ TextEdit {
     color: fenetre.palette.windowText
     selectionColor: fenetre.palette.highlight
     selectedTextColor: fenetre.palette.highlightedText
-    font.pointSize: fenetre.tailleMessage
+    font.pointSize: fenetre.tailleBase
     // Comme dans le corps : un Ctrl+C explicite passe par la règle du
     // presse-papier, qui sait ainsi que le dépôt vient de MMail.
     Keys.onPressed: function(touche) {

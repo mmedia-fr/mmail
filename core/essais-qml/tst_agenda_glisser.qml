@@ -22,6 +22,7 @@ Item {
         id: noyau
         signal agendasSynchronises(bool change, string erreurs)
         signal agendasMicrosoftAutorises(string compte, string message)
+        signal agendasColleguesAutorises(string compte, string message)
         signal visioPrete(string lien, string message)
         signal evenementEnregistre(bool ok, string message)
         property string erreur: ""
@@ -60,6 +61,7 @@ Item {
                                      affiche: true, ecriture: true, invitations: true, microsoft: false, visio: "" }])
         }
         function agendasMicrosoft() { return "[]" }
+        function agendasCollegues() { return "[]" }
         function vueAgenda(genre, jour) {
             return JSON.stringify({ genre: "semaine", titre: "16 – 22 novembre 2026", jours: jours(), nombre: 3,
                                     bandes: [], lignes: 0, fiches: fiches,

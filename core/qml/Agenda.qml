@@ -37,6 +37,10 @@ Pane {
     // Comptes Microsoft 365 dont la lecture des agendas reste à autoriser
     // (0.9.0).
     property var agendasMicrosoft: []
+    // Agendas des collègues : comptes Microsoft 365 qui peuvent en ajouter
+    // (agendas autorisés), et ceux dont la lecture reste à autoriser.
+    property var comptesCollegues: []
+    property var agendasCollegues: []
     property string erreurs: ""
     // Mois montré par le petit calendrier : il se feuillette sans déplacer la
     // vue.
@@ -53,6 +57,10 @@ Pane {
     // « Faire la demande à MMEDIA » (visio) : Main prépare le message, depuis
     // le compte de cette adresse.
     signal demanderVisio(string adresse)
+    // L'agenda dans sa propre fenêtre (FenetreAgenda.qml) : `separee` vrai
+    // quand il y est ; `fenetreDemandee` : l'y mettre, ou l'en retirer.
+    property bool separee: false
+    signal fenetreDemandee()
 
     // Mise en valeur, donnée par la fenêtre (cf. « accent » et « texteAccent »
     // dans Main.qml) : la couleur de sélection, hors apparence de marque.
@@ -68,6 +76,9 @@ Pane {
         property string genre: ""
         // Dernier agenda choisi pour un nouvel événement.
         property int agendaParDefaut: 0
+        // Dans sa propre fenêtre à la fermeture de MMail : il y revient au
+        // lancement suivant.
+        property bool fenetreSeparee: false
     }
 
     function iso(d) {
@@ -86,7 +97,40 @@ Pane {
     }
 
     function relireMicrosoft() {
-        agendasMicrosoft = JSON.parse(boite.agendasMicrosoft()).filter(function(c) { return c.etat === "a_autoriser" })
+        var etats = JSON.parse(boite.agendasMicrosoft())
+        agendasMicrosoft = etats.filter(function(c) { return c.etat === "a_autoriser" })
+        comptesCollegues = etats.filter(function(c) { return c.etat === "autorise" })
+        agendasCollegues = JSON.parse(boite.agendasCollegues()).filter(function(c) { return c.etat === "a_autoriser" })
+    }
+
+    // Agendas des collègues : leur lecture s'autorise à part, comme celle des
+    // agendas de la boîte.
+    function autoriserCollegues(compte) {
+        var url = boite.autoriserAgendasCollegues(compte)
+        if (url.length === 0) {
+            annoncer(qsTr("Agendas des collègues : %1").arg(boite.erreur), true)
+            return
+        }
+        Qt.openUrlExternally(url)
+        annoncer(qsTr("Autorisation dans votre navigateur : MMail attend son retour…"), false)
+    }
+
+    function ajouterCollegue(compte, adresse) {
+        var motif = boite.ajouterAgendaCollegue(compte, adresse)
+        if (motif.length > 0) {
+            annoncer(qsTr("Agenda de %1 : %2").arg(adresse).arg(motif), true)
+            return false
+        }
+        relire()
+        annoncer(qsTr("Agenda de %1 ajouté : lecture en cours…").arg(adresse), false)
+        return true
+    }
+
+    function retirerCollegue(id, nom) {
+        if (boite.retirerAgendaCollegue(id)) {
+            relire()
+            annoncer(qsTr("Agenda de %1 retiré de MMail.").arg(nom), false)
+        }
     }
 
     // Agendas Microsoft 365 (0.9.0) : l'autorisation se donne dans le
@@ -366,6 +410,11 @@ Pane {
         function onAgendasMicrosoftAutorises(compte, message) {
             agenda.relire()
         }
+        function onAgendasColleguesAutorises(compte, message) {
+            if (message.length > 0)
+                agenda.annoncer(qsTr("Agendas des collègues : %1").arg(message), true)
+            agenda.relire()
+        }
         function onVisioPrete(lien, message) {
             if (lien.length > 0 && !agenda.boite.ouvrirFenetreVisio(lien))
                 Qt.openUrlExternally(lien)
@@ -551,6 +600,16 @@ Pane {
                     visible: active
                     sourceComponent: choixGenre
                 }
+                ToolButton {
+                    objectName: "boutonFenetreAgenda"
+                    visible: !agenda.tactile && (agenda.separee || !agenda.compact)
+                    text: agenda.separee ? qsTr("Rattacher") : qsTr("Fenêtre à part")
+                    onClicked: agenda.fenetreDemandee()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: agenda.separee ? qsTr("Remettre l'agenda dans la fenêtre principale")
+                                                 : qsTr("Ouvrir l'agenda dans sa propre fenêtre, à côté du courrier")
+                }
             }
             RowLayout {
                 visible: agenda.compact
@@ -646,6 +705,35 @@ Pane {
                         onClicked: agenda.autoriserMicrosoft(modelData.compte)
                     }
                 }
+                // Agendas des collègues suivis dont la lecture reste à autoriser.
+                Repeater {
+                    model: agenda.agendasCollegues
+                    delegate: Button {
+                        id: boutonCollegues
+                        required property var modelData
+                        width: vueAgendas.width
+                        text: qsTr("Agendas des collègues de %1…").arg(modelData.adresse)
+                        contentItem: Label {
+                            text: boutonCollegues.text
+                            elide: Text.ElideMiddle
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Autoriser MMail à lire les agendas que vos collègues ont partagés avec vous")
+                        onClicked: agenda.autoriserCollegues(modelData.compte)
+                    }
+                }
+                Button {
+                    objectName: "boutonAgendaCollegue"
+                    visible: agenda.comptesCollegues.length > 0
+                    width: vueAgendas.width
+                    flat: true
+                    text: qsTr("Agenda d'un collègue…")
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Ajouter l'agenda d'une autre boîte Microsoft 365 qui vous en a donné la lecture")
+                    onClicked: popupCollegue.ouvrir()
+                }
             }
             // Le nom de la boîte au-dessus de son premier agenda.
             delegate: Column {
@@ -662,6 +750,19 @@ Pane {
                     topPadding: 8
                     bottomPadding: 2
                     elide: Text.ElideRight
+                }
+                // Les agendas des collègues, après ceux de la boîte.
+                Label {
+                    visible: ligneAgenda.modelData.collegue === true
+                             && (ligneAgenda.index === 0
+                                 || agenda.agendas[ligneAgenda.index - 1].boite !== ligneAgenda.modelData.boite
+                                 || agenda.agendas[ligneAgenda.index - 1].collegue !== true)
+                    width: parent.width
+                    text: qsTr("Collègues")
+                    font.pixelSize: 11
+                    opacity: 0.7
+                    leftPadding: 4
+                    topPadding: 4
                 }
                 CheckDelegate {
                     width: parent.width
@@ -683,6 +784,16 @@ Pane {
                             Layout.fillWidth: true
                             text: ligneAgenda.modelData.nom
                             elide: Text.ElideRight
+                        }
+                        ToolButton {
+                            visible: ligneAgenda.modelData.collegue === true
+                            text: "✕"
+                            padding: 2
+                            implicitHeight: 22
+                            implicitWidth: 22
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Retirer cet agenda de MMail")
+                            onClicked: agenda.retirerCollegue(ligneAgenda.modelData.id, ligneAgenda.modelData.nom)
                         }
                     }
                 }
@@ -946,7 +1057,7 @@ Pane {
                 contentHeight: 24 * grille.hh
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: Ascenseur { policy: ScrollBar.AsNeeded }
                 // Au départ, la journée de travail : de 7 h 30, ou d'une
                 // demi-heure avant le premier événement s'il commence plus tôt.
                 // Période pour laquelle le défilement a été placé : une
@@ -1510,6 +1621,74 @@ Pane {
     }
 
     // --- déplacer une réunion depuis la grille : confirmation (mmail#175) ----------
+    // --- agenda d'un collègue ------------------------------------------------------
+    Popup {
+        id: popupCollegue
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(agenda.width - 32, 460)
+        modal: true
+        focus: true
+        padding: 16
+        function ouvrir() {
+            champCollegue.text = ""
+            choixCompteCollegue.currentIndex = 0
+            open()
+            champCollegue.forceActiveFocus()
+        }
+        function valider() {
+            var c = agenda.comptesCollegues[Math.max(0, choixCompteCollegue.currentIndex)]
+            if (!c || champCollegue.text.trim().length === 0)
+                return
+            if (agenda.ajouterCollegue(c.compte, champCollegue.text.trim()))
+                close()
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.bold: true
+                text: qsTr("Ajouter l'agenda d'un collègue")
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("L'adresse de sa boîte Microsoft 365. Son agenda se lit s'il vous en a donné la lecture dans Outlook ; il reste en lecture seule dans MMail.")
+            }
+            ComboBox {
+                id: choixCompteCollegue
+                Layout.fillWidth: true
+                visible: agenda.comptesCollegues.length > 1
+                model: agenda.comptesCollegues.map(function(c) { return c.adresse })
+            }
+            TextField {
+                id: champCollegue
+                objectName: "champAgendaCollegue"
+                Layout.fillWidth: true
+                placeholderText: qsTr("prenom@entreprise.fr")
+                inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
+                onAccepted: popupCollegue.valider()
+            }
+            Flow {
+                Layout.fillWidth: true
+                layoutDirection: Qt.RightToLeft
+                spacing: 6
+                Button {
+                    text: qsTr("Annuler")
+                    flat: true
+                    onClicked: popupCollegue.close()
+                }
+                Button {
+                    objectName: "boutonAjouterCollegue"
+                    text: qsTr("Ajouter")
+                    highlighted: true
+                    enabled: champCollegue.text.trim().indexOf("@") > 0
+                    onClicked: popupCollegue.valider()
+                }
+            }
+        }
+    }
+
     Popup {
         id: popupDeplacement
         property var f: ({})

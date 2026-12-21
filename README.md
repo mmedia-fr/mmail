@@ -363,7 +363,9 @@ bas, dit dans quelle version une fonction est arrivée.
   sélectionner), qu'un toucher ou le défilement referme ;
 - **barre d'information** : compte et dossier ouverts, nombre de messages et de
   non-lus, sélection, état de la synchronisation, déplacements en attente ;
-- **pièces jointes** mises en valeur sous l'en-tête du message, une ligne par
+- **pièces jointes** mises en valeur sous l'en-tête du message — sous Android,
+  sur une seule ligne qui défile au doigt, un appui sur une pièce ouvrant son
+  menu (ouvrir, enregistrer, joindre à un message) ; au bureau, une ligne par
   pièce : type en couleur (PDF, XLSX, JPG…), nom, taille, « Ouvrir » et
   « Enregistrer sous… » — qui propose le dernier dossier choisi, s'il existe
   encore, sinon les téléchargements ; clic droit, « Ouvrir avec… » un logiciel choisi, pour
@@ -381,10 +383,10 @@ bas, dit dans quelle version une fonction est arrivée.
   par des points ou des espaces, que Windows retire ;
 - **zoom propre à chaque colonne** : Ctrl + molette sur la colonne, ou Ctrl +,
   Ctrl − et Ctrl 0 sur la dernière colonne survolée ; pincement au doigt. Au
-  volet de lecture comme dans la fenêtre d'un message, il grossit le message
-  — en-tête et corps —, pas les boutons : barre d'actions, pièces jointes,
-  bandeaux des images et des invitations gardent la taille de l'apparence
-  (0.6.29) ;
+  volet de lecture comme dans la fenêtre d'un message, il grossit le corps du
+  message, et lui seul : barre d'actions, en-tête (objet, expéditeur,
+  destinataires), pièces jointes, bandeaux des images et des invitations
+  gardent la taille de l'apparence ;
 - **apparences** (menu « Affichage › Apparence ») : MMEDIA, aux couleurs du
   site mmedia.fr — en-tête en bandeau nuit, boutons en pastilles, non-lus en
   pastilles rouges, dossier et message choisis sur un cyan pâle, marqués d'un
@@ -426,6 +428,16 @@ le poste, dans le fuseau du poste ; les fuseaux nommés à la manière de Window
 connexion ; il se synchronise au démarrage, tous les quarts d'heure, et sur
 « Actualiser ».
 
+**Agenda d'un collègue (Microsoft 365)** : Microsoft ne donne à MMail que les
+agendas que la boîte a ajoutés à sa liste. L'agenda d'un collègue qui vous en a
+donné la lecture dans Outlook s'ajoute par « Agenda d'un collègue… », sous la
+liste des agendas, et l'adresse de sa boîte. Il se range sous « Collègues », au
+nom de son propriétaire, en lecture seule et sans rappels ; sa croix le retire
+de MMail sans rien changer chez Microsoft. La première fois, MMail demande à
+part le droit de lire les agendas partagés avec la boîte
+(`Calendars.Read.Shared`) : une organisation qui réserve ce consentement à son
+administrateur doit l'accorder.
+
 **Créer, modifier, supprimer** : « Nouvel événement », ou un double clic sur un
 créneau de la semaine, du jour ou sur une case du mois, ou encore, à la
 souris, un cliquer-glisser sur les demi-heures voulues de la semaine ou du jour
@@ -436,6 +448,16 @@ demande s'il s'agit de cette occurrence ou de toute la série. Un événement
 modifié ailleurs entre-temps n'est pas écrasé : l'agenda est relu et la
 modification est à refaire. Les propriétés que MMail ne gère pas (celles d'un
 autre logiciel) sont conservées.
+
+**L'agenda dans sa propre fenêtre** : « Fenêtre à part », en haut de l'agenda,
+le met dans une fenêtre à lui, à côté du courrier — l'autre moitié de l'écran,
+ou un second écran. La fenêtre principale revient au courrier ; l'onglet
+« Agenda » et Ctrl+2 ramènent la fenêtre de l'agenda au premier plan ; F5 et
+Ctrl+N y agissent sur l'agenda, Ctrl+1 rend la main au courrier. « Rattacher »,
+ou la fermeture de la fenêtre, le remet dans la fenêtre principale. Fermé avec
+MMail, il rouvre dans sa fenêtre au lancement suivant, à la même place. C'est
+la même vue qui change de fenêtre, et non une seconde : jour, vue et événement
+en cours de saisie la suivent.
 
 **Dates et heures** (mmail#175) : elles se tapent librement et se remettent en
 forme en sortant du champ — `1356`, `13h56`, `13,56` ou `13 56` donnent

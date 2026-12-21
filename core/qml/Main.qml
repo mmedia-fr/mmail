@@ -1398,7 +1398,12 @@ ApplicationWindow {
                 visible: fenetre.compact
                 checkable: false
                 text: fenetre.module === "agenda" ? qsTr("Courrier") : qsTr("Agenda")
-                onClicked: fenetre.module = fenetre.module === "agenda" ? "courrier" : "agenda"
+                onClicked: {
+                    if (fenetre.module === "agenda")
+                        fenetre.module = "courrier"
+                    else
+                        fenetre.montrerAgenda()
+                }
                 Layout.fillHeight: true
             }
             ButtonGroup { id: groupeModule }
@@ -1416,9 +1421,12 @@ ApplicationWindow {
             OngletEntete {
                 visible: !fenetre.compact
                 text: qsTr("Agenda")
+                // Dans sa propre fenêtre, l'agenda n'est pas un onglet : un
+                // appui la ramène au premier plan.
+                checkable: !fenetre.fenetreAgenda
                 checked: fenetre.module === "agenda"
                 ButtonGroup.group: groupeModule
-                onClicked: fenetre.module = "agenda"
+                onClicked: fenetre.montrerAgenda()
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Agenda (Ctrl+2)")
@@ -1725,18 +1733,32 @@ ApplicationWindow {
     }
 
     // ------------------------------------------------------------- volets
-    Agenda {
-        id: vueAgenda
+    // La place de l'agenda : la vue la quitte pour sa propre fenêtre
+    // (FenetreAgenda.qml) et y revient à sa fermeture, au même rang parmi
+    // les volets.
+    Item {
+        id: placeAgenda
         anchors.fill: parent
         anchors.topMargin: bandeauVersion.height + bandeauRendu.height
-        visible: fenetre.module === "agenda"
-        boite: boite
-        compact: fenetre.compact
-        tactile: fenetre.tactile
-        accent: fenetre.accent
-        texteAccent: fenetre.texteAccent
-        onAnnoncer: function(texte, erreur) { fenetre.annoncer(texte, erreur) }
-        onDemanderVisio: function(adresse) { fenetre.demanderVisio(adresse) }
+        visible: fenetre.module === "agenda" && !fenetre.fenetreAgenda
+        Agenda {
+            id: vueAgenda
+            anchors.fill: parent
+            boite: boite
+            compact: fenetre.fenetreAgenda ? fenetre.fenetreAgenda.compact : fenetre.compact
+            tactile: fenetre.tactile
+            accent: fenetre.accent
+            texteAccent: fenetre.texteAccent
+            separee: !!fenetre.fenetreAgenda
+            onAnnoncer: function(texte, erreur) {
+                if (fenetre.fenetreAgenda)
+                    fenetre.fenetreAgenda.annoncer(texte, erreur)
+                else
+                    fenetre.annoncer(texte, erreur)
+            }
+            onDemanderVisio: function(adresse) { fenetre.demanderVisio(adresse) }
+            onFenetreDemandee: fenetre.fenetreAgenda ? fenetre.fenetreAgenda.close() : fenetre.ouvrirFenetreAgenda()
+        }
     }
 
     // Rappels de l'agenda : contrôlés toutes les 30 secondes, quel que soit
@@ -2451,6 +2473,74 @@ ApplicationWindow {
         fenetresMessage = fenetresMessage.filter(function(x) { return x !== f })
     }
 
+    // ------------------------------------------------------------- agenda à part
+    Component {
+        id: composantFenetreAgenda
+        FenetreAgenda {
+            id: fenetreAgendaSeparee
+            font: fenetre.font
+            palette: fenetre.palette
+            Component.onCompleted: fenetre.poserGeometrie(fenetreAgendaSeparee, "agenda")
+            onRendue: {
+                fenetre.noterGeometrie(fenetreAgendaSeparee, "agenda")
+                fenetre.rattacherAgenda()
+                Qt.callLater(function() { fenetreAgendaSeparee.destroy() })
+            }
+            onCourrierDemande: {
+                fenetre.module = "courrier"
+                fenetre.raise()
+                fenetre.requestActivate()
+            }
+        }
+    }
+    // L'agenda dans sa propre fenêtre (demande d'une utilisatrice, 18/12) :
+    // la fenêtre, tant qu'elle est ouverte.
+    property var fenetreAgenda: null
+    // Fermeture de MMail : l'agenda rouvrira dans sa fenêtre.
+    property bool agendaAPartGarde: false
+
+    /// L'agenda dans sa propre fenêtre ; la principale revient au courrier.
+    function ouvrirFenetreAgenda() {
+        if (fenetreAgenda) {
+            fenetreAgenda.raise()
+            fenetreAgenda.requestActivate()
+            return fenetreAgenda
+        }
+        if (tactile)
+            return null
+        var f = composantFenetreAgenda.createObject(null, { boite: boite, vue: vueAgenda })
+        if (!f)
+            return null
+        fenetreAgenda = f
+        vueAgenda.reglagesAgenda.fenetreSeparee = true
+        if (module === "agenda")
+            module = "courrier"
+        f.raise()
+        f.requestActivate()
+        return f
+    }
+
+    /// Fenêtre de l'agenda fermée : la vue revient à sa place. Fermée avec
+    /// MMail, elle rouvrira au lancement suivant ; fermée seule, non.
+    function rattacherAgenda() {
+        if (!fenetreAgenda)
+            return
+        vueAgenda.parent = placeAgenda
+        fenetreAgenda = null
+        if (!agendaAPartGarde)
+            vueAgenda.reglagesAgenda.fenetreSeparee = false
+    }
+
+    /// Onglet « Agenda », Ctrl+2 : l'agenda, dans sa fenêtre s'il y est.
+    function montrerAgenda() {
+        if (fenetreAgenda) {
+            fenetreAgenda.raise()
+            fenetreAgenda.requestActivate()
+        } else {
+            module = "agenda"
+        }
+    }
+
     /// Rang dans la liste d'un message désigné par son dossier, -1 s'il n'y
     /// est pas.
     function rangDuMessage(m) {
@@ -2879,7 +2969,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+2"
-        onActivated: fenetre.module = "agenda"
+        onActivated: fenetre.montrerAgenda()
     }
     // Ctrl+E ou F3, comme Outlook.
     Shortcut {
@@ -6840,6 +6930,11 @@ ApplicationWindow {
             fermetureApresEnvoi = true
             annoncer(qsTr("Un message part encore : MMail se fermera dès qu'il sera parti. Fermez de nouveau pour quitter tout de suite."), false)
         }
+        // MMail se ferme : l'agenda à part aussi, et il rouvrira à part.
+        if (fermeture.accepted && fenetreAgenda) {
+            agendaAPartGarde = true
+            fenetreAgenda.close()
+        }
     }
 
     Component.onCompleted: {
@@ -6868,6 +6963,10 @@ ApplicationWindow {
         if (!boite.ouvrirProfil(cheminProfil))
             return
         rafraichirArborescence()
+        // L'agenda était dans sa propre fenêtre à la fermeture : il y revient.
+        if (vueAgenda.reglagesAgenda.fenetreSeparee
+                && !(typeof identifiantsEssai !== "undefined" && identifiantsEssai && identifiantsEssai.hote))
+            Qt.callLater(ouvrirFenetreAgenda)
         Qt.callLater(proposerReprise)
         Qt.callLater(proposerPiecesModifiees)
         if (releve.disponible && !(typeof identifiantsEssai !== "undefined" && identifiantsEssai && identifiantsEssai.hote))
@@ -7387,6 +7486,9 @@ ApplicationWindow {
                 scenarios.lancerScenarioAnnuler()
             if (essai.scenario === "molette")
                 scenarios.lancerScenarioMolette()
+            // « ascenseurs » : flèches des ascenseurs, demande du 18/12/2026.
+            if (essai.scenario === "ascenseurs")
+                scenarios.lancerScenarioAscenseurs()
             if (essai.scenario === "groupes-replier")
                 scenarios.lancerScenarioGroupesReplier()
             // « groupes-minuit » (banc DATES=1) : signalement du 04/11/2026.

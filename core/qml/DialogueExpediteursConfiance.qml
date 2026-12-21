@@ -40,12 +40,12 @@ Dialog {
             Layout.preferredHeight: Math.min(contentHeight, fenetre.height * 0.5)
             clip: true
             model: dlgExpediteursConfiance.liste
-            ScrollBar.vertical: ScrollBar {
+            ScrollBar.vertical: Ascenseur {
                 policy: vueExpediteurs.contentHeight > vueExpediteurs.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
             }
             delegate: RowLayout {
                 required property var modelData
-                width: vueExpediteurs.width - 12
+                width: vueExpediteurs.width - Math.max(12, vueExpediteurs.ScrollBar.vertical.reserve)
                 Label {
                     text: modelData
                     elide: Text.ElideMiddle

@@ -60,7 +60,7 @@ ColumnLayout {
         opacity: 0.8
         Label {
             text: ld.etiquette
-            font.pointSize: fenetre.tailleMessage
+            font.pointSize: fenetre.tailleBase
             Layout.alignment: Qt.AlignTop
         }
         EnTeteSelectionnable {
@@ -72,7 +72,7 @@ ColumnLayout {
             // Replié, il en reste au moins deux (cf. repliable).
             text: ld.deplie ? qsTr("replier") : qsTr("et %1 autres").arg(ld.noms.length - ld.premiers)
             color: fenetre.palette.link
-            font.pointSize: fenetre.tailleMessage
+            font.pointSize: fenetre.tailleBase
             font.underline: zoneDeplier.hovered
             Layout.alignment: Qt.AlignTop
             HoverHandler { id: zoneDeplier; cursorShape: Qt.PointingHandCursor }
@@ -82,11 +82,12 @@ ColumnLayout {
 
     HoverHandler { onHoveredChanged: if (hovered) fenetre.colonneActive = "message" }
 
-    // Le zoom du volet (Ctrl + molette, pincement) grossit le message — son
-    // en-tête et son corps —, pas les boutons qui l'entourent : barre
-    // d'actions, bandeaux des pièces jointes, des images et des invitations
-    // restent à la taille de l'apparence, comme dans Outlook (0.6.29, demande
-    // du mainteneur du 30/10). Les éléments de l'en-tête portent leur taille.
+    // Le zoom du volet (Ctrl + molette, pincement) grossit le corps du message,
+    // et lui seul : la barre d'actions, l'en-tête (objet, expéditeur,
+    // destinataires, catégories), les bandeaux des pièces jointes, des images
+    // et des invitations restent à la taille de l'apparence (demande du
+    // mainteneur du 21/12 ; l'en-tête suivait le zoom depuis la 0.6.29 et, au
+    // téléphone, prenait à lui seul la moitié de l'écran).
     ToolBar {
         Layout.fillWidth: true
         visible: fenetre.uidCourant > 0
@@ -113,8 +114,8 @@ ColumnLayout {
                 id: sujetAffiche
                 font.bold: true
                 font.family: fenetre.marque ? fenetre.policeTitres : fenetre.font.family
-                font.pointSize: fenetre.tailleMessage * (fenetre.titresEtroits ? 1.4
-                                                         : fenetre.marque ? 1.2 : 1)
+                font.pointSize: fenetre.tailleBase * (fenetre.titresEtroits ? 1.4
+                                                      : fenetre.marque ? 1.2 : 1)
                 Layout.fillWidth: true
                 Layout.topMargin: fenetre.marque ? 2 : 0
             }
@@ -140,7 +141,7 @@ ColumnLayout {
                 text: fenetre.importanceCourante > 0 ? qsTr("Importance haute") : qsTr("Importance basse")
                 color: fenetre.importanceCourante > 0 ? fenetre.couleurAlerte : "#1a4480"
                 font.bold: true
-                font.pointSize: fenetre.tailleMessage
+                font.pointSize: fenetre.tailleBase
             }
             // Catégories du message (0.6.15), à leur nom : un clic cherche
             // les messages de la même catégorie.
@@ -157,7 +158,7 @@ ColumnLayout {
                         avecNom: true
                         nom: modelData.nom
                         couleur: modelData.couleur
-                        taillePolice: fenetre.tailleMessage * 0.85
+                        taillePolice: fenetre.tailleBase * 0.85
                         onClique: fenetre.chercherCategorie(modelData.nom)
                     }
                 }
@@ -301,17 +302,105 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: fenetre.uidCourant > 0 && !fenetre.sourceVisible && fenetre.pieces.length > 0
         font.pointSize: fenetre.tailleBase
-        padding: 6
+        padding: fenetre.tactile ? 4 : 6
         background: Rectangle { color: fenetre.palette.window }
         ColumnLayout {
             width: parent.width
             spacing: 2
+            // Vue tactile (demande du mainteneur du 21/12) : une seule ligne,
+            // quel que soit le nombre de pièces — une ligne par pièce prenait
+            // au téléphone la place du message. Le trombone et leur nombre,
+            // puis une pastille par pièce (type, nom, taille) ; la rangée
+            // défile au doigt, et un appui sur une pastille ouvre le menu de
+            // la pièce : ouvrir, enregistrer, joindre à un message.
+            RowLayout {
+                objectName: "piecesEnLigne"
+                visible: fenetre.tactile
+                Layout.fillWidth: true
+                spacing: 6
+                Canvas {
+                    Layout.preferredWidth: 10
+                    Layout.preferredHeight: 16
+                    Layout.alignment: Qt.AlignVCenter
+                    property color encre: fenetre.palette.windowText
+                    onEncreChanged: requestPaint()
+                    onPaint: fenetre.dessinerTrombone(getContext("2d"), width, height, encre)
+                }
+                Label {
+                    objectName: "nombrePieces"
+                    text: String(fenetre.pieces.length)
+                    font.bold: true
+                    Layout.alignment: Qt.AlignVCenter
+                    Accessible.name: qsTr("Pièces jointes (%1)").arg(fenetre.pieces.length)
+                }
+                ListView {
+                    id: rangeePieces
+                    objectName: "rangeePieces"
+                    Layout.fillWidth: true
+                    implicitHeight: 32
+                    orientation: ListView.Horizontal
+                    boundsBehavior: Flickable.StopAtBounds
+                    spacing: 6
+                    clip: true
+                    model: fenetre.tactile ? fenetre.pieces : []
+                    delegate: Rectangle {
+                        id: pastillePiece
+                        required property var modelData
+                        readonly property var genre: fenetre.genrePiece(modelData.nom)
+                        objectName: "pastillePiece"
+                        height: rangeePieces.height
+                        width: contenuPastille.implicitWidth + 12
+                        radius: 4
+                        color: appuiPastille.pressed ? fenetre.palette.midlight : "transparent"
+                        border.width: 1
+                        border.color: fenetre.palette.mid
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.nom
+                        Row {
+                            id: contenuPastille
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Rectangle {
+                                width: 34
+                                height: 18
+                                radius: 3
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: pastillePiece.genre.couleur
+                                Label {
+                                    anchors.centerIn: parent
+                                    text: pastillePiece.genre.libelle
+                                    color: "white"
+                                    font.bold: true
+                                    font.pointSize: fenetre.tailleBase * 0.6
+                                }
+                            }
+                            Label {
+                                text: pastillePiece.modelData.nom
+                                elide: Text.ElideMiddle
+                                width: Math.min(implicitWidth, 150)
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Label {
+                                text: fenetre.tailleLisible(pastillePiece.modelData.taille)
+                                opacity: 0.65
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+                        TapHandler {
+                            id: appuiPastille
+                            onTapped: menuPiece.ouvrir(pastillePiece.modelData, pastillePiece)
+                            onLongPressed: menuPiece.ouvrir(pastillePiece.modelData, pastillePiece)
+                        }
+                    }
+                }
+            }
             Label {
+                visible: !fenetre.tactile
                 text: qsTr("Pièces jointes (%1)").arg(fenetre.pieces.length)
                 font.bold: true
             }
             Repeater {
-                model: fenetre.pieces
+                model: fenetre.tactile ? [] : fenetre.pieces
                 delegate: RowLayout {
                     id: lignePiece
                     required property var modelData
@@ -466,12 +555,18 @@ ColumnLayout {
         id: cadreCorps
         Layout.fillWidth: true
         Layout.fillHeight: true
-        ScrollBar.vertical.policy: ScrollBar.vertical.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        ScrollBar.vertical: Ascenseur {
+            cadre: cadreCorps
+            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
         // Réserve fixe : le texte se replie, sa hauteur dépend donc de la
         // largeur, et une réserve qui suivrait le débordement bouclerait.
         rightPadding: ScrollBar.vertical.width
         // La source n'est pas repliée : elle défile aussi en largeur.
-        ScrollBar.horizontal.policy: ScrollBar.horizontal.size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        ScrollBar.horizontal: Ascenseur {
+            cadre: cadreCorps
+            policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        }
         bottomPadding: fenetre.sourceVisible ? ScrollBar.horizontal.height : 0
         clip: true
         contentWidth: fenetre.sourceVisible ? -1 : availableWidth

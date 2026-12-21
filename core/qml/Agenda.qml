@@ -57,6 +57,10 @@ Pane {
     // « Faire la demande à MMEDIA » (visio) : Main prépare le message, depuis
     // le compte de cette adresse.
     signal demanderVisio(string adresse)
+    // L'agenda dans sa propre fenêtre (FenetreAgenda.qml) : `separee` vrai
+    // quand il y est ; `fenetreDemandee` : l'y mettre, ou l'en retirer.
+    property bool separee: false
+    signal fenetreDemandee()
 
     // Mise en valeur, donnée par la fenêtre (cf. « accent » et « texteAccent »
     // dans Main.qml) : la couleur de sélection, hors apparence de marque.
@@ -72,6 +76,9 @@ Pane {
         property string genre: ""
         // Dernier agenda choisi pour un nouvel événement.
         property int agendaParDefaut: 0
+        // Dans sa propre fenêtre à la fermeture de MMail : il y revient au
+        // lancement suivant.
+        property bool fenetreSeparee: false
     }
 
     function iso(d) {
@@ -592,6 +599,16 @@ Pane {
                     active: !agenda.compact
                     visible: active
                     sourceComponent: choixGenre
+                }
+                ToolButton {
+                    objectName: "boutonFenetreAgenda"
+                    visible: !agenda.tactile && (agenda.separee || !agenda.compact)
+                    text: agenda.separee ? qsTr("Rattacher") : qsTr("Fenêtre à part")
+                    onClicked: agenda.fenetreDemandee()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: agenda.separee ? qsTr("Remettre l'agenda dans la fenêtre principale")
+                                                 : qsTr("Ouvrir l'agenda dans sa propre fenêtre, à côté du courrier")
                 }
             }
             RowLayout {

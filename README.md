@@ -447,6 +447,16 @@ modifié ailleurs entre-temps n'est pas écrasé : l'agenda est relu et la
 modification est à refaire. Les propriétés que MMail ne gère pas (celles d'un
 autre logiciel) sont conservées.
 
+**L'agenda dans sa propre fenêtre** : « Fenêtre à part », en haut de l'agenda,
+le met dans une fenêtre à lui, à côté du courrier — l'autre moitié de l'écran,
+ou un second écran. La fenêtre principale revient au courrier ; l'onglet
+« Agenda » et Ctrl+2 ramènent la fenêtre de l'agenda au premier plan ; F5 et
+Ctrl+N y agissent sur l'agenda, Ctrl+1 rend la main au courrier. « Rattacher »,
+ou la fermeture de la fenêtre, le remet dans la fenêtre principale. Fermé avec
+MMail, il rouvre dans sa fenêtre au lancement suivant, à la même place. C'est
+la même vue qui change de fenêtre, et non une seconde : jour, vue et événement
+en cours de saisie la suivent.
+
 **Dates et heures** (mmail#175) : elles se tapent librement et se remettent en
 forme en sortant du champ — `1356`, `13h56`, `13,56` ou `13 56` donnent
 `13:56`, `9h` donne `09:00` ; `171126`, `17/11/26`, `17-11-2026` ou `1711`

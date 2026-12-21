@@ -6394,13 +6394,29 @@ QtObject {
                 var p = objetNomme(colonneLecture, "bandeauPieces")
                 var r = objetNomme(colonneLecture, "rangeePieces")
                 var h = p && p.visible ? p.height : -1
-                if (fenetre.tactile)
-                    bilan("vue tactile, 4 pièces jointes sur une ligne : bandeau de " + h + " px, "
-                          + (r ? r.count : -1) + " pastilles", h > 0 && h <= 48 && r && r.visible && r.count === 4)
-                else
+                if (!fenetre.tactile) {
                     bilan("bureau, 4 pièces jointes, une ligne par pièce : bandeau de " + h + " px",
                           h > 80 && r && !r.visible)
-                finir()
+                    finir()
+                    return
+                }
+                bilan("vue tactile, 4 pièces jointes sur une ligne : bandeau de " + h + " px, "
+                      + (r ? r.count : -1) + " pastilles", h > 0 && h <= 48 && r && r.visible && r.count === 4)
+                // Un vrai appui sur la première pastille : le menu de la pièce.
+                var pastille = r ? r.itemAtIndex(0) : null
+                if (!pastille || typeof gestesEssai === "undefined") {
+                    bilan("pastille de la première pièce", false)
+                    finir()
+                    return
+                }
+                gestesEssai.clic(pastille, pastille.width / 2, pastille.height / 2, Qt.LeftButton)
+                plusTard(800, function() {
+                    bilan("appui sur la pastille : menu de « " + (menuPiece.piece ? menuPiece.piece.nom : "") + " »",
+                          menuPiece.visible && menuPiece.piece !== null
+                          && menuPiece.piece.nom === pastille.modelData.nom)
+                    menuPiece.close()
+                    finir()
+                })
             })
         }
         var zoomAvant = reglages.zoomMessage

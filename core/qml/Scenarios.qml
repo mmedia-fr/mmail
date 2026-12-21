@@ -3986,11 +3986,11 @@ QtObject {
                     plusTard(1000, function() {
                         bilan("option rendue : " + intitules().length + " intitulé(s)", intitules().length >= 3)
                         lancerRecherche("Essai")
-                        trierRecherche("expediteur")
+                        trierListe("expediteur")
                         plusTard(3000, function() {
                             bilan("recherche triée par expéditeur : " + intitules().length + " intitulé(s)",
                                   !groupesVisibles && intitules().length === 0)
-                            trierRecherche("recents")
+                            trierListe("recents")
                             plusTard(1000, function() {
                                 bilan("recherche triée par date : " + intitules().join(" | "),
                                       groupesVisibles && intitules().length >= 1)
@@ -6715,6 +6715,223 @@ QtObject {
                 return o
         }
         return null
+    }
+
+    /// Scénario « tri-liste » (demande d'un utilisateur du 18/12/2026 ; banc :
+    /// réception d'expéditeurs variés, éléments envoyés et brouillons adressés
+    /// à des destinataires variés ; à « pret-arrivee », le banc dépose un
+    /// message d'« Aaron » dans la réception) : « Trier par » hors recherche,
+    /// choisi par de vrais clics ; la liste entière rangée, sans groupes ;
+    /// sélection multiple et molette ; arrivée, lecture et suppression
+    /// appliquées à leur place ; recherche et retour ; « Destinataire » dans
+    /// les envois ; Toutes les BàL ; chaque tri ; le choix gardé, que
+    /// « tri-liste-relance » (`relance`) retrouve au démarrage suivant.
+    function lancerScenarioTriListe(relance) {
+        var s = { echecs: 0 }
+        var bilan = function(texte, bon) { bilanEssai(s, texte, bon) }
+        var v = colonneListe.vueMessages
+        var combo = objetNomme(colonneListe, "choixTri")
+        // Le compte se connecte après le lancement du scénario : lu au moment voulu.
+        var compte = function() { return comptesConnus[0].compte }
+        var uids = function() {
+            var r = []
+            for (var i = 0; i < modeleMessages.count; ++i)
+                r.push(modeleMessages.get(i).uid)
+            return r
+        }
+        // La liste est-elle rangée selon le tri en vigueur, sans doublon ?
+        var rangee = function() {
+            var lignes = []
+            for (var i = 0; i < modeleMessages.count; ++i)
+                lignes.push(modeleMessages.get(i))
+            var attendu = triMessages.trier(lignes).map(function(l) { return l.uid })
+            var vus = {}
+            var doublons = uids().filter(function(u) { var d = vus[u] === true; vus[u] = true; return d })
+            return JSON.stringify(attendu) === JSON.stringify(uids()) && doublons.length === 0
+        }
+        // Le nom que montrent les premières lignes.
+        var tete = function(n) {
+            var r = []
+            for (var i = 0; i < Math.min(n, v.count); ++i) {
+                var l = v.itemAtIndex(i)
+                r.push(l ? l.auteurLigne : "?")
+            }
+            return r.join(" | ")
+        }
+        var complete = function() { return modeleMessages.count === JSON.parse(boite.messages()).length }
+        // Un tri choisi par de vrais clics : la liste déroulante, puis l'entrée.
+        var choisirTri = function(libelle, ensuite) {
+            gestesEssai.clic(combo, combo.width / 2, combo.height / 2, Qt.LeftButton)
+            plusTard(700, function() {
+                var k = -1
+                for (var i = 0; i < combo.count; ++i)
+                    if (combo.textAt(i) === libelle)
+                        k = i
+                var entree = k >= 0 && combo.popup.opened ? combo.popup.contentItem.itemAtIndex(k) : null
+                bilan("« " + libelle + " » choisi dans la liste déroulante ouverte", entree !== null)
+                if (entree)
+                    gestesEssai.clic(entree, entree.width / 2, entree.height / 2, Qt.LeftButton)
+                plusTard(1000, ensuite)
+            })
+        }
+        // `condition` vraie dans les `secondes`, sinon `ensuite(false)`.
+        var attendre = function(condition, secondes, ensuite) {
+            var debut = Date.now()
+            var essai = function() {
+                if (condition())
+                    ensuite(true)
+                else if (Date.now() - debut > secondes * 1000)
+                    ensuite(false)
+                else
+                    plusTard(500, essai)
+            }
+            essai()
+        }
+        var finir = function() {
+            console.log("scenario: " + (relance ? "tri-liste-relance " : "tri-liste ")
+                        + (s.echecs === 0 ? "OK" : "ECHEC (" + s.echecs + ")"))
+            Qt.quit()
+        }
+
+        if (relance) {
+            plusTard(8000, function() {
+                ouvrirDossier(compte(), "INBOX")
+                plusTard(4000, function() {
+                    bilan("au démarrage, tri gardé : « " + combo.displayText + " »",
+                          triListe === "expediteur" && combo.displayText === "Expéditeur")
+                    bilan("réception rangée par expéditeur, entière (" + modeleMessages.count + ") : " + tete(3),
+                          rangee() && complete())
+                    finir()
+                })
+            })
+            return
+        }
+
+        plusTard(8000, function() {
+            ouvrirDossier(compte(), "INBOX")
+            plusTard(5000, function() {
+                // 1. Par défaut : par date, groupes, « Trier par » visible
+                // hors recherche.
+                bilan("« Trier par » visible hors recherche : « " + combo.displayText + " »",
+                      combo.visible && combo.parent.visible && !enRecherche && combo.displayText === "Plus récents")
+                bilan("par défaut, du plus récent au plus ancien, groupes par date : " + tete(3),
+                      rangee() && groupesVisibles && v.section.property === "groupe")
+                var nombre = JSON.parse(boite.messages()).length
+                choisirTri("Expéditeur", function() {
+                    // 2. Par expéditeur : réglage gardé, liste entière, rangée,
+                    // sans groupes.
+                    bilan("réglage : « " + reglages.triListe + " », libellé « " + combo.displayText + " »",
+                          reglages.triListe === "expediteur" && combo.displayText === "Expéditeur")
+                    bilan("liste entière : " + modeleMessages.count + " sur " + nombre, complete())
+                    bilan("rangée par expéditeur : " + tete(5), rangee())
+                    bilan("sans groupes par date", !groupesVisibles && v.section.property === "")
+                    // 3. Sélection multiple : Maj+clic, puis Ctrl+clic, dans
+                    // l'ordre affiché.
+                    choisir(1, 0)
+                    choisir(4, Qt.ShiftModifier)
+                    var attendus = uids().slice(1, 5)
+                    var choisis = Object.keys(selection).map(Number).sort(function(a, b) { return a - b })
+                    bilan("Maj+clic : " + choisis.length + " messages, ceux des rangs 1 à 4",
+                          JSON.stringify(choisis) === JSON.stringify(attendus.slice().sort(function(a, b) { return a - b })))
+                    choisir(7, Qt.ControlModifier)
+                    bilan("Ctrl+clic : " + Object.keys(selection).length + " messages", Object.keys(selection).length === 5)
+                    // 4. Molette.
+                    v.positionViewAtBeginning()
+                    var y0 = v.contentY
+                    gestesEssai.molette(v, v.width / 2, v.height / 2, -120, 0)
+                    bilan("un cran de molette : " + Math.round(v.contentY - y0) + " px", v.contentY - y0 > 10)
+                    v.positionViewAtBeginning()
+                    // 5. Lecture : le message lu reste à sa place.
+                    choisir(2, 0)
+                    var lu = modeleMessages.get(2).uid
+                    plusTard(3000, function() {
+                        bilan("message affiché, lu, toujours au rang 2", modeleMessages.get(2).uid === lu
+                              && modeleMessages.get(2).lu === true && rangee())
+                        // 6. Arrivée : déposée par le banc, à sa place.
+                        console.log("scenario: pret-arrivee")
+                        plusTard(4000, function() {
+                            boite.actualiser()
+                            attendre(function() { return modeleMessages.count === nombre + 1 }, 40, function(arrive) {
+                                var premier = modeleMessages.count > 0 ? modeleMessages.get(0) : null
+                                bilan("arrivée à sa place : " + modeleMessages.count + " messages, en tête « "
+                                      + (premier ? premier.expediteur : "—") + " »",
+                                      arrive && premier && premier.expediteur.indexOf("Aaron") === 0 && rangee())
+                                // 7. Suppression : la ligne part, la liste reste rangée.
+                                var dernier = modeleMessages.get(modeleMessages.count - 1).uid
+                                choisir(modeleMessages.count - 1, 0)
+                                supprimerSelection()
+                                plusTard(6000, function() {
+                                    bilan("suppression : " + modeleMessages.count + " messages, rangée",
+                                          uids().indexOf(dernier) < 0 && modeleMessages.count === nombre && rangee())
+                                    etapeTriListeRecherche()
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+
+        // 8. Recherche : résultats rangés par expéditeur ; au retour, la liste
+        // du dossier aussi.
+        var etapeTriListeRecherche = function() {
+            lancerRecherche("Devis")
+            plusTard(5000, function() {
+                bilan("recherche « Devis » : " + modeleMessages.count + " résultats, « " + combo.displayText + " », "
+                      + tete(3), enRecherche && modeleMessages.count > 1 && combo.displayText === "Expéditeur" && rangee())
+                quitterRecherche()
+                plusTard(2000, function() {
+                    bilan("retour au dossier : entier et rangé (" + modeleMessages.count + ")", complete() && rangee())
+                    etapeTriListeEnvois()
+                })
+            })
+        }
+        // 9. Éléments envoyés et brouillons : « Destinataire », les
+        // destinataires nommés et rangés.
+        var etapeTriListeEnvois = function() {
+            ouvrirDossier(compte(), "Sent")
+            plusTard(5000, function() {
+                bilan("éléments envoyés : « " + combo.displayText + " », " + modeleMessages.count + " messages : "
+                      + tete(4), combo.displayText === "Destinataire" && complete() && rangee()
+                      && tete(1).indexOf("À") === 0)
+                ouvrirDossier(compte(), "Drafts")
+                plusTard(5000, function() {
+                    bilan("brouillons : « " + combo.displayText + " », " + modeleMessages.count + " messages : "
+                          + tete(4), combo.displayText === "Destinataire" && modeleMessages.count > 1 && rangee()
+                          && tete(1).indexOf("À") === 0)
+                    ouvrirBoitesUnifiees()
+                    plusTard(3000, function() {
+                        bilan("Toutes les BàL : « " + combo.displayText + " », " + modeleMessages.count + " messages, rangées : "
+                              + tete(3), combo.displayText === "Expéditeur" && modeleMessages.count > 1 && rangee())
+                        ouvrirDossier(compte(), "INBOX")
+                        plusTard(4000, function() { etapeTriListeChaqueTri(["Objet", "Plus gros", "Plus anciens", "Plus récents"]) })
+                    })
+                })
+            })
+        }
+        // 10. Chaque tri, puis les plus récents : l'ordre de l'index et les
+        // groupes reviennent ; enfin « Expéditeur », pour la relance.
+        var etapeTriListeChaqueTri = function(restants) {
+            if (restants.length === 0) {
+                var index = JSON.parse(boite.messages()).map(function(m) { return m.uid })
+                bilan("plus récents : l'ordre de l'index, groupes rendus",
+                      JSON.stringify(index.slice(0, modeleMessages.count)) === JSON.stringify(uids())
+                      && groupesVisibles && v.section.property === "groupe")
+                choisirTri("Expéditeur", function() {
+                    bilan("« Expéditeur » rechoisi : " + tete(2), reglages.triListe === "expediteur" && rangee())
+                    finir()
+                })
+                return
+            }
+            var libelle = restants[0]
+            choisirTri(libelle, function() {
+                bilan("« " + libelle + " » : " + modeleMessages.count + " messages, rangée, groupes "
+                      + (groupesVisibles ? "montrés" : "cachés"),
+                      combo.displayText === libelle && rangee()
+                      && groupesVisibles === (libelle === "Plus anciens" || libelle === "Plus récents"))
+                etapeTriListeChaqueTri(restants.slice(1))
+            })
+        }
     }
 
     /// Scénario « lot-2 » (0.6.22, banc LOT2=1 : 3 000 messages de plus dans la

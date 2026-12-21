@@ -201,5 +201,21 @@ Item {
             compare(fenetre.choix, [1])
             compare(fenetre.glissements, [])
         }
+
+        // Éléments envoyés et brouillons : la ligne nomme les destinataires,
+        // selon lesquels la liste s'y trie (18/12/2026) ; ailleurs, ou sans
+        // destinataire connu, l'expéditeur.
+        function test_nom_dans_les_envois() {
+            var l = ligne(0)
+            modele.setProperty(0, "destinataires", "Martin; Albert")
+            compare(l.auteurLigne, "expediteur0@exemple.fr")
+            fenetre.roleCourant = "Sent"
+            compare(l.auteurLigne, "À : Martin; Albert")
+            fenetre.roleCourant = "Drafts"
+            compare(l.auteurLigne, "À : Martin; Albert")
+            modele.setProperty(0, "destinataires", "")
+            compare(l.auteurLigne, "expediteur0@exemple.fr")
+            fenetre.roleCourant = ""
+        }
     }
 }

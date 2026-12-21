@@ -449,31 +449,35 @@ ColumnLayout {
         }
     }
 
+    // « Trier par » : d'abord pour les résultats d'une recherche, puis pour
+    // la liste de tout dossier (demande d'un utilisateur du 18/12/2026).
     RowLayout {
         Layout.fillWidth: true
         Layout.leftMargin: 8
         Layout.rightMargin: 4
         Layout.bottomMargin: 4
         spacing: 6
-        visible: fenetre.enRecherche
+        visible: fenetre.enRecherche || fenetre.vueUnifiee || boite.dossierCourant.length > 0
         Label { text: qsTr("Trier par") }
         ComboBox {
             id: choixTri
-            model: fenetre.trisRecherche
+            objectName: "choixTri"
+            model: fenetre.trisListe
             textRole: "libelle"
             implicitContentWidthPolicy: ComboBox.WidestText
+            Accessible.name: qsTr("Trier par")
+            // Le tri en vigueur — « Dossier » n'a cours que dans toutes les
+            // boîtes : ailleurs, les plus récents (cf. fenetre.triListe).
             function suivre() {
-                var i = fenetre.trisRecherche.findIndex(function(t) { return t.cle === fenetre.triRecherche })
-                if (i < 0) {
-                    // « Dossier » n'a plus cours hors de toutes les boîtes.
-                    fenetre.triRecherche = "recents"
-                    i = 0
-                }
-                currentIndex = i
+                currentIndex = Math.max(0, fenetre.trisListe.findIndex(function(t) { return t.cle === fenetre.triListe }))
             }
             onModelChanged: suivre()
             Component.onCompleted: suivre()
-            onActivated: fenetre.trierRecherche(fenetre.trisRecherche[currentIndex].cle)
+            Connections {
+                target: fenetre
+                function onTriListeChanged() { choixTri.suivre() }
+            }
+            onActivated: fenetre.trierListe(fenetre.trisListe[currentIndex].cle)
         }
         Item { Layout.fillWidth: true }
     }

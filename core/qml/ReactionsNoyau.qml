@@ -764,9 +764,9 @@ Connections {
             console.log("scenario: liste après le serveur :", modeleMessages.count, "| premier :",
                         modeleMessages.count > 0 ? modeleMessages.get(0).sujet : "—")
             // Chaque tri, ses trois premières lignes.
-            for (var t = 0; t < fenetre.trisRecherche.length; ++t) {
-                var cle = fenetre.trisRecherche[t].cle
-                fenetre.trierRecherche(cle)
+            for (var t = 0; t < fenetre.trisListe.length; ++t) {
+                var cle = fenetre.trisListe[t].cle
+                fenetre.trierListe(cle)
                 var tete = []
                 for (var r = 0; r < Math.min(3, modeleMessages.count); ++r) {
                     var m = modeleMessages.get(r)
@@ -775,7 +775,7 @@ Connections {
                 }
                 console.log("scenario: tri", cle, "(" + modeleMessages.count + ") :", tete.join(" | "))
             }
-            fenetre.trierRecherche("recents")
+            fenetre.trierListe("recents")
             Qt.quit()
         }
     }

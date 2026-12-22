@@ -2652,10 +2652,16 @@ impl qobject::Boite {
                         match crate::microsoft::jeton_acces(jetons, crate::microsoft::PORTEE_AGENDAS_COLLEGUES) {
                             Ok(jeton) => {
                                 collegues_autorises.push(*compte);
+                                // L'agenda de la boîte, s'il est accordé : les
+                                // agendas partagés en disponibilités seulement
+                                // passent par lui (getSchedule).
+                                let dispos =
+                                    crate::microsoft::jeton_acces(jetons, crate::microsoft::PORTEE_AGENDA).ok();
                                 match crate::microsoft::agenda::synchroniser_collegues(
                                     &magasin,
                                     *compte,
                                     &jeton,
+                                    dispos.as_deref(),
                                     chrono::Utc::now(),
                                 ) {
                                     Ok(bilan) => {

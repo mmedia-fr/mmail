@@ -206,6 +206,16 @@ pub fn mot_cle_pour(nom: &str, pris: &[String]) -> String {
     (2..).map(|n| format!("{base}_{n}")).find(|m| libre(m)).unwrap_or(base)
 }
 
+/// Nom ramené à ce qui compte pour l'ordre alphabétique : ni majuscules, ni
+/// accents — ceux d'un nom venu d'un Mac, détachés de leur lettre, compris.
+pub(crate) fn pour_le_tri(nom: &str) -> String {
+    nom.chars()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .flat_map(sans_accent)
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 /// Lettre sans son accent, pour les noms en français ; « œ » et « æ » en deux.
 fn sans_accent(c: char) -> Vec<char> {
     let simple = match c {
@@ -406,5 +416,12 @@ mod tests {
         assert_eq!(mots_cles_nommes("important", &[]), vec!["$label1"]);
         assert_eq!(mots_cles_nommes("$LABEL2", &[]), vec!["$label2"]);
         assert!(mots_cles_nommes("inconnue", &catalogues).is_empty());
+    }
+
+    #[test]
+    fn noms_sans_accent_pour_le_tri() {
+        assert_eq!(pour_le_tri("Véolia"), "veolia");
+        assert_eq!(pour_le_tri("Ve\u{301}olia"), "veolia");
+        assert_eq!(pour_le_tri("ŒUVRES Çà"), "oeuvres ca");
     }
 }

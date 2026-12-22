@@ -1672,7 +1672,7 @@ mod tests {
             ])),
         };
         let maintenant = utc("2026-11-06T08:00:00Z");
-        let mut sync = || {
+        let sync = || {
             synchroniser_collegues_par(
                 &mut |d: &Demande| faux.repondre(d),
                 &magasin,

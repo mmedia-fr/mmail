@@ -70,8 +70,8 @@ fn lire_par(t: &mut Transport, jeton: &str) -> Result<Absence, ErreurOAuth> {
         debut: instant(r.get("scheduledStartDateTime")),
         fin: instant(r.get("scheduledEndDateTime")),
         audience: audience.into(),
-        interne: crate::index::html_vers_texte(texte("internalReplyMessage")),
-        externe: crate::index::html_vers_texte(texte("externalReplyMessage")),
+        interne: en_texte(texte("internalReplyMessage")),
+        externe: en_texte(texte("externalReplyMessage")),
     })
 }
 
@@ -112,6 +112,12 @@ fn corps_de(r: &Reglage) -> Result<Value, ErreurOAuth> {
         corps["externalReplyMessage"] = en_html(texte).into();
     }
     Ok(corps)
+}
+
+/// Texte d'Exchange en texte brut, sans la marque d'encodage (U+FEFF) par
+/// laquelle Outlook commence les siens.
+fn en_texte(html: &str) -> String {
+    crate::index::html_vers_texte(html.trim_start_matches('\u{feff}'))
 }
 
 /// Texte brut en HTML : Exchange prend tel quel ce qu'on lui donne, et les
@@ -183,6 +189,16 @@ mod tests {
             interne: Some("Bonjour,\nabsent <jusqu'au> 4".into()),
             externe: None,
         }
+    }
+
+    /// Un texte écrit par Outlook : marque d'encodage, styles de Word.
+    #[test]
+    fn texte_d_outlook() {
+        let html = "\u{feff}<html xmlns:o=\"urn:x\"><head><meta charset=unicode><style><!--\n/* Styles */\n\
+            p.MsoNormal\n\t{margin:0cm;}\n--></style></head><body lang=FR><div class=WordSection1>\
+            <p class=MsoNormal><span>Bonjour,<o:p></o:p></span></p></div></body></html>";
+        assert_eq!(en_texte(html).trim(), "Bonjour,");
+        assert!(!en_texte(html).contains('\u{feff}'));
     }
 
     #[test]

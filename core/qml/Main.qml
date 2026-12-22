@@ -96,6 +96,11 @@ ApplicationWindow {
         property string principale: ""
         property string redaction: ""
         property string message: ""
+        // Fenêtre de l'agenda à part (0.8.1). Toute clé passée à
+        // noterGeometrie() doit être déclarée ici : écrire une clé absente
+        // lève une erreur, qui interrompait le rattachement de l'agenda
+        // (0.8.3).
+        property string agenda: ""
     }
 
     // Sous Android, et dans les scénarios d'essai (tailles imposées), rien
@@ -1754,7 +1759,7 @@ ApplicationWindow {
                     fenetre.annoncer(texte, erreur)
             }
             onDemanderVisio: function(adresse) { fenetre.demanderVisio(adresse) }
-            onFenetreDemandee: fenetre.fenetreAgenda ? fenetre.fenetreAgenda.close() : fenetre.ouvrirFenetreAgenda()
+            onFenetreDemandee: fenetre.fenetreAgenda ? fenetre.rattacherEtMontrerAgenda() : fenetre.ouvrirFenetreAgenda()
         }
     }
 
@@ -2487,8 +2492,10 @@ ApplicationWindow {
             palette: fenetre.palette
             Component.onCompleted: fenetre.poserGeometrie(fenetreAgendaSeparee, "agenda")
             onRendue: {
-                fenetre.noterGeometrie(fenetreAgendaSeparee, "agenda")
+                // La vue revient d'abord : rien de ce qui suit ne doit
+                // pouvoir la laisser dans une fenêtre fermée.
                 fenetre.rattacherAgenda()
+                fenetre.noterGeometrie(fenetreAgendaSeparee, "agenda")
                 Qt.callLater(function() { fenetreAgendaSeparee.destroy() })
             }
             onCourrierDemande: {
@@ -2534,6 +2541,19 @@ ApplicationWindow {
         fenetreAgenda = null
         if (!agendaAPartGarde)
             vueAgenda.reglagesAgenda.fenetreSeparee = false
+    }
+
+    /// « Rattacher » : la fenêtre de l'agenda se ferme, et l'agenda
+    /// s'affiche dans la fenêtre principale, ramenée au premier plan.
+    /// Fermée par sa croix, elle laisse la fenêtre principale où elle était.
+    function rattacherEtMontrerAgenda() {
+        if (fenetreAgenda)
+            fenetreAgenda.close()
+        if (fenetreAgenda)
+            return
+        module = "agenda"
+        raise()
+        requestActivate()
     }
 
     /// Onglet « Agenda », Ctrl+2 : l'agenda, dans sa fenêtre s'il y est.

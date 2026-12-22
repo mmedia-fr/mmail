@@ -2740,6 +2740,20 @@ QtObject {
         } else {
             console.log("scenario: agrandissement sans effet sur cette plateforme (" + fenetre.visibility + ")")
         }
+        // Agenda à part (0.8.3) : géométrie gardée, comme en usage réel — les
+        // autres scénarios la coupent, et « Rattacher » s'y interrompait sur
+        // une clé de réglage absente, l'agenda restant dans une fenêtre fermée.
+        var agendaAvant = reglagesFenetres.agenda
+        var aPart = fenetre.ouvrirFenetreAgenda()
+        bilan("agenda à part ouvert", aPart !== null && fenetre.fenetreAgenda === aPart)
+        fenetre.rattacherEtMontrerAgenda()
+        bilan("« Rattacher » : agenda revenu et montré dans la fenêtre principale",
+              fenetre.fenetreAgenda === null && vueAgenda.parent === placeAgenda && fenetre.module === "agenda"
+              && placeAgenda.visible && !vueAgenda.reglagesAgenda.fenetreSeparee)
+        var gAgenda = fenetre.geometrieConnue("agenda")
+        bilan("place de l'agenda à part notée : " + JSON.stringify(gAgenda), gAgenda.l > 0 && gAgenda.h > 0)
+        fenetre.module = "courrier"
+        reglagesFenetres.agenda = agendaAvant
         fenetre.geometriesGardees = false
         reglagesFenetres.principale = avant
         console.log("scenario: fenetres " + (echecs === 0 ? "OK" : "ECHEC (" + echecs + ")"))

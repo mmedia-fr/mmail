@@ -60,6 +60,7 @@ fn main() {
         "qml/DialogueEffacer.qml",
         "qml/Avertissement.qml",
         "qml/DialogueFiltres.qml",
+        "qml/DialogueAbsence.qml",
         "qml/DialogueCarnet.qml",
         "qml/DialogueFiche.qml",
         "qml/DialogueNettoyage.qml",

@@ -166,6 +166,14 @@ bas, dit dans quelle version une fonction est arrivée.
   fichier en Windows-1252 ou en UTF-8, virgules ou points-virgules —, sans
   reprendre un contact dont une adresse de messagerie est déjà dans un
   carnet ;
+- **réponse automatique d'absence** (« Réglages › Réponse automatique
+  d'absence… ») des comptes Microsoft 365 : le texte, la période, et à qui
+  répondre hors de l'organisation. C'est la messagerie Microsoft qui répond,
+  MMail ouvert ou fermé, et Outlook montre le même réglage. La première fois,
+  MMail demande à part le droit de modifier les réglages de la boîte
+  (`MailboxSettings.ReadWrite`), qui relie aussi ses catégories et ses règles à
+  celles d'Outlook ; une organisation peut réserver ce consentement à son
+  administrateur. Pour une boîte Mailcow, elle se règle dans le webmail ;
 - **filtres du courrier** (« Comptes › Filtres du courrier… », ou « Créer un
   filtre… » sur un message) : selon l'expéditeur — nom ou adresse —, l'objet
   et les destinataires (À, Cc, ou l'un ou l'autre, chacun par son nom ou son

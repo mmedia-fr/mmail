@@ -3049,6 +3049,8 @@ ApplicationWindow {
 
     DialogueFiltres { id: dlgFiltres }
 
+    DialogueAbsence { id: dlgAbsence }
+
     // Sous Android : la page de connexion Microsoft intégrée (cf.
     // ConnexionIntegree.qml, absente du module ailleurs), chargée le temps de
     // la connexion seulement. Sa vue web ouvre une fenêtre native que Qt compte

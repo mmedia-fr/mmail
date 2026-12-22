@@ -31,6 +31,12 @@ Menu {
         enabled: fenetre.comptesConnus.length > 0
         onTriggered: dlgFiltres.ouvrir(null)
     }
+    // Microsoft 365 : c'est le serveur qui répond, MMail ouvert ou fermé.
+    MenuItem {
+        text: qsTr("Réponse automatique d'absence…")
+        enabled: fenetre.comptesConnus.length > 0
+        onTriggered: dlgAbsence.ouvrir(boite.compteCourant)
+    }
     MenuItem {
         text: qsTr("Expéditeurs de confiance…")
         onTriggered: dlgExpediteursConfiance.open()

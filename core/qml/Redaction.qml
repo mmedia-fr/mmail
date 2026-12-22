@@ -414,12 +414,14 @@ Page {
         occupe = false
         modifie = false
         signaler("", false)
-        if (champA.text.length === 0) {
+        // Poser le texte cité a mené le curseur à sa fin, et la vue l'a suivi :
+        // retour en tête dans tous les cas, y compris sans destinataire
+        // (transfert, brouillon), où le focus va au champ « À ».
+        corpsRedaction.cursorPosition = 0
+        if (champA.text.length === 0)
             champA.forceActiveFocus()
-        } else {
+        else
             corpsRedaction.forceActiveFocus()
-            corpsRedaction.cursorPosition = 0
-        }
     }
 
     /// Texte d'un message préparé par un autre logiciel (cf.

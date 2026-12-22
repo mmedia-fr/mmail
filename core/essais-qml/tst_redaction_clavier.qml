@@ -132,5 +132,31 @@ Item {
             compare(conteneurEssai.fermee, 0, "un message modifié reste ouvert")
             keyClick(Qt.Key_Escape)
         }
+
+        // Poser le texte cité mène le curseur à sa fin, et la vue le suit :
+        // la rédaction se montre pourtant depuis le haut, avec un destinataire
+        // (réponse) comme sans (transfert, signalement du 22/12/2026).
+        function test_ouverte_en_haut_data() {
+            return [ { tag: "réponse", mode: "repondre", a: "destinataire@exemple.fr" },
+                     { tag: "transfert", mode: "transferer", a: "" } ]
+        }
+        function test_ouverte_en_haut(d) {
+            var corps = redac.corps
+            var cadre = corps.parent
+            while (cadre && typeof cadre.contentY !== "number")
+                cadre = cadre.parent
+            var lignes = ""
+            for (var i = 1; i <= 200; ++i)
+                lignes += "<p>Paragraphe " + i + "</p>"
+            corps.text = lignes
+            corps.cursorPosition = corps.length
+            tryVerify(function() { return cadre.contentY > 100 }, 2000, "la vue a suivi le curseur en bas")
+            redac.remplir({ mode: d.mode, de: "essai@exemple.fr", a: d.a, objet: "Essai", texte: "cité" })
+            compare(corps.cursorPosition, 0, "curseur en tête")
+            tryVerify(function() { return cadre.contentY < 1 }, 2000, "vue en haut")
+            compare(corps.activeFocus, d.a.length > 0, "corps prêt à la frappe s'il y a un destinataire")
+            corps.text = ""
+            redac.modifie = false
+        }
     }
 }

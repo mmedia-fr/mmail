@@ -11015,7 +11015,9 @@ fn sans_masques(dossiers: Vec<DossierLocal>) -> Vec<DossierLocal> {
 /// qu'il a des sous-dossiers (le chevron). La parenté se lit au chemin :
 /// « A/B » est sous « A ». Les dossiers de tête gardent l'ordre de l'index
 /// (boîte de réception, dossiers à rôle, puis les autres) ; les
-/// sous-dossiers suivent l'ordre alphabétique, sans égard aux majuscules.
+/// sous-dossiers suivent l'ordre alphabétique, sans égard aux majuscules ni
+/// aux accents : « Véolia » se rangeait après « Vulco », où personne ne le
+/// cherchait (retour d'un utilisateur, 22/12).
 fn arbre_visible(dossiers: &[DossierLocal]) -> Vec<(&DossierLocal, bool)> {
     let sous = est_sous;
     // Parent direct : le plus long des dossiers qui contiennent celui-ci.
@@ -11026,7 +11028,7 @@ fn arbre_visible(dossiers: &[DossierLocal]) -> Vec<(&DossierLocal, bool)> {
     let enfants = |i: Option<usize>| -> Vec<usize> {
         let mut liste: Vec<usize> = (0..dossiers.len()).filter(|&j| parents[j] == i).collect();
         if i.is_some() {
-            liste.sort_by_key(|&j| (dossiers[j].nom.to_lowercase(), j));
+            liste.sort_by_cached_key(|&j| (categories::pour_le_tri(&dossiers[j].nom), j));
         }
         liste
     };
@@ -12034,6 +12036,37 @@ mod tests {
         ];
         let restants: Vec<String> = sans_masques(liste).into_iter().map(|d| d.chemin).collect();
         assert_eq!(restants, vec!["INBOX", "ArchivesB"]);
+    }
+
+    #[test]
+    fn sous_dossiers_accentues_a_leur_place() {
+        let d = |nom: &str| DossierLocal {
+            chemin: if nom == "INBOX" { nom.into() } else { format!("INBOX/{nom}") },
+            nom: nom.into(),
+            separateur: "/".into(),
+            ..Default::default()
+        };
+        // L'ordre de l'index, binaire sur les noms de l'IMAP : « Véolia » y
+        // est « V&AOk-olia ».
+        let liste = [
+            d("INBOX"),
+            d("Zep"),
+            d("Écoles"),
+            d("Véolia agriculture"),
+            d("Vulco"),
+            d("Veolia "),
+            d("eaux"),
+            d("Œuvres"),
+            d("Orange"),
+            d("Odéon"),
+        ];
+        let ordre: Vec<&str> = arbre_visible(&liste).into_iter().map(|(d, _)| d.nom.as_str()).collect();
+        assert_eq!(
+            ordre,
+            vec![
+                "INBOX", "eaux", "Écoles", "Odéon", "Œuvres", "Orange", "Veolia ", "Véolia agriculture", "Vulco", "Zep"
+            ]
+        );
     }
 
     #[test]

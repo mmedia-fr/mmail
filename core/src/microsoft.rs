@@ -160,6 +160,7 @@ const GRAPH: &str = "https://graph.microsoft.com/v1.0/me";
 /// Graph, pour une autre boîte de l'organisation (agendas des collègues).
 const GRAPH_BOITES: &str = "https://graph.microsoft.com/v1.0/users";
 
+pub mod absence;
 pub mod agenda;
 pub mod contacts;
 

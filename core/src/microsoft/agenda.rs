@@ -30,6 +30,13 @@
 //! `/users/{adresse}/calendar` (`synchroniser_collegues`), avec son
 //! autorisation à part (`PORTEE_AGENDAS_COLLEGUES`), en lecture seule et sans
 //! rappels : ce sont les rendez-vous d'un autre.
+//!
+//! Un agenda partagé en « disponibilités » ou en « détails limités » ne se lit
+//! pas ainsi : Graph refuse son dossier. Comme Outlook, MMail en montre alors
+//! les créneaux occupés, avec leur objet et leur lieu quand le partage les
+//! donne, par le service des disponibilités (`getSchedule`,
+//! `synchroniser_disponibilites`), avec l'autorisation de l'agenda de la boîte
+//! (`PORTEE_AGENDA`) — celle des collègues ne l'ouvre pas.
 
 use std::collections::{HashMap, HashSet};
 
@@ -89,6 +96,12 @@ pub fn boite_valide(boite: &str) -> bool {
 /// Période lue autour du jour : six mois en arrière, dix-huit en avant.
 const JOURS_AVANT: i64 = 183;
 const JOURS_APRES: i64 = 548;
+
+/// Disponibilités d'un collègue (`getSchedule`) : un mois en arrière, trois en
+/// avant, demandés par fenêtres de 31 jours (Exchange en refuse plus de 62).
+const DISPOS_AVANT: i64 = 31;
+const DISPOS_APRES: i64 = 93;
+const DISPOS_FENETRE: i64 = 31;
 
 /// Occurrences par page, et pages au plus par agenda (25 000 occurrences sur
 /// deux ans) : au-delà, l'agenda n'est pas touché plutôt que vidé à tort.
@@ -196,13 +209,17 @@ fn synchroniser_par(
 /// `adresse_collegue`). `jeton` : un jeton de `PORTEE_AGENDAS_COLLEGUES`.
 /// Un agenda illisible — droit retiré, boîte disparue — n'arrête pas les
 /// autres : son motif est dans `erreurs`, ses rendez-vous restent.
+///
+/// `dispos` : le jeton de l'agenda de la boîte (`PORTEE_AGENDA`), s'il est
+/// accordé ; un agenda qui ne se lit pas montre alors ses disponibilités.
 pub fn synchroniser_collegues(
     magasin: &Magasin,
     compte: i64,
     jeton: &str,
+    dispos: Option<&str>,
     maintenant: DateTime<Utc>,
 ) -> Result<Bilan, String> {
-    synchroniser_collegues_par(&mut |d: &Demande| http::envoyer(d), magasin, compte, jeton, maintenant)
+    synchroniser_collegues_par(&mut |d: &Demande| http::envoyer(d), magasin, compte, jeton, dispos, maintenant)
 }
 
 fn synchroniser_collegues_par(
@@ -210,6 +227,7 @@ fn synchroniser_collegues_par(
     magasin: &Magasin,
     compte: i64,
     jeton: &str,
+    dispos: Option<&str>,
     maintenant: DateTime<Utc>,
 ) -> Result<Bilan, String> {
     let suivis: Vec<_> = magasin
@@ -227,7 +245,18 @@ fn synchroniser_collegues_par(
         let description = match decrire_collegue(t, jeton, &racine, boite) {
             Ok(d) => d,
             Err(e) => {
-                bilan.erreurs.push(format!("agenda de {boite} : {}", motif_collegue(&e)));
+                // Partagé en disponibilités ou en détails limités : ses
+                // créneaux, comme dans Outlook.
+                let repli = dispos.filter(|_| non_partage(&e));
+                match repli.map(|d| synchroniser_disponibilites(t, magasin, local.id, boite, d, maintenant)) {
+                    Some(Ok((lus, retires))) => {
+                        bilan.lus += lus;
+                        bilan.retires += retires;
+                        bilan.change |= lus + retires > 0;
+                    }
+                    Some(Err(e)) => bilan.erreurs.push(format!("agenda de {boite} : {}", motif_collegue(&e))),
+                    None => bilan.erreurs.push(format!("agenda de {boite} : {}", motif_collegue(&e))),
+                }
                 continue;
             }
         };
@@ -260,14 +289,16 @@ fn decrire_collegue(
     Ok((nom, couleur_de(&a)))
 }
 
+/// Graph refuse-t-il le dossier de l'agenda faute de partage en lecture ?
+fn non_partage(e: &ErreurOAuth) -> bool {
+    matches!(e, ErreurOAuth::Refus { code, .. }
+        if matches!(code.as_str(), "ErrorAccessDenied" | "AccessDenied" | "ErrorItemNotFound" | "HTTP 403"))
+}
+
 /// Ce que Graph répond quand l'agenda d'un collègue ne se lit pas, en clair.
 fn motif_collegue(e: &ErreurOAuth) -> String {
     match e {
-        ErreurOAuth::Refus { code, .. }
-            if matches!(code.as_str(), "ErrorAccessDenied" | "AccessDenied" | "ErrorItemNotFound" | "HTTP 403") =>
-        {
-            "son propriétaire ne l'a pas partagé avec vous".into()
-        }
+        e if non_partage(e) => "son propriétaire ne l'a pas partagé avec vous".into(),
         ErreurOAuth::Refus { code, .. }
             if matches!(
                 code.as_str(),
@@ -278,6 +309,115 @@ fn motif_collegue(e: &ErreurOAuth) -> String {
         }
         autre => autre.to_string(),
     }
+}
+
+/// Disponibilités de `boite` sur la période, par `getSchedule` : chaque
+/// créneau non libre devient un événement en lecture seule — son objet et son
+/// lieu quand le partage les donne (« détails limités »), sinon « Occupé »,
+/// « Provisoire », « Absent » ou « Ailleurs ». Un créneau n'a pas d'identifiant
+/// dans Graph : le sien est fait de ce qu'il montre, et un créneau changé est
+/// retiré puis reposé. Rend le nombre de créneaux posés et retirés.
+fn synchroniser_disponibilites(
+    t: &mut Transport,
+    magasin: &Magasin,
+    agenda: i64,
+    boite: &str,
+    jeton: &str,
+    maintenant: DateTime<Utc>,
+) -> Result<(usize, usize), ErreurOAuth> {
+    let fuseau = crate::saisie::fuseau_du_poste();
+    let (de, a) = (maintenant - Duration::days(DISPOS_AVANT), maintenant + Duration::days(DISPOS_APRES));
+    let url = format!("{GRAPH}/calendar/getSchedule");
+    let entetes = preferences();
+    let mut creneaux: Vec<Value> = Vec::new();
+    let mut vus: HashSet<String> = HashSet::new();
+    let mut debut = de;
+    while debut < a {
+        let fin = (debut + Duration::days(DISPOS_FENETRE)).min(a);
+        let corps = serde_json::json!({
+            "schedules": [boite],
+            "startTime": {"dateTime": debut.format("%Y-%m-%dT%H:%M:%S").to_string(), "timeZone": "UTC"},
+            "endTime": {"dateTime": fin.format("%Y-%m-%dT%H:%M:%S").to_string(), "timeZone": "UTC"},
+            "availabilityViewInterval": 60
+        })
+        .to_string();
+        let r = reponse_json(&appeler_avec(
+            t,
+            jeton,
+            "POST",
+            &url,
+            "application/json",
+            corps.as_bytes(),
+            PAGE_LEGERE,
+            &entetes,
+        )?)?;
+        let info = r.pointer("/value/0").cloned().unwrap_or(Value::Null);
+        if let Some(erreur) = info.get("error").filter(|e| !e.is_null()) {
+            let code = erreur.get("responseCode").and_then(Value::as_str).unwrap_or("ErrorAccessDenied");
+            let message = erreur.get("message").and_then(Value::as_str).unwrap_or_default();
+            return Err(ErreurOAuth::refus(code, message));
+        }
+        for item in info.get("scheduleItems").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(c) = creneau(item, fuseau) {
+                let id = c.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                // Un créneau à cheval sur deux fenêtres revient deux fois.
+                if vus.insert(id) {
+                    creneaux.push(c);
+                }
+            }
+        }
+        debut = fin;
+    }
+    let objets: Vec<ObjetAgenda> = creneaux.iter().filter_map(|c| ranger(c, boite, false)).collect();
+    let locaux = magasin.etags(agenda).map_err(|e| ErreurOAuth::Reseau(e.to_string()))?;
+    let a_retirer: Vec<String> = locaux.keys().filter(|h| !vus.contains(*h)).cloned().collect();
+    let nouveaux: Vec<ObjetAgenda> = objets.into_iter().filter(|o| !locaux.contains_key(&o.href)).collect();
+    magasin.retirer_evenements(agenda, &a_retirer).map_err(|e| ErreurOAuth::Reseau(e.to_string()))?;
+    magasin.poser_evenements(agenda, &nouveaux).map_err(|e| ErreurOAuth::Reseau(e.to_string()))?;
+    Ok((nouveaux.len(), a_retirer.len()))
+}
+
+/// Un créneau de `getSchedule` (`scheduleItem`), en événement à la façon de
+/// Graph pour `ranger` ; rien pour un créneau libre. Un créneau qui va d'un
+/// minuit à un autre du fuseau du poste est une journée entière.
+fn creneau(item: &Value, fuseau: chrono_tz::Tz) -> Option<Value> {
+    let statut = item.get("status").and_then(Value::as_str).unwrap_or("busy");
+    if matches!(statut, "free" | "unknown") {
+        return None;
+    }
+    let (debut, fin) = (instant(item.get("start")?)?, instant(item.get("end")?)?);
+    let objet = item.get("subject").and_then(Value::as_str).unwrap_or_default().trim();
+    let lieu = item.get("location").and_then(Value::as_str).unwrap_or_default().trim();
+    let titre = if !objet.is_empty() {
+        objet.to_string()
+    } else {
+        match statut {
+            "tentative" => "Provisoire",
+            "oof" => "Absent",
+            "workingElsewhere" => "Ailleurs",
+            _ => "Occupé",
+        }
+        .to_string()
+    };
+    let minuit = |d: DateTime<Utc>| d.with_timezone(&fuseau).time() == chrono::NaiveTime::default();
+    let journee = fin > debut && minuit(debut) && minuit(fin);
+    let heure = |d: DateTime<Utc>| d.format("%Y-%m-%dT%H:%M:%S").to_string();
+    let (debut_mur, fin_mur) = if journee {
+        (debut.with_timezone(&fuseau).naive_local(), fin.with_timezone(&fuseau).naive_local())
+    } else {
+        (debut.naive_utc(), fin.naive_utc())
+    };
+    let mur = |d: NaiveDateTime| d.format("%Y-%m-%dT%H:%M:%S").to_string();
+    let id = format!("dispo:{}|{}|{statut}|{titre}|{lieu}", heure(debut), heure(fin));
+    let mut o = serde_json::json!({
+        "id": id, "iCalUId": id, "changeKey": id, "subject": titre, "showAs": statut, "isAllDay": journee,
+        "start": {"dateTime": mur(debut_mur), "timeZone": if journee { fuseau.name() } else { "UTC" }},
+        "end": {"dateTime": mur(fin_mur), "timeZone": if journee { fuseau.name() } else { "UTC" }}
+    });
+    if !lieu.is_empty() {
+        o["location"] = serde_json::json!({ "displayName": lieu });
+    }
+    Some(o)
 }
 
 /// Les agendas de la boîte.
@@ -1426,7 +1566,8 @@ mod tests {
         let faux = FauxCollegues { journal: RefCell::new(Vec::new()) };
         let maintenant = utc("2026-11-06T08:00:00Z");
         let bilan =
-            synchroniser_collegues_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "J", maintenant).unwrap();
+            synchroniser_collegues_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "J", None, maintenant)
+                .unwrap();
         assert_eq!((bilan.agendas, bilan.lus, bilan.change), (2, 1, true));
         assert_eq!(bilan.erreurs, vec!["agenda de zoe@exemple.fr : son propriétaire ne l'a pas partagé avec vous"]);
         // Le nom du propriétaire, sa couleur, en lecture seule ; la réunion
@@ -1457,5 +1598,131 @@ mod tests {
         // Retiré, l'agenda emporte ses rendez-vous.
         assert!(magasin.retirer_agenda(paul).unwrap());
         assert_eq!(titres(&magasin), vec!["Un"]);
+    }
+
+    /// Un collègue qui ne partage que ses disponibilités (détails limités) :
+    /// son dossier est refusé, `getSchedule` répond avec le jeton de l'agenda.
+    struct FauxDispos {
+        journal: RefCell<Vec<(String, String, String)>>,
+        creneaux: RefCell<Value>,
+    }
+
+    impl FauxDispos {
+        fn repondre(&self, d: &Demande) -> crate::imap::Resultat<http::Reponse> {
+            let jeton =
+                d.entetes.iter().find(|(n, _)| *n == "Authorization").map(|(_, v)| v.clone()).unwrap_or_default();
+            self.journal.borrow_mut().push((d.methode.to_string(), d.url.to_string(), jeton));
+            let json = |statut: u16, v: Value| http::Reponse {
+                statut,
+                type_contenu: "application/json".into(),
+                redirection: None,
+                corps: v.to_string().into_bytes(),
+                adresse: String::new(),
+                entetes: Vec::new(),
+            };
+            if d.url.contains("/users/zoe%40exemple.fr/") {
+                return Ok(json(
+                    403,
+                    serde_json::json!({"error": {"code": "ErrorAccessDenied", "message": "Access is denied."}}),
+                ));
+            }
+            if d.url.contains("/users/personne%40exemple.fr/") {
+                return Ok(json(
+                    404,
+                    serde_json::json!({"error": {"code": "ErrorInvalidUser", "message": "The requested user is invalid."}}),
+                ));
+            }
+            if d.methode == "POST" && d.url == "https://graph.microsoft.com/v1.0/me/calendar/getSchedule" {
+                let corps: Value = serde_json::from_slice(d.corps).unwrap();
+                assert_eq!(corps["schedules"], serde_json::json!(["zoe@exemple.fr"]));
+                return Ok(json(
+                    200,
+                    serde_json::json!({"value": [{"scheduleId": "zoe@exemple.fr", "scheduleItems": self.creneaux.borrow().clone()}]}),
+                ));
+            }
+            Ok(json(404, serde_json::json!({"error": {"code": "Inconnu", "message": d.url}})))
+        }
+    }
+
+    fn creneau_dispo(statut: &str, objet: &str, lieu: &str, jour: u32, heure: u32) -> Value {
+        let mut c = serde_json::json!({
+            "status": statut, "isPrivate": false,
+            "start": {"dateTime": format!("2026-11-{jour:02}T{heure:02}:00:00.0000000"), "timeZone": "UTC"},
+            "end": {"dateTime": format!("2026-11-{jour:02}T{:02}:00:00.0000000", heure + 1), "timeZone": "UTC"}
+        });
+        if !objet.is_empty() {
+            c["subject"] = Value::String(objet.into());
+            c["location"] = Value::String(lieu.into());
+        }
+        c
+    }
+
+    #[test]
+    fn disponibilites_d_un_collegue() {
+        let magasin = Magasin::en_memoire().unwrap();
+        let compte = magasin.compte("moi@exemple.fr", "outlook.office365.com", 993, "moi@exemple.fr").unwrap();
+        let (zoe, _) = magasin.ajouter_agenda(compte, &adresse_collegue("zoe@exemple.fr"), "zoe@exemple.fr").unwrap();
+        magasin.ajouter_agenda(compte, &adresse_collegue("personne@exemple.fr"), "personne@exemple.fr").unwrap();
+        let faux = FauxDispos {
+            journal: RefCell::new(Vec::new()),
+            creneaux: RefCell::new(serde_json::json!([
+                creneau_dispo("busy", "Visite chantier", "Agen", 9, 8),
+                creneau_dispo("tentative", "", "", 10, 14),
+                creneau_dispo("free", "", "", 10, 16),
+            ])),
+        };
+        let maintenant = utc("2026-11-06T08:00:00Z");
+        let sync = || {
+            synchroniser_collegues_par(
+                &mut |d: &Demande| faux.repondre(d),
+                &magasin,
+                compte,
+                "J",
+                Some("D"),
+                maintenant,
+            )
+            .unwrap()
+        };
+        let bilan = sync();
+        assert_eq!((bilan.agendas, bilan.lus, bilan.retires, bilan.change), (2, 2, 0, true));
+        assert_eq!(bilan.erreurs, vec!["agenda de personne@exemple.fr : boîte inconnue de Microsoft 365"]);
+        // Objet et lieu quand le partage les donne, sinon le statut ; le
+        // créneau libre n'est pas montré, ni rien en double d'une fenêtre à
+        // l'autre.
+        assert_eq!(titres(&magasin), vec!["Provisoire", "Visite chantier"]);
+        let ical = magasin.evenements_periode(0, i64::MAX).unwrap().into_iter().map(|(_, _, i)| i).collect::<String>();
+        assert!(ical.contains("LOCATION:Agen"), "{ical}");
+        assert!(ical.contains("DTSTART:20261109T080000Z"), "{ical}");
+        assert!(!ical.contains("VALARM"), "{ical}");
+        // Le dossier est demandé avec le jeton des collègues, les
+        // disponibilités avec celui de l'agenda, par fenêtres de 31 jours.
+        {
+            let j = faux.journal.borrow();
+            assert!(j
+                .iter()
+                .any(|(m, u, t)| m == "GET" && u.contains("/users/zoe%40exemple.fr/calendar?") && t == "Bearer J"));
+            let demandes: Vec<_> = j.iter().filter(|(m, _, _)| m == "POST").collect();
+            assert_eq!(demandes.len(), 4);
+            assert!(demandes.iter().all(|(_, _, t)| t == "Bearer D"));
+        }
+        // Rien n'a changé : rien n'est reposé.
+        assert_eq!(sync().lus, 0);
+        // Un créneau changé est retiré puis reposé.
+        *faux.creneaux.borrow_mut() = serde_json::json!([
+            creneau_dispo("busy", "Visite chantier", "Nérac", 9, 8),
+            creneau_dispo("tentative", "", "", 10, 14),
+        ]);
+        let bilan = sync();
+        assert_eq!((bilan.lus, bilan.retires), (1, 1));
+        let ical = magasin.evenements_periode(0, i64::MAX).unwrap().into_iter().map(|(_, _, i)| i).collect::<String>();
+        assert!(ical.contains("LOCATION:Nérac") && !ical.contains("LOCATION:Agen"), "{ical}");
+        // Sans le jeton de l'agenda, le refus reste dit tel quel.
+        let bilan =
+            synchroniser_collegues_par(&mut |d: &Demande| faux.repondre(d), &magasin, compte, "J", None, maintenant)
+                .unwrap();
+        assert!(bilan
+            .erreurs
+            .contains(&"agenda de zoe@exemple.fr : son propriétaire ne l'a pas partagé avec vous".to_string()));
+        assert!(magasin.retirer_agenda(zoe).unwrap());
     }
 }

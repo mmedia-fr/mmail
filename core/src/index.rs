@@ -357,7 +357,7 @@ pub fn ouverture_risquee(nom: &str) -> bool {
 /// ligne vide : Gmail et Outlook mettent chaque ligne d'un message dans son
 /// propre bloc, et une ligne vide y est un bloc contenant un `<br>`. Seul
 /// `<br>` ajoute toujours un saut.
-fn html_vers_texte(html: &str) -> String {
+pub(crate) fn html_vers_texte(html: &str) -> String {
     let mut texte = String::with_capacity(html.len());
     let mut reste = html;
     // Élément dont on saute le contenu jusqu'à sa balise fermante.

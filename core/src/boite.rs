@@ -192,6 +192,26 @@ pub mod qobject {
         #[cxx_name = "autoriserCouleursOutlook"]
         fn autoriser_couleurs_outlook(self: Pin<&mut Boite>, compte: i32) -> QString;
 
+        /// Demande à Microsoft 365 la réponse automatique d'absence de la
+        /// boîte du compte. Issue : `absenceRecue`. Rend faux, `erreur` posée,
+        /// si le compte n'est pas connecté.
+        #[qinvokable]
+        #[cxx_name = "lireAbsence"]
+        fn lire_absence(self: Pin<&mut Boite>, compte: i32) -> bool;
+
+        /// Règle la réponse automatique d'absence : JSON `{active, programmee,
+        /// debut, fin, audience, interne, externe}`, dates en millisecondes,
+        /// un texte non touché absent ou nul. Issue : `absenceRecue`.
+        #[qinvokable]
+        #[cxx_name = "poserAbsence"]
+        fn poser_absence(self: Pin<&mut Boite>, compte: i32, json: &QString) -> bool;
+
+        /// Comme `autoriserAgendasMicrosoft`, pour les réglages de la boîte,
+        /// dont la réponse automatique. Issue : `absenceRecue`.
+        #[qinvokable]
+        #[cxx_name = "autoriserAbsence"]
+        fn autoriser_absence(self: Pin<&mut Boite>, compte: i32) -> QString;
+
         /// Sous Android : l'adresse de retour que la page de connexion intégrée
         /// a interceptée après la connexion Microsoft. Rend faux si elle n'est
         /// pas celle attendue. Issue : `microsoftConnecte`, ou `microsoftRefuse`.
@@ -1439,6 +1459,22 @@ pub mod qobject {
         #[cxx_name = "agendasColleguesAutorises"]
         fn agendas_collegues_autorises(self: Pin<&mut Boite>, compte: i32, message: &QString);
 
+        /// Réponse automatique d'absence du compte, lue (`lireAbsence`) ou
+        /// enregistrée puis relue (`poserAbsence`, `ecrite`) : `json` a la
+        /// forme de `poserAbsence`. En échec, `json` est vide et `message` dit
+        /// pourquoi ; `aAutoriser` : Microsoft attend l'autorisation des
+        /// réglages de la boîte (`autoriserAbsence`).
+        #[qsignal]
+        #[cxx_name = "absenceRecue"]
+        fn absence_recue(
+            self: Pin<&mut Boite>,
+            compte: i32,
+            json: &QString,
+            message: &QString,
+            a_autoriser: bool,
+            ecrite: bool,
+        );
+
         /// Écriture dans l'agenda terminée : `message` dit pourquoi elle a
         /// échoué.
         #[qsignal]
@@ -1862,6 +1898,9 @@ enum Commande {
     /// Accorder les règles de la boîte de réception d'Outlook aux filtres
     /// « aussi dans Outlook » (Microsoft 365, 0.9.0).
     Regles,
+    /// Lire la réponse automatique d'absence de la boîte (Microsoft 365), ou
+    /// l'enregistrer puis la relire.
+    Absence(Option<crate::microsoft::absence::Reglage>),
     /// Envoyer une confirmation de lecture (identifiants présents) ou
     /// l'ignorer (absents) ; le message reçoit `$MDNSent` dans les deux cas.
     Confirmer {
@@ -1994,6 +2033,7 @@ impl Commande {
                 | (Signale, Signale)
                 | (RelevePartagees, RelevePartagees)
                 | (Regles, Regles)
+                | (Absence(None), Absence(None))
         ) || (matches!(anterieure, Veille) && (self.comptee() || matches!(self, Veille)))
     }
 
@@ -2211,6 +2251,12 @@ enum Issue {
         refus: Vec<(String, String)>,
         erreur: Option<String>,
         a_autoriser: bool,
+    },
+    /// Réponse automatique d'absence (`Commande::Absence`) ; en échec, le
+    /// motif, et si l'autorisation des réglages de la boîte manque.
+    Absence {
+        ecrite: bool,
+        lue: Result<crate::microsoft::absence::Absence, (String, bool)>,
     },
 }
 
@@ -3712,6 +3758,24 @@ impl qobject::Boite {
         self.autoriser_graph(compte as i64, AutorisationGraph::Contacts)
     }
 
+    pub fn autoriser_absence(self: Pin<&mut Self>, compte: i32) -> QString {
+        self.autoriser_graph(compte as i64, AutorisationGraph::Absence)
+    }
+
+    pub fn lire_absence(self: Pin<&mut Self>, compte: i32) -> bool {
+        self.envoyer(compte as i64, Commande::Absence(None))
+    }
+
+    pub fn poser_absence(mut self: Pin<&mut Self>, compte: i32, json: &QString) -> bool {
+        match serde_json::from_str(&json.to_string()) {
+            Ok(reglage) => self.envoyer(compte as i64, Commande::Absence(Some(reglage))),
+            Err(e) => {
+                self.as_mut().set_erreur(QString::from(&format!("réponse automatique illisible : {e}")));
+                false
+            }
+        }
+    }
+
     pub fn autoriser_agendas_collegues(self: Pin<&mut Self>, compte: i32) -> QString {
         self.autoriser_graph(compte as i64, AutorisationGraph::AgendasCollegues)
     }
@@ -3761,6 +3825,9 @@ impl qobject::Boite {
             AutorisationGraph::AgendasCollegues => {
                 ms::url_autorisation_agendas_collegues(&client, &ecoute.redirection, &pkce.defi, &etat, &adresse)
             }
+            AutorisationGraph::Absence => {
+                ms::url_autorisation_reglages(&client, &ecoute.redirection, &pkce.defi, &etat, &adresse)
+            }
         };
         let fil = self.qt_thread();
         let lance = thread::Builder::new().name("mmail-microsoft".into()).spawn(move || {
@@ -3775,6 +3842,9 @@ impl qobject::Boite {
                     AutorisationGraph::AgendasCollegues => ms::echanger_code_agendas_collegues(
                         &client, &code, &pkce.verificateur, &ecoute.redirection, &adresse,
                     ),
+                    AutorisationGraph::Absence => {
+                        ms::echanger_code_reglages(&client, &code, &pkce.verificateur, &ecoute.redirection, &adresse)
+                    }
                 })
                 .map(|r| crate::oauth::retenir(&jetons, quoi.portee(), &r.acces, r.duree))
                 .map_err(|x| x.to_string());
@@ -3790,12 +3860,30 @@ impl qobject::Boite {
     /// Issue d'une autorisation à part, sur le fil Qt : ce qu'elle ouvre est
     /// lu aussitôt — ou dès la fin de la synchronisation en cours.
     fn accueillir_graph(mut self: Pin<&mut Self>, compte: i64, quoi: AutorisationGraph, issue: Result<(), String>) {
+        // La réponse automatique n'a rien à voir avec les agendas : elle est
+        // relue par le fil du compte, et l'issue de cette lecture suffit.
+        if quoi == AutorisationGraph::Absence {
+            match issue {
+                Ok(()) => {
+                    self.as_mut().lire_absence(compte as i32);
+                }
+                Err(message) => self.as_mut().absence_recue(
+                    compte as i32,
+                    &QString::default(),
+                    &QString::from(&message),
+                    true,
+                    false,
+                ),
+            }
+            return;
+        }
         let message = issue.as_ref().err().cloned().unwrap_or_default();
         if issue.is_ok() {
             match quoi {
                 AutorisationGraph::Agendas => self.as_mut().rust_mut().agendas_microsoft.insert(compte, true),
                 AutorisationGraph::Contacts => self.as_mut().rust_mut().contacts_microsoft.insert(compte, true),
                 AutorisationGraph::AgendasCollegues => self.as_mut().rust_mut().agendas_collegues.insert(compte, true),
+                AutorisationGraph::Absence => None,
             };
         }
         match quoi {
@@ -3808,6 +3896,7 @@ impl qobject::Boite {
             AutorisationGraph::AgendasCollegues => {
                 self.as_mut().agendas_collegues_autorises(compte as i32, &QString::from(&message))
             }
+            AutorisationGraph::Absence => {}
         }
         if issue.is_ok() {
             if self.agenda_occupe {
@@ -7161,6 +7250,19 @@ impl qobject::Boite {
                 }
                 self.as_mut().regles_outlook(compte_qt, &QString::from(&parties.join(" ; ")), a_autoriser);
             }
+            Issue::Absence { ecrite, lue } => {
+                let (json, message, a_autoriser) = match lue {
+                    Ok(absence) => (serde_json::to_string(&absence).unwrap_or_default(), String::new(), false),
+                    Err((message, a_autoriser)) => (String::new(), message, a_autoriser),
+                };
+                self.as_mut().absence_recue(
+                    compte_qt,
+                    &QString::from(&json),
+                    &QString::from(&message),
+                    a_autoriser,
+                    ecrite,
+                );
+            }
             Issue::Deplace { cible, chemin_cible, rapport, annulation } => {
                 self.as_mut().apres_deplacement(compte, cible, &chemin_cible);
                 let erreurs = rapport.erreurs.join("\n");
@@ -7409,12 +7511,13 @@ fn erreur_contacts(e: Erreur) -> (String, bool) {
 }
 
 /// Une autorisation de Microsoft 365 demandée à part (0.9.0), après la
-/// connexion : les agendas, ou les contacts.
+/// connexion : les agendas, les contacts, ou la réponse automatique d'absence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AutorisationGraph {
     Agendas,
     Contacts,
     AgendasCollegues,
+    Absence,
 }
 
 impl AutorisationGraph {
@@ -7423,6 +7526,7 @@ impl AutorisationGraph {
             AutorisationGraph::Agendas => crate::microsoft::PORTEE_AGENDA,
             AutorisationGraph::Contacts => crate::microsoft::PORTEE_CONTACTS,
             AutorisationGraph::AgendasCollegues => crate::microsoft::PORTEE_AGENDAS_COLLEGUES,
+            AutorisationGraph::Absence => crate::microsoft::PORTEE_REGLAGES,
         }
     }
 
@@ -7431,6 +7535,7 @@ impl AutorisationGraph {
             AutorisationGraph::Agendas => "les agendas",
             AutorisationGraph::Contacts => "les contacts",
             AutorisationGraph::AgendasCollegues => "les agendas de vos collègues",
+            AutorisationGraph::Absence => "les réglages de la boîte",
         }
     }
 }
@@ -8475,6 +8580,9 @@ impl Travail {
                 })
             }
             Commande::Regles => Some(self.accorder_regles(e)),
+            Commande::Absence(reglage) => {
+                Some(Issue::Absence { ecrite: reglage.is_some(), lue: self.absence(e, reglage) })
+            }
             Commande::CouleursOutlook => Some(match self.reprendre_couleurs(e) {
                 Ok(()) => Issue::Marque { discret: true },
                 Err(message) => Issue::Echec {
@@ -9050,6 +9158,26 @@ impl Travail {
             Ok(ecritures) => issue(ecritures, None, false),
             Err(x) => issue(0, Some(x.to_string()), false),
         }
+    }
+
+    /// Réponse automatique d'absence de la boîte : enregistrée si `reglage`,
+    /// puis relue. En échec, le motif, et si l'autorisation manque.
+    fn absence(
+        &self,
+        e: &Etabli,
+        reglage: Option<crate::microsoft::absence::Reglage>,
+    ) -> Result<crate::microsoft::absence::Absence, (String, bool)> {
+        use crate::microsoft::{self as ms, ErreurOAuth};
+        let Some(jetons) = e.graph.as_ref() else {
+            return Err(("la réponse automatique ne se règle ici que pour un compte Microsoft 365".into(), false));
+        };
+        let jeton = ms::jeton_acces(jetons, ms::PORTEE_REGLAGES)
+            .map_err(|x| (x.to_string(), !matches!(x, ErreurOAuth::Reseau(_))))?;
+        match reglage {
+            Some(r) => ms::absence::poser(&jeton, &r),
+            None => ms::absence::lire(&jeton),
+        }
+        .map_err(|x| (x.to_string(), false))
     }
 
     /// Reporte un changement du catalogue dans la liste des catégories
@@ -11021,7 +11149,9 @@ fn sans_masques(dossiers: Vec<DossierLocal>) -> Vec<DossierLocal> {
 /// qu'il a des sous-dossiers (le chevron). La parenté se lit au chemin :
 /// « A/B » est sous « A ». Les dossiers de tête gardent l'ordre de l'index
 /// (boîte de réception, dossiers à rôle, puis les autres) ; les
-/// sous-dossiers suivent l'ordre alphabétique, sans égard aux majuscules.
+/// sous-dossiers suivent l'ordre alphabétique, sans égard aux majuscules ni
+/// aux accents : « Véolia » se rangeait après « Vulco », où personne ne le
+/// cherchait (retour d'un utilisateur, 22/12).
 fn arbre_visible(dossiers: &[DossierLocal]) -> Vec<(&DossierLocal, bool)> {
     let sous = est_sous;
     // Parent direct : le plus long des dossiers qui contiennent celui-ci.
@@ -11032,7 +11162,7 @@ fn arbre_visible(dossiers: &[DossierLocal]) -> Vec<(&DossierLocal, bool)> {
     let enfants = |i: Option<usize>| -> Vec<usize> {
         let mut liste: Vec<usize> = (0..dossiers.len()).filter(|&j| parents[j] == i).collect();
         if i.is_some() {
-            liste.sort_by_key(|&j| (dossiers[j].nom.to_lowercase(), j));
+            liste.sort_by_cached_key(|&j| (categories::pour_le_tri(&dossiers[j].nom), j));
         }
         liste
     };
@@ -11365,6 +11495,8 @@ mod tests {
                 Commande::Catalogue { .. } => "catalogue".into(),
                 Commande::CouleursOutlook => "couleurs".into(),
                 Commande::Regles => "regles".into(),
+                Commande::Absence(None) => "absence".into(),
+                Commande::Absence(Some(_)) => "poser-absence".into(),
                 Commande::Confirmer { .. } => "confirmer".into(),
                 Commande::EnvoyerDifferes { .. } => "differes".into(),
                 Commande::Deplacer { .. } => "deplacer".into(),
@@ -12040,6 +12172,37 @@ mod tests {
         ];
         let restants: Vec<String> = sans_masques(liste).into_iter().map(|d| d.chemin).collect();
         assert_eq!(restants, vec!["INBOX", "ArchivesB"]);
+    }
+
+    #[test]
+    fn sous_dossiers_accentues_a_leur_place() {
+        let d = |nom: &str| DossierLocal {
+            chemin: if nom == "INBOX" { nom.into() } else { format!("INBOX/{nom}") },
+            nom: nom.into(),
+            separateur: "/".into(),
+            ..Default::default()
+        };
+        // L'ordre de l'index, binaire sur les noms de l'IMAP : « Véolia » y
+        // est « V&AOk-olia ».
+        let liste = [
+            d("INBOX"),
+            d("Zep"),
+            d("Écoles"),
+            d("Véolia agriculture"),
+            d("Vulco"),
+            d("Veolia "),
+            d("eaux"),
+            d("Œuvres"),
+            d("Orange"),
+            d("Odéon"),
+        ];
+        let ordre: Vec<&str> = arbre_visible(&liste).into_iter().map(|(d, _)| d.nom.as_str()).collect();
+        assert_eq!(
+            ordre,
+            vec![
+                "INBOX", "eaux", "Écoles", "Odéon", "Œuvres", "Orange", "Veolia ", "Véolia agriculture", "Vulco", "Zep"
+            ]
+        );
     }
 
     #[test]

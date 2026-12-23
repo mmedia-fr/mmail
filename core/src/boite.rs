@@ -192,7 +192,7 @@ pub mod qobject {
         #[cxx_name = "autoriserCouleursOutlook"]
         fn autoriser_couleurs_outlook(self: Pin<&mut Boite>, compte: i32) -> QString;
 
-        /// Demande à Microsoft 365 la réponse automatique d'absence de la
+        /// Demande au serveur la réponse automatique d'absence de la
         /// boîte du compte. Issue : `absenceRecue`. Rend faux, `erreur` posée,
         /// si le compte n'est pas connecté.
         #[qinvokable]
@@ -200,7 +200,7 @@ pub mod qobject {
         fn lire_absence(self: Pin<&mut Boite>, compte: i32) -> bool;
 
         /// Règle la réponse automatique d'absence : JSON `{active, programmee,
-        /// debut, fin, audience, interne, externe}`, dates en millisecondes,
+        /// debut, fin, audience, interne, externe, alias}`, dates en millisecondes,
         /// un texte non touché absent ou nul. Issue : `absenceRecue`.
         #[qinvokable]
         #[cxx_name = "poserAbsence"]
@@ -1898,7 +1898,7 @@ enum Commande {
     /// Accorder les règles de la boîte de réception d'Outlook aux filtres
     /// « aussi dans Outlook » (Microsoft 365, 0.9.0).
     Regles,
-    /// Lire la réponse automatique d'absence de la boîte (Microsoft 365), ou
+    /// Lire la réponse automatique d'absence de la boîte, ou
     /// l'enregistrer puis la relire.
     Absence(Option<crate::microsoft::absence::Reglage>),
     /// Envoyer une confirmation de lecture (identifiants présents) ou
@@ -8104,6 +8104,9 @@ struct Etabli {
     /// Compte Microsoft 365 : ses jetons, pour les catégories par Graph
     /// (0.9.0) ; `None` pour tout autre compte.
     graph: Option<crate::oauth::Partage>,
+    /// Identifiants du compte, pour le service des filtres du serveur ;
+    /// `None` dans les tests du fil.
+    acces: Option<Identifiants>,
     /// Identifiants Graph des dossiers déjà trouvés, par chemin IMAP.
     dossiers_graph: HashMap<String, String>,
     /// Couleurs des catégories d'Outlook, et quand elles ont été lues ;
@@ -8462,6 +8465,7 @@ impl Travail {
             menage: None,
             dernier: None,
             differes_reserves: HashMap::new(),
+            acces: Some(p.clone()),
             graph: p
                 .oauth
                 .as_ref()
@@ -9169,7 +9173,14 @@ impl Travail {
     ) -> Result<crate::microsoft::absence::Absence, (String, bool)> {
         use crate::microsoft::{self as ms, ErreurOAuth};
         let Some(jetons) = e.graph.as_ref() else {
-            return Err(("la réponse automatique ne se règle ici que pour un compte Microsoft 365".into(), false));
+            let Some(p) = e.acces.as_ref().filter(|p| p.oauth.is_none()) else {
+                return Err(("la réponse automatique de ce compte ne se règle pas dans MMail".into(), false));
+            };
+            return match reglage {
+                Some(r) => crate::absence_sieve::poser(&p.hote, &p.utilisateur, &p.mot_de_passe, &r),
+                None => crate::absence_sieve::lire(&p.hote, &p.utilisateur, &p.mot_de_passe),
+            }
+            .map_err(|x| (format!("{x} (filtres de {}, port {})", p.hote, crate::sieve::PORT), false));
         };
         let jeton = ms::jeton_acces(jetons, ms::PORTEE_REGLAGES)
             .map_err(|x| (x.to_string(), !matches!(x, ErreurOAuth::Reseau(_))))?;
@@ -12629,6 +12640,7 @@ mod tests {
             menage: None,
             dernier: None,
             differes_reserves: HashMap::new(),
+            acces: None,
             graph: None,
             dossiers_graph: HashMap::new(),
             couleurs: None,

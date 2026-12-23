@@ -19,7 +19,8 @@ Item {
         property int height: racine.height
         property var liste: [{ id: 1, adresse: "imap@exemple.fr", auth: "" },
                              { id: 2, adresse: "a@exemple.fr", auth: "microsoft" },
-                             { id: 3, adresse: "b@exemple.fr", auth: "microsoft" }]
+                             { id: 3, adresse: "b@exemple.fr", auth: "microsoft" },
+                             { id: 4, adresse: "g@exemple.fr", auth: "google" }]
         function listeComptes() { return liste }
     }
     QtObject {
@@ -91,7 +92,8 @@ Item {
         function test_reglage_lu() {
             dlg.ouvrir(3)
             compare(boite.lectures, [3])
-            compare(dlg.comptes.length, 2)
+            compare(dlg.comptes.length, 3)
+            verify(!champ("champAlias").visible)
             verify(dlg.attente)
             verify(!champ("boutonEnregistrer").visible)
             // La réponse d'un autre compte n'entre pas.
@@ -109,10 +111,28 @@ Item {
             compare(champ("champExterne").text, "Autre")
         }
 
-        // Ouvert depuis un compte IMAP : le premier compte Microsoft, et une
-        // période à venir proposée.
-        function test_premiere_absence() {
+        // Boîte Mailcow : ni autorisation, ni « mes contacts », et ses autres
+        // adresses. Un compte Google n'est pas proposé.
+        function test_boite_mailcow() {
             dlg.ouvrir(1)
+            compare(boite.lectures, [1])
+            boite.absenceRecue(1, reglage({ alias: "contact@exemple.fr" }), "", false, false)
+            tryVerify(function() { return dlg.opened })
+            verify(champ("champAlias").visible)
+            compare(champ("champAlias").text, "contact@exemple.fr")
+            compare(champ("choixAudience").count, 1)
+            champ("champAlias").text = " b@exemple.fr "
+            dlg.enregistrer()
+            var r = envoye()
+            compare(r.alias, "b@exemple.fr")
+            compare(r.audience, "all")
+            dlg.ouvrir(4)
+            compare(dlg.compte, 1)
+        }
+
+        // Une période à venir est proposée.
+        function test_premiere_absence() {
+            dlg.ouvrir(2)
             compare(boite.lectures, [2])
             boite.absenceRecue(2, reglage({ active: false, programmee: false, debut: 0, fin: 0, audience: "none",
                                             interne: "", externe: "" }), "", false, false)
@@ -142,6 +162,7 @@ Item {
             dlg.enregistrer()
             var r = envoye()
             compare(r.interne, undefined)
+            compare(r.alias, undefined)
             compare(r.externe, undefined)
             compare(r.debut, debut)
             compare(r.fin, new Date(2100, 0, 5, 8, 30).getTime())
@@ -207,10 +228,10 @@ Item {
             tryVerify(function() { return dlg.erreur && !dlg.attente }, 2000)
         }
 
-        function test_sans_compte_microsoft() {
+        function test_sans_compte_reglable() {
             var avant = fenetre.liste
-            fenetre.liste = [avant[0]]
-            dlg.ouvrir(1)
+            fenetre.liste = [avant[3]]
+            dlg.ouvrir(4)
             compare(boite.lectures.length, 0)
             verify(!champ("boutonEnregistrer").visible)
             fenetre.liste = avant

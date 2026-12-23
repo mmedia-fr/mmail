@@ -31,6 +31,9 @@ pub struct Absence {
     pub audience: String,
     pub interne: String,
     pub externe: String,
+    /// Autres adresses de la boîte pour lesquelles répondre. Exchange les
+    /// connaît ; un serveur Sieve doit les apprendre (`absence_sieve`).
+    pub alias: String,
 }
 
 /// Ce que l'interface demande d'écrire. Un texte absent reste celui de la
@@ -48,6 +51,8 @@ pub struct Reglage {
     pub interne: Option<String>,
     #[serde(default)]
     pub externe: Option<String>,
+    #[serde(default)]
+    pub alias: Option<String>,
 }
 
 pub fn lire(jeton: &str) -> Result<Absence, ErreurOAuth> {
@@ -72,6 +77,7 @@ fn lire_par(t: &mut Transport, jeton: &str) -> Result<Absence, ErreurOAuth> {
         audience: audience.into(),
         interne: en_texte(texte("internalReplyMessage")),
         externe: en_texte(texte("externalReplyMessage")),
+        alias: String::new(),
     })
 }
 
@@ -188,6 +194,7 @@ mod tests {
             audience: "all".into(),
             interne: Some("Bonjour,\nabsent <jusqu'au> 4".into()),
             externe: None,
+            alias: None,
         }
     }
 

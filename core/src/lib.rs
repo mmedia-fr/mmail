@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Noyau de MMail : protocole IMAP, index local, et les objets exposés à QML.
+pub mod absence_sieve;
 pub mod activite;
 pub mod agenda;
 pub mod badge;
@@ -39,6 +40,7 @@ pub mod releve;
 pub mod rendu;
 pub mod saisie;
 pub mod sauvegarde;
+pub mod sieve;
 pub mod signature;
 pub mod smtp;
 pub mod socle;

@@ -1471,3 +1471,105 @@ fn message_lu_sans_ses_pieces_jointes() {
     nettoyer(&mut client, "INBOX", &id);
     client.fermer();
 }
+
+/// Réponse automatique d'absence par Sieve : posée sur la première boîte, elle
+/// répond une fois à la seconde, à l'heure dite, laisse agir le script qui
+/// était actif, et se tait une fois arrêtée. Les scripts d'essai sont retirés.
+/// Les messages partent par SMTP, ou par la commande `MMAIL_REMISE`.
+#[test]
+#[ignore = "exige un serveur de messagerie (ManageSieve)"]
+fn absence_sieve() {
+    use crate::microsoft::absence::Reglage;
+    let (hote, a, mdp_a) = (variable("MMAIL_HOTE"), variable("MMAIL_UTILISATEUR"), variable("MMAIL_MOTDEPASSE"));
+    let (b, mdp_b) = (variable("MMAIL_UTILISATEUR2"), variable("MMAIL_MOTDEPASSE2"));
+    let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
+    let filtres = "mmail-essai-filtres";
+    let mut sieve = crate::sieve::Client::ouvrir(&hote, &a, &mdp_a).expect("ManageSieve");
+    let (noms, actif) = sieve.lister().unwrap();
+    assert!(actif.is_none() && !noms.iter().any(|n| n == "mmail-absence"), "boîte d'essai non vierge : {noms:?}");
+    // Les filtres d'avant : un drapeau, qu'on doit retrouver sur le message.
+    sieve.deposer(filtres, "require \"imap4flags\";\r\naddflag \"\\\\Flagged\";\r\n").unwrap();
+    sieve.activer(filtres).unwrap();
+
+    let texte = format!("Absent.\nEssai {unique} ${{1}} \"é\"");
+    let regler = |active: bool, debut: i64, fin: i64| {
+        let r = Reglage {
+            active,
+            programmee: true,
+            debut,
+            fin,
+            audience: "all".into(),
+            interne: Some(texte.clone()),
+            externe: Some("Dehors".into()),
+            alias: Some(String::new()),
+        };
+        crate::absence_sieve::poser(&hote, &a, &mdp_a, &r).expect("réglage")
+    };
+    let (mut ca, mut cb) = (session(), session2());
+    let mut ecrire = |suite: &str| -> (usize, bool) {
+        let id = format!("mmail-absence-{unique}-{suite}@exemple.fr");
+        let brut = format!(
+            "From: <{b}>\r\nTo: <{a}>\r\nSubject: Essai {unique} {suite}\r\nMessage-ID: <{id}>\r\n\
+             MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nEssai.\r\n"
+        );
+        if let Ok(remise) = std::env::var("MMAIL_REMISE") {
+            use std::io::Write;
+            let mut p = std::process::Command::new(remise)
+                .arg(&a)
+                .env("MMAIL_DE", &b)
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .expect("remise locale");
+            p.stdin.take().unwrap().write_all(brut.as_bytes()).unwrap();
+            assert!(p.wait().unwrap().success(), "remise locale");
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        } else {
+            crate::smtp::envoyer(&hote, &b, &mdp_b, &b, std::slice::from_ref(&a), brut.as_bytes(), false)
+                .expect("envoi");
+            std::thread::sleep(std::time::Duration::from_secs(12));
+        }
+        ca.selectionner("INBOX", None).unwrap();
+        let recus = ca.chercher_message_id(&id).unwrap();
+        assert_eq!(recus.len(), 1, "message {suite} non remis");
+        let filtre = ca.message_complet(recus[0]).unwrap().unwrap().drapeaux.iter().any(|d| d == "\\Flagged");
+        ca.supprimer(&recus).unwrap();
+        cb.selectionner("INBOX", None).unwrap();
+        let reponses = cb.chercher(&format!("{unique} {suite}"), &[]).unwrap();
+        let bonnes = reponses
+            .iter()
+            .filter(|uid| {
+                let m = cb.message_complet(**uid).unwrap().unwrap();
+                let lu = mail_parser::MessageParser::default().parse(&m.octets).unwrap();
+                let corps = lu.body_text(0).unwrap().replace("\r\n", "\n");
+                lu.subject() == Some(&format!("Réponse automatique : Essai {unique} {suite}")) && corps.trim() == texte
+            })
+            .count();
+        assert_eq!(bonnes, reponses.len(), "réponse inattendue");
+        cb.supprimer(&reponses).unwrap();
+        (bonnes, filtre)
+    };
+    let heure = 3_600_000;
+    let essai = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        assert!(regler(true, unique + heure, unique + 2 * heure).active);
+        assert_eq!(ecrire("avant"), (0, true), "avant la période");
+        let lu = regler(true, unique - heure, unique + heure);
+        assert!(lu.active && lu.programmee && lu.interne == texte && lu.externe == "Dehors");
+        assert_eq!(ecrire("pendant"), (1, true), "pendant la période");
+        assert_eq!(ecrire("encore"), (0, true), "une seule réponse par personne");
+        assert!(regler(true, unique - 2 * heure, unique - heure).active);
+        assert_eq!(ecrire("apres"), (0, true), "après la période");
+        let lu = regler(false, unique - heure, unique + heure);
+        assert!(!lu.active && lu.interne == texte);
+        assert_eq!(ecrire("arretee"), (0, true), "arrêtée");
+        assert_eq!(sieve.lister().unwrap().1.as_deref(), Some(filtres), "les filtres d'avant redeviennent actifs");
+    }));
+    sieve.activer("").unwrap();
+    for nom in ["mmail-absence", filtres] {
+        sieve.supprimer(nom).unwrap();
+    }
+    assert!(sieve.lister().unwrap().0.is_empty());
+    sieve.fermer();
+    if let Err(e) = essai {
+        std::panic::resume_unwind(e);
+    }
+}

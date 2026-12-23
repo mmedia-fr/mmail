@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Dialogue « Réponse automatique d'absence » d'un compte Microsoft 365. Le
-// réglage est celui de la boîte, qu'Outlook montre aussi : c'est Exchange qui
-// répond, MMail ouvert ou fermé (cf. core/src/microsoft/absence.rs).
+// Dialogue « Réponse automatique d'absence » d'un compte. C'est le serveur qui
+// répond, MMail ouvert ou fermé : Exchange pour un compte Microsoft 365 — le
+// réglage est celui qu'Outlook montre aussi (cf. core/src/microsoft/absence.rs)
+// —, un script Sieve pour une boîte Mailcow (cf. core/src/absence_sieve.rs).
 //
 // Lire et enregistrer passent par le fil du compte ; la suite revient par le
 // signal `absenceRecue`. L'autorisation de Microsoft se demande ici, la
@@ -22,9 +23,11 @@ Dialog {
     height: Math.min(640, fenetre.height - 24)
     padding: 10
 
-    // Comptes Microsoft 365 du profil, et celui dont on voit le réglage.
+    // Comptes du profil dont l'absence se règle ici — tous, sauf Google —, et
+    // celui dont on voit le réglage.
     property var comptes: []
     property int compte: 0
+    readonly property bool microsoft: comptes.some(function(c) { return c.id === compte && c.auth === "microsoft" })
     // Réglage lu sur la boîte (cf. Boite.poserAbsence) ; nul tant qu'il n'est
     // pas arrivé : rien ne se règle à l'aveugle.
     property var lu: null
@@ -36,7 +39,7 @@ Dialog {
     property int delai: 60000
 
     function ouvrir(voulu) {
-        comptes = fenetre.listeComptes().filter(function(c) { return c.auth === "microsoft" })
+        comptes = fenetre.listeComptes().filter(function(c) { return c.auth === "microsoft" || !c.auth })
         var rang = 0
         for (var i = 0; i < comptes.length; ++i)
             if (comptes[i].id === voulu)
@@ -109,6 +112,7 @@ Dialog {
         poserMoment(champFinJour, champFinHeure, fin)
         champInterne.text = a.interne
         champExterne.text = a.externe
+        champAlias.text = a.alias || ""
         caseExterne.checked = a.audience !== "none"
         choixAudience.currentIndex = a.audience === "contactsOnly" ? 1 : 0
         caseMeme.checked = a.externe === a.interne || a.externe.length === 0
@@ -161,6 +165,8 @@ Dialog {
             r.interne = interne
         if (caseExterne.checked && externe !== lu.externe)
             r.externe = externe
+        if (!microsoft)
+            r.alias = champAlias.text.trim()
         demander(boite.poserAbsence(compte, JSON.stringify(r)), qsTr("Enregistrement…"))
     }
 
@@ -280,7 +286,7 @@ Dialog {
             Layout.fillWidth: true
             visible: dlgAbsence.comptes.length === 0
             wrapMode: Text.Wrap
-            text: qsTr("MMail règle la réponse automatique des comptes Microsoft 365, et ce profil n'en a pas. Pour une boîte hébergée par MMEDIA, elle se règle dans les préférences du webmail.")
+            text: qsTr("MMail règle la réponse automatique des comptes Microsoft 365 et des boîtes Mailcow, et ce profil n'en a pas.")
         }
         RowLayout {
             visible: dlgAbsence.comptes.length > 0
@@ -378,7 +384,9 @@ Dialog {
                         objectName: "choixAudience"
                         Layout.fillWidth: true
                         enabled: caseExterne.checked
-                        model: [qsTr("à tout le monde"), qsTr("à mes contacts seulement")]
+                        // Exchange seul connaît les contacts.
+                        model: dlgAbsence.microsoft ? [qsTr("à tout le monde"), qsTr("à mes contacts seulement")]
+                                                    : [qsTr("à tout le monde")]
                     }
                 }
                 CheckBox {
@@ -395,6 +403,22 @@ Dialog {
                     MenuSaisie {}
                     visible: caseExterne.checked && !caseMeme.checked
                     enabled: caseActive.checked
+                }
+                Label {
+                    visible: !dlgAbsence.microsoft
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: qsTr("Répondre aussi aux messages adressés à ces autres adresses (facultatif, séparées par une virgule) :")
+                }
+                TextField {
+                    id: champAlias
+                    objectName: "champAlias"
+                    MenuSaisie {}
+                    Layout.fillWidth: true
+                    visible: !dlgAbsence.microsoft
+                    enabled: caseActive.checked
+                    selectByMouse: true
+                    placeholderText: qsTr("contact@exemple.fr")
                 }
             }
         }
@@ -418,7 +442,9 @@ Dialog {
             wrapMode: Text.Wrap
             font.pointSize: dlgAbsence.font.pointSize * 0.9
             opacity: 0.7
-            text: qsTr("C'est votre messagerie Microsoft qui répond, même quand MMail est fermé.")
+            text: dlgAbsence.microsoft
+                  ? qsTr("C'est votre messagerie Microsoft qui répond, même quand MMail est fermé.")
+                  : qsTr("C'est votre serveur de messagerie qui répond, même quand MMail est fermé, et une fois par semaine au plus à chaque personne.")
         }
         Flow {
             Layout.fillWidth: true

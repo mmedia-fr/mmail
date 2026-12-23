@@ -167,13 +167,18 @@ bas, dit dans quelle version une fonction est arrivée.
   reprendre un contact dont une adresse de messagerie est déjà dans un
   carnet ;
 - **réponse automatique d'absence** (« Réglages › Réponse automatique
-  d'absence… ») des comptes Microsoft 365 : le texte, la période, et à qui
-  répondre hors de l'organisation. C'est la messagerie Microsoft qui répond,
-  MMail ouvert ou fermé, et Outlook montre le même réglage. La première fois,
+  d'absence… ») des comptes Microsoft 365 et des boîtes Mailcow : le texte, la
+  période, et à qui répondre hors de l'organisation. C'est le serveur qui
+  répond, MMail ouvert ou fermé. Pour Microsoft 365, Outlook montre le même
+  réglage. La première fois,
   MMail demande à part le droit de modifier les réglages de la boîte
   (`MailboxSettings.ReadWrite`), qui relie aussi ses catégories et ses règles à
   celles d'Outlook ; une organisation peut réserver ce consentement à son
-  administrateur. Pour une boîte Mailcow, elle se règle dans le webmail ;
+  administrateur. Pour une boîte Mailcow, MMail dépose un script Sieve sur le
+  serveur (ManageSieve, port 4190, à ouvrir au pare-feu ; un mot de passe
+  d'application doit y avoir l'accès « Sieve »). Les filtres du webmail restent
+  actifs. Une personne reçoit la réponse une fois par semaine au plus, les
+  listes de diffusion et les indésirables jamais ;
 - **filtres du courrier** (« Comptes › Filtres du courrier… », ou « Créer un
   filtre… » sur un message) : selon l'expéditeur — nom ou adresse —, l'objet
   et les destinataires (À, Cc, ou l'un ou l'autre, chacun par son nom ou son

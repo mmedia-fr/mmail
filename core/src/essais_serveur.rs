@@ -1475,6 +1475,7 @@ fn message_lu_sans_ses_pieces_jointes() {
 /// Réponse automatique d'absence par Sieve : posée sur la première boîte, elle
 /// répond une fois à la seconde, à l'heure dite, laisse agir le script qui
 /// était actif, et se tait une fois arrêtée. Les scripts d'essai sont retirés.
+/// Les messages partent par SMTP, ou par la commande `MMAIL_REMISE`.
 #[test]
 #[ignore = "exige un serveur de messagerie (ManageSieve)"]
 fn absence_sieve() {
@@ -1511,8 +1512,22 @@ fn absence_sieve() {
             "From: <{b}>\r\nTo: <{a}>\r\nSubject: Essai {unique} {suite}\r\nMessage-ID: <{id}>\r\n\
              MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nEssai.\r\n"
         );
-        crate::smtp::envoyer(&hote, &b, &mdp_b, &b, std::slice::from_ref(&a), brut.as_bytes(), false).expect("envoi");
-        std::thread::sleep(std::time::Duration::from_secs(12));
+        if let Ok(remise) = std::env::var("MMAIL_REMISE") {
+            use std::io::Write;
+            let mut p = std::process::Command::new(remise)
+                .arg(&a)
+                .env("MMAIL_DE", &b)
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .expect("remise locale");
+            p.stdin.take().unwrap().write_all(brut.as_bytes()).unwrap();
+            assert!(p.wait().unwrap().success(), "remise locale");
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        } else {
+            crate::smtp::envoyer(&hote, &b, &mdp_b, &b, std::slice::from_ref(&a), brut.as_bytes(), false)
+                .expect("envoi");
+            std::thread::sleep(std::time::Duration::from_secs(12));
+        }
         ca.selectionner("INBOX", None).unwrap();
         let recus = ca.chercher_message_id(&id).unwrap();
         assert_eq!(recus.len(), 1, "message {suite} non remis");

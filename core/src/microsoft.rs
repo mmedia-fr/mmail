@@ -180,6 +180,10 @@ const PIECE_MAX: usize = 150 * 1024 * 1024;
 const REPONSE_MAX: usize = 256 * 1024;
 const BROUILLON_MAX: usize = 8 * 1024 * 1024;
 
+/// Réponse à l'ajout d'une pièce jointe en une requête : Graph y renvoie la
+/// pièce entière, en base64, s'il ne suit pas `Prefer: return=minimal`.
+const PIECE_AJOUTEE_MAX: usize = ENVOI_MAX + 256 * 1024;
+
 /// Identifiant de l'application : `MMAIL_MICROSOFT_CLIENT_ID` s'il est donné
 /// (essais, autre inscription), sinon celui du programme. Vide : la connexion
 /// Microsoft est indisponible.
@@ -501,7 +505,19 @@ fn joindre(t: &mut Transport, jeton: &str, brouillon: &str, p: &Piece) -> Result
             "contentBytes": crate::smtp::base64(&p.contenu),
         })
         .to_string();
-        return succes(&appeler(t, jeton, "POST", &pieces, "application/json", corps.as_bytes(), REPONSE_MAX)?);
+        // Sans `return=minimal`, la réponse porte la pièce entière : inutile à
+        // relire, et l'envoi échouait sur « réponse trop volumineuse ».
+        let sobre = [("Prefer", "return=minimal".to_string())];
+        return succes(&appeler_avec(
+            t,
+            jeton,
+            "POST",
+            &pieces,
+            "application/json",
+            corps.as_bytes(),
+            PIECE_AJOUTEE_MAX,
+            &sobre,
+        )?);
     }
     let corps = serde_json::json!({
         "AttachmentItem": {
@@ -2072,6 +2088,55 @@ mod tests {
             .iter()
             .filter(|r| r.methode != "PUT")
             .all(|r| r.entete("Authorization") == Some("Bearer JETON")));
+    }
+
+    /// Des pièces de taille moyenne, ajoutées chacune en une requête : Graph
+    /// répond par la pièce entière, sauf à qui demande `return=minimal`. Le
+    /// faux Graph refuse, comme `http::envoyer`, une réponse au-delà de la
+    /// limite de la demande. L'envoi aboutit que la préférence soit suivie ou
+    /// non.
+    #[test]
+    fn pieces_moyennes_ajoutees_en_une_requete() {
+        let (a, b) = (octets(1_413_652, 3), octets(1_122_196, 4));
+        // La plus grosse qui passe encore en une requête.
+        let limite = octets(2_900_000, 5);
+        for (suivie, pieces) in [
+            (true, vec![("v1.pdf", a.clone()), ("v2.pdf", b.clone()), ("v3.pdf", octets(909_318, 6))]),
+            (false, vec![("v1.pdf", a), ("v2.pdf", b), ("v3.pdf", octets(909_318, 6))]),
+            (false, vec![("limite.pdf", limite)]),
+        ] {
+            let message = message_avec_pieces(
+                &pieces.iter().map(|(n, c)| (*n, "application/pdf", c.clone())).collect::<Vec<_>>(),
+            );
+            let mut journal = Vec::new();
+            let mut ajoutees = Vec::new();
+            {
+                let mut base = graph(&mut journal, false);
+                let mut t = |d: &Demande| {
+                    if d.methode != "POST" || !d.url.ends_with("/attachments") {
+                        return base(d);
+                    }
+                    let envoyee: serde_json::Value = serde_json::from_slice(d.corps).unwrap();
+                    ajoutees.push(envoyee["name"].as_str().unwrap().to_string());
+                    let minimal = d.entetes.iter().any(|(n, v)| *n == "Prefer" && v == "return=minimal");
+                    let r = if suivie && minimal { reponse(204, "") } else { reponse(201, &envoyee.to_string()) };
+                    if r.corps.len() > d.taille_max {
+                        return Err(crate::imap::Erreur::Refuse(http::TROP_VOLUMINEUSE.into()));
+                    }
+                    Ok(r)
+                };
+                envoyer_par(&mut t, "JETON", &message, &["paul@exemple.fr".into()]).unwrap();
+            }
+            assert!(!ajoutees.is_empty());
+            // Chaque pièce part une fois : dans le brouillon, ou ajoutée.
+            let cree = crate::rendu::base64(std::str::from_utf8(&journal[0].corps).unwrap()).unwrap();
+            let mut toutes = noms_des_pieces(&cree);
+            toutes.extend(ajoutees);
+            toutes.sort();
+            assert_eq!(toutes, pieces.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>());
+            assert!(journal.last().unwrap().url.ends_with("/send"));
+            assert!(!journal.iter().any(|r| r.methode == "DELETE"));
+        }
     }
 
     #[test]
